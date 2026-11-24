@@ -92,7 +92,11 @@ bool configure(const String& s,const String& password,const String& apiKey){
  if(s.length()>32 || password.length()>63 || apiKey.length()>256 || busy)return false;
  Preferences p;if(!p.begin("fg-upload",false))return false;
  if(s.length()){network=s;pass=password;p.putString("ssid",network);p.putString("pass",pass);}
- if(apiKey.length()){key=apiKey;p.putString("key",key);}
+ if(apiKey.length()){
+   if(apiKey.length()!=64){p.end();return false;}
+   for(size_t i=0;i<apiKey.length();i++)if(!isxdigit((unsigned char)apiKey[i])){p.end();return false;}
+   key=apiKey;p.putString("key",key);
+ }
  p.end();result="CONFIG SAVED";return true;
 }
 String ssid(){return network;}
@@ -124,16 +128,11 @@ bool upload(const char* filename){
   uint32_t start=millis();
   while(WiFi.status()!=WL_CONNECTED && millis()-start<15000UL)delay(100);
   if(WiFi.status()!=WL_CONNECTED){result="WIFI CONNECT FAILED";f.close();SD.end();FGTouch::endStorageBus();break;}
-  // TLS requires valid UTC to verify certificate validity dates.
-  // A GPS fix provides UTC; time is not fabricated from uptime.
-  const auto gps=FGGps::snapshot();
-  if(!gps.timeValid || !FGGps::hasFreshFix()){result="GPS UTC REQUIRED FOR TLS";f.close();SD.end();FGTouch::endStorageBus();break;}
-  struct tm utc={};
-  int year,month,day,hour,minute,second;
-  if(sscanf(gps.utc,"%d-%d-%d %d:%d:%d",&year,&month,&day,&hour,&minute,&second)!=6){result="INVALID GPS UTC";f.close();SD.end();FGTouch::endStorageBus();break;}
-  utc.tm_year=year-1900;utc.tm_mon=month-1;utc.tm_mday=day;utc.tm_hour=hour;utc.tm_min=minute;utc.tm_sec=second;
-  setenv("TZ","UTC0",1);tzset();
-  struct timeval tv={};tv.tv_sec=mktime(&utc);settimeofday(&tv,nullptr);
+  // Establish verified UTC over home Wi-Fi; GPS lock is not required at home.
+  configTime(0,0,"pool.ntp.org","time.cloudflare.com");
+  time_t now=0;uint32_t clockStart=millis();
+  do {delay(200);time(&now);} while(now<1700000000 && millis()-clockStart<15000UL);
+  if(now<1700000000){result="TIME SYNC FAILED";f.close();SD.end();FGTouch::endStorageBus();break;}
   WiFiClientSecure client;client.setCACert(ROOT_CA);client.setTimeout(20000);
   if(!client.connect("wdgwars.pl",443)){result="TLS CONNECT FAILED";f.close();SD.end();FGTouch::endStorageBus();break;}
   const String boundary="----Neuromancer"+String((uint32_t)esp_random(),HEX);
