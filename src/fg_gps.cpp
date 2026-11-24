@@ -1,5 +1,5 @@
 #include "fg_gps.h"
-namespace { FGNmea::Parser parser; }
+namespace { FGNmea::Parser parser; uint32_t lastGpsByte=0; }
 namespace FGGps {
 void begin(){
 #if FG_GPS_UART_ENABLED
@@ -13,9 +13,10 @@ void begin(){
 void tick(){
 #if FG_GPS_UART_ENABLED
   // Bounded work per loop iteration; never block passive scanning.
-  for(unsigned i=0;i<192 && Serial2.available();i++)parser.feed((char)Serial2.read(),millis());
+  for(unsigned i=0;i<192 && Serial2.available();i++){const uint32_t now=millis();parser.feed((char)Serial2.read(),now);lastGpsByte=now;}
 #endif
 }
 FGNmea::Fix snapshot(){return parser.fix();}
 bool hasFreshFix(){return parser.fresh(millis());}
+bool receiving(){return lastGpsByte!=0 && (uint32_t)(millis()-lastGpsByte)<5000UL;}
 }
