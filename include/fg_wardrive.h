@@ -15,6 +15,6 @@ struct Status {
 void begin();
 void tick(const FGSnapshot& radio);
 void toggleSimulation();
-void toggleRealSession(); // only starts with a genuine fresh GPS fix
+void toggleRealSession(); // start/stop; GPS fix required for CSV rows
 Status status();
 }
