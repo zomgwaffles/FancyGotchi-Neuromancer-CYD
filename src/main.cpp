@@ -28,6 +28,7 @@ static constexpr uint16_t C_DIM = 0x31AB; // muted purple-gray outlines on black
 #include "fg_gps.h"
 #include "fg_apdb.h"
 #include "fg_files.h"
+#include "fg_upload.h"
 // Wall-clock code remains in the project for future GPS use; HUD shows uptime.
 #include "fg_handshake.h"
 static FGSnapshot state;
@@ -421,6 +422,7 @@ void setup() {
   FGWardrive::begin();
   FGAPDB::begin();
   FGFiles::begin();
+  FGUpload::begin();
   // One-time boot animation; after this, all paints use incremental redraw.
   tft.fillScreen(C_BG);
   tft.drawRect(3,3,314,234,C_FG);
