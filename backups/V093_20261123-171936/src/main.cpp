@@ -1,0 +1,380 @@
+#include <Arduino.h>
+#include <WiFi.h>
+#include <TFT_eSPI.h>
+#include "neuromancer_art.h"
+
+// FancyGotchi Neuromancer Edition V0.9 - authentic animated intrusions.
+// CYD ILI9341_2, rotation 1, color inversion disabled (hardware confirmed).
+TFT_eSPI tft;
+static constexpr uint16_t C_BG = TFT_BLACK;
+static constexpr uint16_t C_FG = TFT_CYAN;
+static constexpr uint16_t C_WHITE = TFT_WHITE;
+static constexpr uint16_t C_DIM = 0x4A69;
+#include "fg_core.h"
+#include "fg_touch.h"
+#include "fg_plugins.h"
+#include "fg_storage.h"
+#include "fg_web.h"
+#include "fg_intrusion.h"
+static FGSnapshot state;
+static int nearby = 0;
+static int strongest = -100;
+static uint32_t totalUnique = 0;
+static uint32_t newLast = 0;
+static uint32_t cycles = 0;
+static bool scanInProgress = false;
+static size_t currentFace = 0;
+
+static int faceByName(const char *name, int fallback=0) {
+  for (size_t i=0; i<NEURO_ART_COUNT; ++i)
+    if (strcmp(NEURO_ART[i].name, name) == 0) return (int)i;
+  return fallback;
+}
+
+// Accepted V0.2.3 geometry: every portrait pixel maps to exactly one TFT pixel.
+// Independent panes prevent redraws from erasing adjacent plugin content.
+static constexpr int COMMS_X = 10;
+static constexpr int COMMS_Y = 44;
+static constexpr int COMMS_W = 112;
+static constexpr int COMMS_H = 136;
+static constexpr int DATA_X = 130;
+static constexpr int DATA_W = 180;
+
+static void drawFace(const NeuromancerArt &a) {
+  // Native 1:1 rendering; anchored near the upper left of the comms window.
+  const int x0 = COMMS_X + 9;
+  const int y0 = COMMS_Y + 21;
+  const uint32_t bits = (uint32_t)a.w * a.h;
+  for (uint32_t y = 0; y < a.h; ++y) {
+    int start = -1;
+    for (uint32_t x = 0; x <= a.w; ++x) {
+      const uint32_t pos = y * a.w + x;
+      const bool on = (x < a.w && pos < bits)
+          ? ((pgm_read_byte(a.data + (pos >> 3)) & (0x80 >> (pos & 7))) != 0)
+          : false;
+      if (on && start < 0) start = (int)x;
+      if (!on && start >= 0) {
+        tft.fillRect(x0 + start, y0 + (int)y, (int)x - start, 1, C_FG);
+        start = -1;
+      }
+    }
+  }
+}
+
+static size_t displayedFace = SIZE_MAX;
+static int displayedNearby = INT32_MIN;
+static int displayedStrongest = INT32_MIN;
+static uint32_t displayedUnique = UINT32_MAX;
+static uint32_t displayedNew = UINT32_MAX;
+static uint32_t displayedCycles = UINT32_MAX;
+static int displayedScanning = -1;
+static char displayedTransmission[48] = {};
+static uint32_t lastTransmissionAt = 0;
+static uint8_t lastTransmissionMode = 255;
+static uint32_t displayedFrames = UINT32_MAX;
+static uint32_t lastPluginPaint = 0;
+static uint8_t displayedPage = 255;
+static char displayedLine1[32] = {};
+static char displayedLine2[32] = {};
+static char displayedLine3[32] = {};
+static bool coreReady = false;
+static bool wasSettings = false;
+static uint8_t lastSettingsSelection = 255;
+static uint8_t lastSettingsSignature = 255;
+static bool lastWebActive = false;
+static uint32_t moodEventAt = 0;
+static uint32_t discoveryAt = 0;
+
+static void renderFrame() {
+  tft.fillScreen(C_BG);  // Static chrome, drawn once.
+  tft.drawRect(3, 3, 314, 234, C_FG);
+  tft.drawFastHLine(4, 27, 312, C_FG);
+  tft.drawFastHLine(4, 207, 312, C_FG);
+  tft.setTextColor(C_FG, C_BG);
+  tft.drawString("NEUROMANCER // CYD", 10, 9, 2);
+  tft.setTextColor(C_DIM, C_BG);
+  tft.drawRightString("V0.9", 309, 11, 1);
+
+  // Left: framed radio/video comms feed.
+  tft.drawRect(COMMS_X, COMMS_Y, COMMS_W, COMMS_H, C_FG);
+  tft.drawFastHLine(COMMS_X + 1, COMMS_Y + 17, COMMS_W - 2, C_FG);
+  tft.drawFastHLine(COMMS_X + 1, COMMS_Y + COMMS_H - 20, COMMS_W - 2, C_DIM);
+  tft.setTextColor(C_FG, C_BG);
+  tft.drawString("COMMS // 01", COMMS_X + 6, COMMS_Y + 4, 1);
+  // Small terminal registration marks.
+  tft.drawFastHLine(COMMS_X - 2, COMMS_Y - 4, 11, C_DIM);
+  tft.drawFastVLine(COMMS_X - 4, COMMS_Y - 2, 11, C_DIM);
+  tft.drawFastHLine(COMMS_X + COMMS_W - 9, COMMS_Y + COMMS_H + 3, 11, C_DIM);
+  tft.drawFastVLine(COMMS_X + COMMS_W + 3, COMMS_Y + COMMS_H - 9, 11, C_DIM);
+
+  // Right: two named, independent data regions.
+  // Compact Wi-Fi status (62px); larger plugin viewport (98px).
+  tft.drawRect(DATA_X, 35, DATA_W, 62, C_DIM);
+  tft.drawFastHLine(DATA_X + 1, 52, DATA_W - 2, C_DIM);
+  tft.setTextColor(C_FG, C_BG);
+  tft.drawString("WIFI // PASSIVE", DATA_X + 8, 40, 1);
+  tft.drawRect(DATA_X, 102, DATA_W, 98, C_DIM);
+  tft.drawFastHLine(DATA_X + 1, 125, DATA_W - 2, C_DIM);
+  // Plugin title and live rows are drawn by renderPlugin().
+}
+
+static void drawWifiRow(int y, const char *value) {
+  // Compact 1x Wi-Fi telemetry; clear only the individual status row.
+  tft.fillRect(DATA_X + 7, y, DATA_W - 14, 12, C_BG);
+  tft.setTextColor(C_WHITE, C_BG);
+  tft.drawString(value, DATA_X + 9, y + 1, 1);
+}
+
+static void drawPluginRow(int y, const char *value, uint16_t color) {
+  // Prefer larger font 2; fall back to font 1 if data would be clipped.
+  tft.fillRect(DATA_X + 5, y, DATA_W - 10, 20, C_BG);
+  tft.setTextColor(color, C_BG);
+  const uint8_t font = tft.textWidth(value, 2) <= DATA_W - 16 ? 2 : 1;
+  tft.drawString(value, DATA_X + 8, y + (font == 1 ? 5 : 1), font);
+}
+
+static void renderSettings() {
+  const uint8_t sel = FGPlugins::settingsSelection();
+  const uint8_t signature = (uint8_t)(FGPlugins::brightnessPercent() ^ FGPlugins::hopMs() ^ (FGPlugins::moodsEnabled() ? 0x55 : 0) ^ (FGPlugins::ledEnabled() ? 0xA3 : 0) ^ (FGPlugins::loggingEnabled()?0xC7:0) ^ (FGIntrusion::enabled()?0x21:0));
+  const bool webNow = FGWeb::active();
+  if (wasSettings && lastSettingsSelection == sel && lastSettingsSignature == signature && lastWebActive == webNow) return;
+  // Full-screen clear only on deliberate settings input, never on radio refresh.
+  tft.fillScreen(C_BG);
+  tft.drawRect(3,3,314,234,C_FG);
+  tft.drawFastHLine(4,28,312,C_FG);
+  tft.setTextColor(C_FG,C_BG);
+  tft.drawString("NEUROMANCER // SETTINGS",10,10,2);
+  char row[42];
+  for (uint8_t i=0; i<8; ++i) {
+    const int y=34+i*22;
+    if (sel==i) { tft.drawRect(9,y-2,302,23,C_FG); tft.setTextColor(C_FG,C_BG); }
+    else tft.setTextColor(C_WHITE,C_BG);
+    switch(i) {
+      case 0: snprintf(row,sizeof(row),"DISPLAY : BRIGHT %u%%",FGPlugins::brightnessPercent()); break;
+      case 1: snprintf(row,sizeof(row),"RADIO : HOP %ums",FGPlugins::hopMs()); break;
+      case 2: snprintf(row,sizeof(row),"CHARACTER : MOODS %s",FGPlugins::moodsEnabled()?"ON":"OFF"); break;
+      case 3: snprintf(row,sizeof(row),"STATUS : LED %s",FGPlugins::ledEnabled()?"ON":"OFF"); break;
+      case 4: snprintf(row,sizeof(row),"STORAGE : PCAP %s",FGPlugins::loggingEnabled()?"ON":"OFF"); break;
+      case 5: snprintf(row,sizeof(row),"WEB : DASHBOARD %s",FGWeb::active()?"ON":"OFF"); break;
+      case 6: snprintf(row,sizeof(row),"INTRUSIONS : %s",FGIntrusion::enabled()?"ON":"OFF"); break;
+      default: snprintf(row,sizeof(row),"EXIT SETTINGS"); break;
+    }
+    tft.drawString(row,19,y,2);
+  }
+  tft.setTextColor(C_DIM,C_BG);
+  tft.drawString("TAP : NEXT  HOLD : SELECT  LONG HOLD : EXIT",11,218,1);
+  // Explicit selected-item readout to prevent ambiguity with plugin-page IDs.
+  char indexLabel[12];
+  snprintf(indexLabel,sizeof(indexLabel),"%u / 7", (unsigned)sel);
+  tft.drawRightString(indexLabel,307,11,1);
+  wasSettings = true;
+  lastSettingsSelection = sel;
+  lastSettingsSignature = signature;
+  lastWebActive = webNow;
+}
+
+static void renderChanged() {
+  if (FGPlugins::inSettings()) { renderSettings(); return; }
+  if (wasSettings) {
+    wasSettings = false;
+    displayedFace = SIZE_MAX; displayedNearby = INT32_MIN;
+    displayedStrongest = INT32_MIN; displayedUnique = UINT32_MAX;
+    displayedNew = UINT32_MAX; displayedCycles = UINT32_MAX;
+    displayedScanning = -1; displayedTransmission[0] = 0;
+    lastTransmissionMode = 255; lastTransmissionAt = 0; displayedPage = 255;
+    displayedLine1[0] = 0; displayedLine2[0] = 0; displayedLine3[0] = 0;
+    renderFrame();
+  }
+  if (displayedFace != currentFace) {
+    // Clear only the artwork and mood label inside the comms window.
+    tft.fillRect(COMMS_X + 2, COMMS_Y + 19, COMMS_W - 4, 96, C_BG);
+    tft.fillRect(COMMS_X + 2, COMMS_Y + COMMS_H - 19, COMMS_W - 4, 17, C_BG);
+    drawFace(NEURO_ART[currentFace]);
+    tft.setTextColor(C_FG, C_BG);
+    tft.drawCentreString(NEURO_ART[currentFace].name, COMMS_X + COMMS_W / 2,
+                         COMMS_Y + COMMS_H - 16, 1);
+    displayedFace = currentFace;
+  }
+  char buf[48];
+  if (displayedNearby != nearby || displayedUnique != totalUnique) {
+    snprintf(buf, sizeof(buf), "AP : %d  TOTAL : %lu", nearby, (unsigned long)totalUnique);
+    drawWifiRow(58, buf);
+    displayedNearby = nearby;
+    displayedUnique = totalUnique;
+  }
+  if (displayedNew != newLast || displayedStrongest != strongest) {
+    snprintf(buf, sizeof(buf), "NEW : %lu  RSSI : %d", (unsigned long)newLast, strongest);
+    drawWifiRow(75, buf);
+    displayedNew = newLast;
+    displayedStrongest = strongest;
+  }
+  int scanning = scanInProgress ? 1 : 0;
+  if (displayedScanning != scanning) {
+    tft.fillRect(10, 187, 109, 14, C_BG);
+    tft.setTextColor(C_FG, C_BG);
+    tft.drawString(scanInProgress ? "MONITOR ACTIVE" : "MONITOR OFF", 13, 189, 1);
+    displayedScanning = scanning;
+  }
+  // Transmissions are short, passive radio status phrases. Rotate every 8s,
+  // but immediately react to a newly detected AP and WEB mode changes.
+  const uint32_t now = millis();
+  const bool recentDiscovery = totalUnique && (uint32_t)(now - discoveryAt) < 4500;
+  const uint8_t transmissionMode = FGWeb::active() ? 3 : recentDiscovery ? 2 :
+                                  nearby ? 1 : 0;
+  if (lastTransmissionMode != transmissionMode ||
+      (uint32_t)(now - lastTransmissionAt) >= 8000 ||
+      displayedTransmission[0] == 0) {
+    const char* text;
+    if (transmissionMode == 3) {
+      static const char* const webLines[] = {"Local uplink established.","Monitoring locked to CH 01.","Console listening..."};
+      text = webLines[(now / 8000) % 3];
+    } else if (transmissionMode == 2) {
+      text = "New signals in the noise.";
+    } else if (transmissionMode == 1) {
+      static const char* const radioLines[] = {"Eyes on the frequencies.","Scanning the digital haze.","The grid keeps talking.","Signals in the static."};
+      text = radioLines[(now / 8000) % 4];
+    } else {
+      static const char* const quietLines[] = {"Static. Nothing but static.","Listening for the grid..."};
+      text = quietLines[(now / 8000) % 2];
+    }
+    if (strcmp(text, displayedTransmission) != 0) {
+      tft.fillRect(7, 211, 255, 22, C_BG);
+      tft.setTextColor(C_WHITE, C_BG);
+      tft.drawString(text, 12, 217, 1);
+      strncpy(displayedTransmission, text, sizeof(displayedTransmission)-1);
+      displayedTransmission[sizeof(displayedTransmission)-1] = 0;
+    }
+    lastTransmissionMode = transmissionMode;
+    lastTransmissionAt = now;
+  }
+  // Enlarged 180x98 plugin pane; only changed rows are redrawn.
+  if (displayedPage != FGPlugins::page() ||
+      (uint32_t)(millis() - lastPluginPaint) >= 1000) {
+    FGPluginView view = FGPlugins::render(state);
+    const bool newPage = displayedPage != FGPlugins::page();
+    if (newPage) {
+      tft.fillRect(DATA_X + 2, 104, DATA_W - 4, 20, C_BG);
+      tft.setTextColor(C_FG, C_BG);
+      // Keep the familiar "PLUGIN //" label in small type;
+      // show the active plugin name in a larger font.
+      tft.drawString("PLUGIN //", DATA_X + 7, 110, 1);
+      tft.drawRightString(view.title, DATA_X + DATA_W - 8, 107, 2);
+    }
+    if (newPage || strcmp(view.line1, displayedLine1) != 0) {
+      drawPluginRow(129, view.line1, C_FG);
+      strncpy(displayedLine1, view.line1, sizeof(displayedLine1) - 1);
+      displayedLine1[sizeof(displayedLine1) - 1] = 0;
+    }
+    if (newPage || strcmp(view.line2, displayedLine2) != 0) {
+      drawPluginRow(152, view.line2, C_WHITE);
+      strncpy(displayedLine2, view.line2, sizeof(displayedLine2) - 1);
+      displayedLine2[sizeof(displayedLine2) - 1] = 0;
+    }
+    if (newPage || strcmp(view.line3, displayedLine3) != 0) {
+      drawPluginRow(175, view.line3, C_FG);
+      strncpy(displayedLine3, view.line3, sizeof(displayedLine3) - 1);
+      displayedLine3[sizeof(displayedLine3) - 1] = 0;
+    }
+    displayedPage = FGPlugins::page();
+    lastPluginPaint = millis();
+  }
+  if (displayedCycles != cycles) {
+    tft.fillRect(268, 211, 45, 22, C_BG);
+    snprintf(buf, sizeof(buf), "H : %lu", (unsigned long)cycles);
+    tft.setTextColor(C_WHITE, C_BG);
+    tft.drawRightString(buf, 307, 217, 1);
+    displayedCycles = cycles;
+  }
+}
+
+static uint32_t lastLog = 0;
+static uint32_t lastMoodCheck = 0;
+static uint32_t previousUnique = 0;
+
+static void pollCore() {
+  FGCore::tick();
+  state = FGCore::snapshot();
+  nearby = state.activeAPs;
+  strongest = state.strongestRSSI;
+  totalUnique = state.uniqueAPs;
+  newLast = state.newAPs;  // cumulative since boot, tracking capacity 128
+  cycles = state.frames / 100; // coarse heartbeat for low-flicker footer
+  scanInProgress = state.running;
+  const uint32_t now = millis();
+  if (totalUnique > previousUnique) {
+    discoveryAt = now;
+    previousUnique = totalUnique;
+    Serial.printf("[EVENT] AP_DISCOVERED total=%lu\n",(unsigned long)totalUnique);
+    if (FGPlugins::ledEnabled()) { digitalWrite(16, LOW); moodEventAt = now; }
+  }
+  if (moodEventAt && (uint32_t)(now-moodEventAt)>100) { digitalWrite(16,HIGH); moodEventAt=0; }
+  if (!FGPlugins::ledEnabled()) digitalWrite(16,HIGH);
+  if ((uint32_t)(now - lastMoodCheck) >= 2000) {
+    const char* mood = !FGPlugins::moodsEnabled() ? "awake" :
+      ((uint32_t)(now - discoveryAt) < 3500 && totalUnique ? "happy" :
+       (nearby > 50 ? "angry" : nearby ? "awake" : "sleep"));
+    currentFace = faceByName(mood);
+    lastMoodCheck = now;
+  }
+  if ((uint32_t)(now - lastLog) >= 10000) {
+    Serial.printf("[CORE] AP=%u unique=%u station=%u frames=%lu drop=%lu ch=%u\n",
+        (unsigned)state.activeAPs, (unsigned)state.uniqueAPs,
+        (unsigned)state.activeStations, (unsigned long)state.frames,
+        (unsigned long)state.dropped, (unsigned)state.channel);
+    lastLog = now;
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(21, OUTPUT);
+  digitalWrite(21, HIGH);
+  tft.init();
+  tft.setRotation(1);
+  tft.invertDisplay(false); // ACCEPTED CYD ILI9341 hardware result
+  currentFace = faceByName("awake");
+  Serial.println("[NEUROMANCER] V0.9 animated intrusions starting");
+  FGPlugins::begin();
+  FGTouch::begin();
+  coreReady = FGCore::begin();
+  if (!coreReady) Serial.println("[NEUROMANCER] ERROR: passive core unavailable");
+  FGIntrusion::begin();
+  renderFrame();
+  renderChanged();
+}
+
+void loop() {
+  pollCore();
+  FGStorage::tick();
+  FGWeb::tick();
+  const FGTouch::Action action = FGTouch::tick();
+  if (FGIntrusion::tick(tft)) {
+    if (FGIntrusion::takeoverComplete()) {
+      // Repaint the original accepted chrome once and invalidate cached rows.
+      renderFrame();
+      displayedFace = SIZE_MAX; displayedNearby = INT32_MIN;
+      displayedStrongest = INT32_MIN; displayedUnique = UINT32_MAX;
+      displayedNew = UINT32_MAX; displayedCycles = UINT32_MAX;
+      displayedScanning = -1; displayedTransmission[0] = 0;
+      displayedPage = 255; displayedLine1[0] = 0;
+      displayedLine2[0] = 0; displayedLine3[0] = 0;
+      lastTransmissionMode = 255; lastTransmissionAt = 0;
+      if (FGPlugins::inSettings()) { wasSettings = false; lastSettingsSelection = 255; }
+    } else { delay(20); return; }
+  }
+  if (FGPlugins::inSettings()) {
+    if (action == FGTouch::Action::Tap) FGPlugins::settingsNext();
+    if (action == FGTouch::Action::Hold) FGPlugins::settingsHold();
+    if (action == FGTouch::Action::LongHold) FGPlugins::closeSettings();
+  } else if (action == FGTouch::Action::LongHold) {
+    if (FGPlugins::page() == 3) FGIntrusion::previewIce();
+    if (FGPlugins::page() == 2) FGIntrusion::preview();
+  } else if (action == FGTouch::Action::Tap) {
+    FGPlugins::next();
+  } else if (action == FGTouch::Action::Hold) {
+    if (FGPlugins::page() == 5 || FGPlugins::page() == 4) FGPlugins::openSettings();
+    else if (FGPlugins::page() != 2 && FGPlugins::page() != 3) FGPlugins::cycleBrightness();
+  }
+  if (!FGIntrusion::active()) renderChanged();
+  delay(20);
+}

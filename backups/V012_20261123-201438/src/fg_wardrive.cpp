@@ -1,0 +1,158 @@
+#include "fg_wardrive.h"
+#include "fg_gps.h"
+#include "fg_touch.h"
+#include <SD.h>
+#include <SPI.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+// Real observations require GPS-supplied UTC + recent valid position. Never
+// send simulated coordinates to the WiGLE CSV. No radio transmissions here.
+namespace {
+FGWardrive::Status st;
+uint32_t started=0, lastSimWrite=0, lastRealWrite=0;
+uint32_t sessionNumber=0;
+uint32_t lastErrorReport=0;
+uint32_t lastBssidSaved[128]={};
+uint8_t savedBssids[128][6]={};
+size_t savedCount=0;
+char realPath[32]="/NEURO_WIGLE.CSV";
+constexpr uint32_t LOG_INTERVAL_MS=5000;
+constexpr uint32_t REPEAT_BSSID_MS=60000;
+
+void error(const char*why) {
+  ++st.errors;
+  if(!lastErrorReport || (uint32_t)(millis()-lastErrorReport)>10000){
+    Serial.printf("[WARDRIVE] SD error: %s total=%lu\n",why,(unsigned long)st.errors);
+    lastErrorReport=millis();
+  }
+}
+bool startSD(){
+  FGTouch::beginStorageBus();
+  if (SD.begin(5,FGTouch::storageSPI(),4000000)) return true;
+  FGTouch::endStorageBus();error("mount");return false;
+}
+void stopSD(){SD.end();FGTouch::endStorageBus();}
+void cleanSSID(const char*in,char*out,size_t n){
+  if(n==0)return;size_t k=0;
+  for(size_t i=0;in && in[i] && k+1<n;i++){
+    char c=in[i];
+    // Avoid malformed CSV rows and formula injection when spreadsheet-imported.
+    if(c==','||c=='\n'||c=='\r'||c=='"'||c=='\t')c='_';
+    if((unsigned char)c<32 || (unsigned char)c>126)c='_';
+    if(k==0 && (c=='='||c=='+'||c=='-'||c=='@'))out[k++]='_';
+    if(k+1<n)out[k++]=c;
+  }
+  out[k]=0;
+}
+bool simRow(const FGSnapshot& radio,uint32_t elapsed){
+  if(!startSD())return false;
+  const bool exists=SD.exists("/NEURO_SIM.CSV");
+  File f=SD.open("/NEURO_SIM.CSV",FILE_APPEND);
+  if(!f){stopSD();error("sim open");return false;}
+  if(!exists||f.size()==0){
+    f.println("# SIMULATION ONLY - FAKE COORDINATES - NEVER UPLOAD");
+    f.println("session,elapsed_ms,latitude_SIM,longitude_SIM,ap_count,frames,channel");
+  }
+  char row[136];snprintf(row,sizeof(row),"%lu,%lu,%.6f,%.6f,%u,%lu,%u",
+    (unsigned long)sessionNumber,(unsigned long)elapsed,st.latitude,st.longitude,
+    (unsigned)radio.activeAPs,(unsigned long)radio.frames,(unsigned)radio.channel);
+  size_t n=f.println(row);f.flush();f.close();stopSD();
+  if(!n)error("sim write");return n>0;
+}
+int lookup(const uint8_t*bssid){
+  for(size_t i=0;i<savedCount;i++)if(memcmp(savedBssids[i],bssid,6)==0)return (int)i;
+  return -1;
+}
+bool realRows(const FGNmea::Fix &gps){
+  // Snapshot only recently seen APs, not every AP encountered since boot.
+  static FGAccessPoint aps[128];
+  const size_t count=FGCore::copyAccessPoints(aps,128,true);
+  if(!count)return true;
+  if(!startSD())return false;
+  bool exists=SD.exists(realPath);
+  File f=SD.open(realPath,FILE_APPEND);
+  if(!f){stopSD();error("real open");return false;}
+  if(!exists||f.size()==0){
+    f.println("WigleWifi-1.6,appRelease=0.11,model=ESP32-CYD,release=Neuromancer,device=CYD,display=320x240,board=ESP32,brand=FancyGotchi");
+    f.println("MAC,SSID,AuthMode,FirstSeen,Channel,Frequency,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,RCOIs,MfgrId,Type");
+  }
+  bool allOk=true;const uint32_t now=millis();
+  for(size_t i=0;i<count;i++){
+    const FGAccessPoint &ap=aps[i];
+    if(ap.ageSeconds>3 || ap.channel<1 || ap.channel>11)continue;
+    int ix=lookup(ap.bssid);
+    if(ix>=0 && (uint32_t)(now-lastBssidSaved[ix])<REPEAT_BSSID_MS)continue;
+    char ssid[72];cleanSSID(ap.ssid,ssid,sizeof(ssid));
+    char row[300];
+    char altitude[32]="";
+    if(gps.altitudeValid)snprintf(altitude,sizeof(altitude),"%.1f",(double)gps.altitudeM);
+    // We lack reliable RSN/IE parsing. AuthMode left EMPTY, not misclassified.
+    // AccuracyMeters also blank: NMEA satellites alone do not establish accuracy.
+    snprintf(row,sizeof(row),
+      "%02X:%02X:%02X:%02X:%02X:%02X,%s,,%s,%u,%u,%d,%.7f,%.7f,%s,,,,WIFI",
+      ap.bssid[0],ap.bssid[1],ap.bssid[2],ap.bssid[3],ap.bssid[4],ap.bssid[5],
+      ssid,gps.utc,(unsigned)ap.channel,(unsigned)(2407+ap.channel*5),
+      (int)ap.rssi,gps.latitude,gps.longitude,altitude);
+    if(!f.println(row)){allOk=false;error("real write");break;}
+    ++st.observations;
+    if(ix<0){
+      if(savedCount<128)ix=(int)savedCount++;
+      else ix=(int)(st.observations%128); // ring replaces oldest registry slot
+    }
+    memcpy(savedBssids[ix],ap.bssid,6);lastBssidSaved[ix]=now;
+  }
+  f.flush();f.close();stopSD();return allOk;
+}
+}
+namespace FGWardrive {
+void begin(){
+  st=Status{};
+  Serial.println("[WARDRIVE] V0.11 GPS parser; hardware UART disabled by default");
+  Serial.println("[WARDRIVE] Simulation stays in /NEURO_SIM.CSV; real WiGLE requires valid GPS UTC+fix");
+}
+Status status(){return st;}
+void toggleSimulation(){
+  if(st.logging) {Serial.println("[WARDRIVE] Stop real logging first");return;}
+  st.simulated=!st.simulated;
+  st.validFix=false;
+  if(st.simulated){
+    ++sessionNumber;started=millis();lastSimWrite=0;st.observations=0;
+    Serial.println("[WARDRIVE] SIM ON, fake coordinates: NEVER upload");
+  }else Serial.println("[WARDRIVE] SIM OFF");
+}
+void toggleRealSession(){
+  if(st.logging){st.logging=false;Serial.println("[WARDRIVE] REAL SESSION STOPPED");return;}
+  if(st.simulated){Serial.println("[WARDRIVE] Stop SIM before real logging");return;}
+  if(!FGGps::hasFreshFix()){
+    Serial.println("[WARDRIVE] REAL SESSION BLOCKED: valid, fresh GPS fix and UTC required");return;
+  }
+  st.logging=true;lastRealWrite=0;st.observations=0;savedCount=0;
+  Serial.printf("[WARDRIVE] REAL SESSION STARTED path=%s\n",realPath);
+}
+void tick(const FGSnapshot& radio){
+  const FGNmea::Fix gps=FGGps::snapshot();
+  const bool fresh=FGGps::hasFreshFix();
+  st.validFix=!st.simulated && fresh;
+  st.satellites=gps.satellites;
+  st.speedKph=gps.speedKph;
+  if(st.simulated){
+    uint32_t now=millis();uint32_t elapsed=(uint32_t)(now-started);
+    st.latitude=39.25+0.001*sin((double)elapsed/18000.0);
+    st.longitude=-76.50+0.001*cos((double)elapsed/18000.0);
+    if(lastSimWrite && (uint32_t)(now-lastSimWrite)<LOG_INTERVAL_MS)return;
+    lastSimWrite=now;
+    if(simRow(radio,elapsed))++st.observations;
+    return;
+  }
+  if(fresh){st.latitude=gps.latitude;st.longitude=gps.longitude;}
+  else {st.latitude=0;st.longitude=0;}
+  if(!st.logging)return;
+  if(!fresh)return; // Logging pauses on loss of fix: NEVER write stale GPS.
+  uint32_t now=millis();
+  if(lastRealWrite && (uint32_t)(now-lastRealWrite)<LOG_INTERVAL_MS)return;
+  lastRealWrite=now;
+  realRows(gps);
+}
+}

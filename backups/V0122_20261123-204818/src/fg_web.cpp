@@ -1,0 +1,185 @@
+// Read-only local status dashboard, explicit opt-in. No injection or internet.
+#include "fg_web.h"
+#include "fg_core.h"
+#include "fg_storage.h"
+#include "fg_deck.h"
+#include <WiFi.h>
+#include <WebServer.h>
+#include <esp_wifi.h>
+
+namespace {
+constexpr char AP_NAME[] = "Neuromancer-CYD";
+// Local-only demo password; change before using around untrusted devices.
+constexpr char AP_PASSWORD[] = "neurodeck-2026";
+WebServer server(80);
+bool started = false;
+bool routesReady = false;
+
+void noCache() {
+  server.sendHeader("Cache-Control", "no-store");
+  server.sendHeader("X-Content-Type-Options", "nosniff");
+}
+void sendJson() {
+  const FGSnapshot s = FGCore::snapshot();
+  const FGStorageStats d = FGStorage::snapshot();
+  char response[540];
+  snprintf(response, sizeof(response),
+    "{\"version\":\"0.9.6\",\"mode\":\"fixed-channel\",\"channel\":%u,"
+    "\"ap_active\":%u,\"ap_unique\":%u,\"stations_active\":%u,"
+    "\"stations_unique\":%u,\"frames\":%lu,\"beacons\":%lu,"
+    "\"data_frames\":%lu,\"eapol_observed\":%lu,\"queue_drops\":%lu,"
+    "\"storage_enabled\":%s,\"storage_ok\":%s,\"pcap_saved\":%lu} ",
+    (unsigned)s.channel,(unsigned)s.activeAPs,(unsigned)s.uniqueAPs,
+    (unsigned)s.activeStations,(unsigned)s.uniqueStations,
+    (unsigned long)s.frames,(unsigned long)s.beacons,(unsigned long)s.dataFrames,
+    (unsigned long)s.eapolObserved,(unsigned long)s.dropped,
+    d.enabled?"true":"false",d.present?"true":"false",(unsigned long)d.saved);
+  String out=response;
+  out.trim();
+  if (out.endsWith("}")) out.remove(out.length()-1);
+  out+=F(",\"deck_name\":");
+  // Only allow uppercase ASCII alphanumerics and -_.@ at input layer.
+  out+='"'; out+=FGDeck::name(); out+='"';
+  out+=F(",\"operator_name\":\"");out+=FGDeck::operatorName();out+=F("\"");
+  out+=F(",\"uptime_s\":"); out+=String(FGDeck::uptimeSeconds());
+  out+=F(",\"chip_temp_c\":");
+  if(FGDeck::temperatureAvailable()) out+=String(FGDeck::temperatureC(),1);
+  else out+=F("null");
+  out+='}';
+  noCache(); server.send(200, "application/json", out);
+}
+void appendEscapedJson(String& target, const char* src) {
+  target += '"';
+  for (const unsigned char* p = (const unsigned char*)src; *p; ++p) {
+    const uint8_t c = *p;
+    if (c == '"' || c == '\\') { target += '\\'; target += (char)c; }
+    else if (c < 32) { char escape[7]; snprintf(escape,sizeof(escape),"\\u%04x",(unsigned)c); target += escape; }
+    else target += (char)c;
+  }
+  target += '"';
+}
+void sendAPs() {
+  constexpr size_t LIMIT = 16;
+  FGAccessPoint aps[LIMIT];
+  const size_t count = FGCore::copyAccessPoints(aps, LIMIT, true);
+  // The radio's registry holds up to 128 APs; the dashboard displays the
+  // 16 strongest recently seen entries rather than pretending it's exhaustive.
+  String response;
+  response.reserve(2000);
+  response += F("{\"limit\":16,\"active_only\":true,\"aps\":[");
+  for (size_t i=0; i<count; ++i) {
+    if (i) response += ',';
+    char bssid[18];
+    snprintf(bssid,sizeof(bssid),"%02X:%02X:%02X:%02X:%02X:%02X",
+      aps[i].bssid[0],aps[i].bssid[1],aps[i].bssid[2],
+      aps[i].bssid[3],aps[i].bssid[4],aps[i].bssid[5]);
+    response += F("{\"ssid\":");
+    appendEscapedJson(response,aps[i].ssid[0]?aps[i].ssid:"(hidden)");
+    response += F(",\"bssid\":");
+    appendEscapedJson(response,bssid);
+    char details[90];
+    snprintf(details,sizeof(details),",\"rssi\":%d,\"channel\":%u,\"age_s\":%lu}",
+      (int)aps[i].rssi,(unsigned)aps[i].channel,(unsigned long)aps[i].ageSeconds);
+    response += details;
+  }
+  response += F("]}");
+  noCache(); server.send(200,"application/json; charset=utf-8",response);
+}
+void sendPage() {
+  static const char PAGE[] PROGMEM = R"HTML(<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neuromancer CYD</title><style>
+body{font:16px ui-monospace,Consolas,monospace;background:#060c10;color:#b9f3f8;margin:0;padding:20px}
+main{max-width:700px;margin:auto}h1{font-size:1.25rem;color:#19f1ef;border-bottom:1px solid #168a8b;padding-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+article{border:1px solid #167d81;padding:15px}label{display:block;color:#91b8c1;font-size:.8rem}
+strong{display:block;font-size:1.4rem;margin-top:8px;overflow-wrap:anywhere}
+a{color:#19f1ef}input,button{font:inherit;background:#07191e;border:1px solid #19f1ef;color:#b9f3f8;padding:8px;margin:8px 0}button{cursor:pointer}small{color:#8ea9ae}h2{font-size:1rem;color:#19f1ef;margin-top:30px}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:.82rem}
+th,td{border-bottom:1px solid #14505a;text-align:left;padding:9px 6px;white-space:nowrap}
+th{color:#6ec6cf}td:first-child{max-width:180px;overflow:hidden;text-overflow:ellipsis}
+</style></head><body><main><h1>NEUROMANCER // CYD</h1><p>Passive telemetry; operator and deck identity configuration. Dashboard fixes radio to one channel.</p>
+<section><label for="deck">DECK NAME (1–16 UPPERCASE A-Z, 0-9, - _ . @)</label>
+<input id="deck" maxlength="16" value="CASE" autocomplete="off">
+<button id="saveDeck" type="button">SAVE DECK</button> <small id="deckResult"></small>
+<label for="operator">OPERATOR (1–16 UPPERCASE A-Z, 0-9, - _ . @)</label>
+<input id="operator" maxlength="16" value="OPERATOR" autocomplete="off">
+<button id="saveOperator" type="button">SAVE OPERATOR</button> <small id="operatorResult"></small></section>
+<div class="grid" id="stats"></div><p><small id="status">Loading...</small></p>
+<h2>AP INTELLIGENCE // STRONGEST 16</h2>
+<p><small>Recently observed APs (last 30s). Single-channel view while WEB is active.</small></p>
+<div class="scroll"><table><thead><tr><th>SSID</th><th>BSSID</th><th>CH</th><th>RSSI</th><th>AGE</th></tr></thead>
+<tbody id="aprows"><tr><td colspan="5">Loading...</td></tr></tbody></table></div>
+<p><a href="/aps">AP JSON</a> &nbsp; <a href="/json">Telemetry JSON</a></p>
+<p><a href="/json">JSON endpoint</a></p></main><script>
+// Use textContent rather than innerHTML for untrusted SSID strings.
+function cell(row,value){const td=document.createElement('td');td.textContent=String(value);row.appendChild(td)}
+async function refreshAPs(){try{const r=await fetch('/aps',{cache:'no-store'});if(!r.ok)throw Error(r.status);
+const d=await r.json(),body=document.getElementById('aprows');body.replaceChildren();
+if(!d.aps.length){const tr=document.createElement('tr');cell(tr,'No APs observed on this channel yet');body.appendChild(tr);return}
+for(const ap of d.aps){const tr=document.createElement('tr');
+[ap.ssid,ap.bssid,ap.channel,ap.rssi+' dBm',ap.age_s+'s'].forEach(v=>cell(tr,v));body.appendChild(tr)}
+}catch(e){document.getElementById('aprows').textContent='AP data unavailable: '+e.message}}
+let firstDeckLoad=true;
+async function saveDeck(){const d=document.getElementById('deckResult');const n=document.getElementById('deck').value;
+try{const r=await fetch('/deck',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({name:n})});
+if(!r.ok)throw Error((await r.text())||r.status);d.textContent='SAVED';}catch(e){d.textContent='ERROR: '+e.message}}
+document.getElementById('saveDeck').addEventListener('click',saveDeck);
+async function saveOperator(){const d=document.getElementById('operatorResult');const n=document.getElementById('operator').value;
+try{const r=await fetch('/operator',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({name:n})});
+if(!r.ok)throw Error((await r.text())||r.status);d.textContent='SAVED';}catch(e){d.textContent='ERROR: '+e.message}}
+document.getElementById('saveOperator').addEventListener('click',saveOperator);
+const titles={uptime_s:'UPTIME (S)',chip_temp_c:'CHIP TEMP C',channel:'CHANNEL',ap_active:'ACTIVE AP',ap_unique:'UNIQUE AP',stations_active:'ACTIVE STATIONS',frames:'FRAMES',data_frames:'DATA FRAMES',eapol_observed:'EAPOL OBSERVED',pcap_saved:'PCAP RECORDS',queue_drops:'QUEUE DROPS'};
+async function refresh(){try{const r=await fetch('/json',{cache:'no-store'});if(!r.ok)throw Error(r.status);const d=await r.json();
+if(firstDeckLoad){document.getElementById('deck').value=d.deck_name||'CASE';document.getElementById('operator').value=d.operator_name||'OPERATOR';firstDeckLoad=false;}
+document.getElementById('stats').innerHTML=Object.entries(titles).map(([k,v])=>`<article><label>${v}</label><strong>${d[k]===null?'--':(Number(d[k])||0)}</strong></article>`).join('');
+document.getElementById('status').textContent=`RADIO : ${d.mode} | LOG : ${d.storage_enabled?'ON':'OFF'} | SD : ${d.storage_ok?'OK':'--'} | Updated : ${new Date().toLocaleTimeString()}`;
+}catch(e){document.getElementById('status').textContent='Dashboard disconnected: '+e.message}}
+refresh();refreshAPs();setInterval(()=>{refresh();refreshAPs()},3000);</script></body></html>)HTML";
+  noCache(); server.send_P(200,"text/html",PAGE);
+}
+}
+namespace FGWeb {
+bool start() {
+  if (started) return true;
+  FGCore::setHopPaused(true);
+  // Promiscuous observation is kept active; no TX attack routines.
+  if (!WiFi.mode(WIFI_AP_STA) || !WiFi.softAP(AP_NAME, AP_PASSWORD, 1, false, 2)) {
+    WiFi.softAPdisconnect(true); WiFi.mode(WIFI_STA);
+    FGCore::setHopPaused(false);
+    Serial.println("[WEB] start FAILED"); return false;
+  }
+  if (!routesReady) {
+    server.on("/", HTTP_GET, sendPage);
+    server.on("/json", HTTP_GET, sendJson);
+    server.on("/aps", HTTP_GET, sendAPs);
+    server.on("/deck", HTTP_POST, [](){
+      if(!server.hasArg("name") || !FGDeck::setName(server.arg("name").c_str())) {
+        noCache();server.send(400,"text/plain","Invalid deck name (1..16 uppercase A-Z/0-9/-_.@)"); return;
+      }
+      noCache();server.send(200,"text/plain","SAVED");
+    });
+    server.on("/operator", HTTP_POST, [](){
+      if(!server.hasArg("name") || !FGDeck::setOperatorName(server.arg("name").c_str())) {
+        noCache();server.send(400,"text/plain","Invalid operator (1..16 uppercase A-Z/0-9/-_.@)");return;
+      }
+      noCache();server.send(200,"text/plain","SAVED");
+    });
+    server.onNotFound([](){noCache();server.send(404,"text/plain","Not found");});
+    routesReady=true;
+  }
+  server.begin(); started=true;
+  Serial.printf("[WEB] AP ON ssid=%s ip=%s channel=1 (hopping paused)\n", AP_NAME,WiFi.softAPIP().toString().c_str());
+  return true;
+}
+void stop(){
+  if(!started)return;
+  server.stop();WiFi.softAPdisconnect(true);WiFi.mode(WIFI_STA);
+  started=false;FGCore::setHopPaused(false);
+  Serial.println("[WEB] AP OFF; channel hopping resumed");
+}
+void tick(){if(started)server.handleClient();}
+bool active(){return started;}
+const char* address(){return "192.168.4.1";}
+const char* ssid(){return AP_NAME;}
+}

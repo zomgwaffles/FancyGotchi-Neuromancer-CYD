@@ -1,0 +1,196 @@
+#include <Arduino.h>
+#include <WiFi.h>
+#include <TFT_eSPI.h>
+#include "neuromancer_art.h"
+
+// FancyGotchi Neuromancer Edition V0.2 - passive discovery only.
+// CYD ILI9341_2, rotation 1, color inversion disabled (hardware confirmed).
+TFT_eSPI tft;
+static constexpr uint16_t C_BG = TFT_BLACK;
+static constexpr uint16_t C_FG = TFT_CYAN;
+static constexpr uint16_t C_WHITE = TFT_WHITE;
+static constexpr uint16_t C_DIM = 0x4A69;
+static constexpr uint32_t SCAN_INTERVAL_MS = 8000;
+static uint32_t lastScanStart = 0;
+static bool scanInProgress = false;
+static int nearby = 0;
+static int strongest = -100;
+static uint32_t totalUnique = 0;
+static uint32_t newLast = 0;
+static uint32_t cycles = 0;
+static uint8_t seen[128][6] = {};
+static uint8_t seenCount = 0;
+static size_t currentFace = 0;
+
+static bool remember(const uint8_t *mac) {
+  if (!mac) return false;
+  for (uint8_t i = 0; i < seenCount; ++i)
+    if (memcmp(seen[i], mac, 6) == 0) return false;
+  if (seenCount < 128) memcpy(seen[seenCount++], mac, 6);
+  ++totalUnique;
+  return true;
+}
+
+static int faceByName(const char *name, int fallback=0) {
+  for (size_t i=0; i<NEURO_ART_COUNT; ++i)
+    if (strcmp(NEURO_ART[i].name, name) == 0) return (int)i;
+  return fallback;
+}
+
+static void drawFace(const NeuromancerArt &a) {
+  int scale = min(2, min(164 / (int)a.w, 160 / (int)a.h));
+  if (scale < 1) scale = 1;
+  int x0 = 9 + (168 - (int)a.w * scale)/2;
+  int y0 = 39 + (160 - (int)a.h * scale)/2;
+  const uint32_t bits = (uint32_t)a.w * a.h;
+  // Draw contiguous horizontal runs for speed, no dependence on external PNG decoders.
+  for (uint32_t y=0; y<a.h; ++y) {
+    int start=-1;
+    for (uint32_t x=0; x<=a.w; ++x) {
+      uint32_t pos=y*a.w+x;
+      bool on = (x<a.w && pos<bits) ? ((pgm_read_byte(a.data+(pos>>3)) & (0x80>>(pos&7))) != 0) : false;
+      if (on && start<0) start=(int)x;
+      if (!on && start>=0) {
+        tft.fillRect(x0+start*scale, y0+(int)y*scale, ((int)x-start)*scale, scale, C_FG);
+        start=-1;
+      }
+    }
+  }
+}
+
+static size_t displayedFace = SIZE_MAX;
+static int displayedNearby = INT32_MIN;
+static int displayedStrongest = INT32_MIN;
+static uint32_t displayedUnique = UINT32_MAX;
+static uint32_t displayedNew = UINT32_MAX;
+static uint32_t displayedCycles = UINT32_MAX;
+static int displayedScanning = -1;
+static int displayedOnline = -1;
+
+static void renderFrame() {
+  tft.fillScreen(C_BG); // Only once at boot.
+  tft.drawRect(3, 3, 314, 234, C_FG);
+  tft.drawFastHLine(4, 27, 312, C_FG);
+  tft.drawFastHLine(4, 206, 312, C_FG);
+  tft.drawFastVLine(184, 28, 178, C_FG);
+  tft.setTextColor(C_FG, C_BG);
+  tft.drawString("NEUROMANCER // CYD", 12, 9, 2);
+  tft.setTextColor(C_DIM, C_BG);
+  tft.drawRightString("V0.2.1", 308, 11, 1);
+  tft.setTextColor(C_WHITE, C_BG);
+  tft.drawString("PASSIVE SCAN", 194, 39, 2);
+}
+
+// Redraw only a changed line; the frame and image are left intact.
+static void drawValue(int y, const char *value, uint8_t font=2, uint16_t color=C_WHITE) {
+  tft.fillRect(191, y, 123, font == 2 ? 23 : 14, C_BG);
+  tft.setTextColor(color, C_BG);
+  tft.drawString(value, 194, y, font);
+}
+
+static void renderChanged() {
+  if (displayedFace != currentFace) {
+    // Clear only the portrait area; never erase the frame or right-side stats.
+    tft.fillRect(5, 29, 178, 176, C_BG);
+    drawFace(NEURO_ART[currentFace]);
+    tft.setTextColor(C_FG, C_BG);
+    tft.drawCentreString(NEURO_ART[currentFace].name, 92, 190, 1);
+    displayedFace = currentFace;
+  }
+  char buf[32];
+  if (displayedNearby != nearby) {
+    snprintf(buf, sizeof(buf), "NODES: %d", nearby);
+    drawValue(73, buf);
+    displayedNearby = nearby;
+  }
+  if (displayedUnique != totalUnique) {
+    snprintf(buf, sizeof(buf), "UNIQUE: %lu", (unsigned long)totalUnique);
+    drawValue(101, buf);
+    displayedUnique = totalUnique;
+  }
+  if (displayedNew != newLast) {
+    snprintf(buf, sizeof(buf), "NEW: %lu", (unsigned long)newLast);
+    drawValue(129, buf);
+    displayedNew = newLast;
+  }
+  if (displayedStrongest != strongest) {
+    snprintf(buf, sizeof(buf), "RSSI: %d", strongest);
+    drawValue(157, buf);
+    displayedStrongest = strongest;
+  }
+  int scanning = scanInProgress ? 1 : 0;
+  if (displayedScanning != scanning) {
+    drawValue(183, scanInProgress ? "SCANNING..." : "SECTOR QUIET", 1, C_FG);
+    displayedScanning = scanning;
+  }
+  int online = nearby > 0 ? 1 : 0;
+  if (displayedOnline != online) {
+    tft.fillRect(7, 210, 255, 22, C_BG);
+    tft.setTextColor(C_WHITE, C_BG);
+    tft.drawString(online ? "Case online. Jacking in..." : "Static. Nothing but static.", 12, 216, 1);
+    displayedOnline = online;
+  }
+  if (displayedCycles != cycles) {
+    tft.fillRect(268, 210, 45, 22, C_BG);
+    snprintf(buf, sizeof(buf), "C:%lu", (unsigned long)cycles);
+    tft.setTextColor(C_WHITE, C_BG);
+    tft.drawRightString(buf, 307, 216, 1);
+    displayedCycles = cycles;
+  }
+}
+
+static void pollScan() {
+  const uint32_t now = millis();
+  if (scanInProgress) {
+    int n = WiFi.scanComplete();
+    if (n == WIFI_SCAN_RUNNING) return;
+    scanInProgress = false;
+    if (n >= 0) {
+      nearby = n;
+      strongest = -100;
+      newLast = 0;
+      for (int i=0; i<n; ++i) {
+        strongest = max(strongest, (int)WiFi.RSSI(i));
+        if (remember(WiFi.BSSID(i))) ++newLast;
+      }
+      ++cycles;
+      currentFace = faceByName(newLast ? "happy" : (nearby ? "awake" : "sleep"));
+      Serial.printf("[SCAN] nodes=%d new=%lu unique=%lu rssi=%d\n", nearby,
+          (unsigned long)newLast, (unsigned long)totalUnique, strongest);
+    } else {
+      Serial.printf("[SCAN] scanComplete error=%d\n", n);
+    }
+    WiFi.scanDelete();
+  }
+  if (!scanInProgress && (lastScanStart == 0 || now - lastScanStart >= SCAN_INTERVAL_MS)) {
+    int r = WiFi.scanNetworks(true, true);  // asynchronous; include hidden SSIDs
+    if (r == WIFI_SCAN_RUNNING) {
+      scanInProgress = true;
+      lastScanStart = now;
+    } else {
+      Serial.printf("[SCAN] failed to start: %d\n", r);
+      lastScanStart = now;
+    }
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(21, OUTPUT);
+  digitalWrite(21, HIGH);
+  tft.init();
+  tft.setRotation(1);
+  tft.invertDisplay(false);  // ACCEPTED CYD ILI9341 hardware result
+  WiFi.mode(WIFI_STA);
+  WiFi.disconnect(false, false);
+  currentFace = faceByName("awake");
+  Serial.println("[NEUROMANCER] V0.2 passive Wi-Fi discovery starting");
+  renderFrame();
+  renderChanged();
+}
+
+void loop() {
+  pollScan();
+  renderChanged();
+  delay(20);
+}

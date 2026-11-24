@@ -1,0 +1,52 @@
+#include <Arduino.h>
+#include <TFT_eSPI.h>
+
+TFT_eSPI tft;
+
+void colorTest(uint16_t color, const char* name) {
+    tft.fillScreen(color);
+    Serial.printf("[DISPLAY] %s\n", name);
+    delay(1500);
+}
+
+void setup() {
+    Serial.begin(115200);
+
+    pinMode(21, OUTPUT);
+    digitalWrite(21, HIGH);
+
+    tft.init();
+    tft.setRotation(1);
+    tft.invertDisplay(false);
+
+    Serial.printf("[DISPLAY] %d x %d\n",
+                  tft.width(), tft.height());
+
+    colorTest(TFT_RED, "RED");
+    colorTest(TFT_GREEN, "GREEN");
+    colorTest(TFT_BLUE, "BLUE");
+    colorTest(TFT_WHITE, "WHITE");
+    colorTest(TFT_BLACK, "BLACK");
+
+    tft.fillScreen(TFT_BLACK);
+
+    tft.drawRect(5, 5, 310, 230, TFT_CYAN);
+
+    tft.setTextDatum(MC_DATUM);
+
+    tft.setTextColor(TFT_CYAN, TFT_BLACK);
+    tft.drawString("NEUROMANCER", 160, 60, 2);
+
+    tft.setTextColor(TFT_WHITE, TFT_BLACK);
+    tft.drawString("FANCYGOTCHI // CYD", 160, 110, 2);
+
+    tft.setTextColor(TFT_GREEN, TFT_BLACK);
+    tft.drawString("COLOR TEST OK", 160, 155, 2);
+
+    Serial.println("[DISPLAY] Test complete");
+}
+
+void loop() {
+    delay(1000);
+}
+

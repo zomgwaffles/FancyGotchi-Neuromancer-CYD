@@ -1,0 +1,77 @@
+#include "fg_files.h"
+#include "fg_touch.h"
+#include <SD.h>
+#include <SPI.h>
+#include <cstring>
+#include <strings.h>
+#include <cstdio>
+
+// Read-only capture/session inventory. All microSD I/O runs in the main loop,
+// never in the promiscuous packet callback. Files are not removed or modified.
+namespace {
+constexpr uint8_t MAX_FILES=24;
+FGFiles::Entry entries[MAX_FILES]{};
+FGFiles::Status stat{};
+bool wasOpen=false;
+uint32_t lastRefresh=0;
+constexpr uint32_t REFRESH_MS=30000;
+bool eligible(const char* n){
+  if(!n)return false;
+  const size_t length=strlen(n);
+  if(length<5)return false;
+  return strcasecmp(n+length-4,".CSV")==0 || strcasecmp(n+length-5,".PCAP")==0;
+}
+void doRefresh(){
+  lastRefresh=millis();
+  const uint8_t previous=stat.selected;
+  stat.present=false;stat.count=0;stat.more=false;stat.totalBytes=0;
+  FGTouch::beginStorageBus();
+  if(!SD.begin(5,FGTouch::storageSPI(),4000000)) {
+    FGTouch::endStorageBus(); ++stat.errors;
+    Serial.printf("[FILES] SD mount failed err=%lu\n",(unsigned long)stat.errors);
+    return;
+  }
+  File root=SD.open("/");
+  if(!root || !root.isDirectory()){
+    ++stat.errors;
+    if(root) root.close();
+    SD.end();
+    FGTouch::endStorageBus();
+    return;
+  }
+  File item=root.openNextFile();
+  while(item){
+    if(!item.isDirectory()) {
+      const char* path=item.name();
+      const char* slash=strrchr(path,'/');
+      const char* filename=slash?slash+1:path;
+      if(eligible(filename)){
+        if(stat.count<MAX_FILES){
+          auto& e=entries[stat.count++];
+          snprintf(e.name,sizeof(e.name),"%s",filename);
+          e.bytes=(uint32_t)item.size();
+          stat.totalBytes+=e.bytes;
+        } else stat.more=true;
+      }
+    }
+    item.close();item=root.openNextFile();
+  }
+  root.close();SD.end();FGTouch::endStorageBus();
+  stat.present=true;
+  stat.selected=stat.count ? (previous<stat.count?previous:0):0;
+  Serial.printf("[FILES] SD OK count=%u%s listedKB=%lu\n",
+    (unsigned)stat.count,stat.more?"+":"",(unsigned long)(stat.totalBytes/1024UL));
+}
+}
+namespace FGFiles {
+void begin(){stat={};wasOpen=false;lastRefresh=0;}
+void tick(bool onFilePage){
+  if(onFilePage && (!wasOpen || (uint32_t)(millis()-lastRefresh)>=REFRESH_MS))doRefresh();
+  wasOpen=onFilePage;
+}
+void refresh(){doRefresh();}
+void next(){if(stat.count)stat.selected=(stat.selected+1)%stat.count;}
+Status snapshot(){return stat;}
+bool selected(Entry& out){return at(stat.selected,out);}
+bool at(uint8_t index,Entry& out){if(!stat.present || index>=stat.count)return false;out=entries[index];return true;}
+}

@@ -1,0 +1,20 @@
+#pragma once
+#include <Arduino.h>
+#include "fg_core.h"
+namespace FGWardrive {
+struct Status {
+ bool simulated=false;
+ bool validFix=false; // never true for simulated data
+ bool logging=false;
+ double latitude=0, longitude=0;
+ uint8_t satellites=0;
+ float speedKph=0;
+ uint32_t observations=0;
+ uint32_t errors=0;
+};
+void begin();
+void tick(const FGSnapshot& radio);
+void toggleSimulation();
+void toggleRealSession(); // only starts with a genuine fresh GPS fix
+Status status();
+}
