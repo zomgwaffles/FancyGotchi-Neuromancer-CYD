@@ -270,8 +270,7 @@ static void renderChanged() {
     displayedStrongest = strongest;
   }
   // Home-screen GPS indicator, independent of the selected plugin.
-  const auto gpsSnapshot = FGGps::snapshot();
-  const int gpsState = FGGps::hasFreshFix() ? 2 : (gpsSnapshot.lastSentenceMs && (uint32_t)(millis()-gpsSnapshot.lastSentenceMs)<5000UL ? 1 : 0);
+  const int gpsState = FGGps::hasFreshFix() ? 2 : (FGGps::receiving() ? 1 : 0);
   if (displayedGpsState != gpsState) {
     tft.fillRect(135, 30, 108, 5, C_BG);
     tft.fillRect(133, 32, 100, 12, C_BG);
