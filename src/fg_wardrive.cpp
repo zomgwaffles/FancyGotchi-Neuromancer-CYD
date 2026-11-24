@@ -153,15 +153,13 @@ void toggleRealSession(){
     return;
   }
   if(st.simulated){Serial.println("[WARDRIVE] Stop SIM before real logging");return;}
-  if(!FGGps::hasFreshFix()){
-    Serial.println("[WARDRIVE] REAL SESSION BLOCKED: valid, fresh GPS fix and UTC required");return;
-  }
+  // A session may start before GPS lock; rows are written only with a fresh fix.
   if(!reserveRealPath()) {
     Serial.println("[WARDRIVE] REAL SESSION BLOCKED: SD unavailable or filename allocation failed");
     return;
   }
   st.logging=true;lastRealWrite=0;st.observations=0;savedCount=0;
-  Serial.printf("[WARDRIVE] REAL SESSION STARTED path=%s\n",realPath);
+  Serial.printf("[WARDRIVE] REAL SESSION STARTED path=%s gps=%s\n",realPath,FGGps::hasFreshFix()?"FIX":"WAITING");
 }
 void tick(const FGSnapshot& radio){
   const FGNmea::Fix gps=FGGps::snapshot();
