@@ -69,7 +69,7 @@ bool upload(const char* filename){
   while(WiFi.status()!=WL_CONNECTED && millis()-start<15000UL)delay(100);
   if(WiFi.status()!=WL_CONNECTED){result="WIFI CONNECT FAILED";f.close();SD.end();FGTouch::endStorageBus();break;}
   WiFiClientSecure client;
-  client.setCACert(nullptr); // Replaced below with system trust strategy before enabling uploads.
+  // A verified CA chain is required; never silently use setInsecure().
   result="TLS TRUST NOT CONFIGURED";
   f.close();SD.end();FGTouch::endStorageBus();
  }while(false);
