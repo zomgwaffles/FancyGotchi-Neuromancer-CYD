@@ -82,6 +82,8 @@ static uint32_t displayedUnique = UINT32_MAX;
 static uint32_t displayedNew = UINT32_MAX;
 static uint32_t displayedCycles = UINT32_MAX;
 static int displayedScanning = -1;
+static int displayedGpsState = -1;
+static int displayedWardriveState = -1;
 static char displayedTransmission[48] = {};
 static uint32_t displayedFrames = UINT32_MAX;
 static uint32_t lastPluginPaint = 0;
@@ -238,6 +240,7 @@ static void renderChanged() {
     displayedNew = UINT32_MAX; displayedCycles = UINT32_MAX;
     displayedScanning = -1; displayedTransmission[0] = 0;
     displayedPage = 255;
+    displayedGpsState = -1; displayedWardriveState = -1;
     displayedLine1[0] = 0; displayedLine2[0] = 0; displayedLine3[0] = 0;
     renderFrame();
   }
@@ -249,7 +252,6 @@ static void renderChanged() {
     // Case communicates mood through the original portrait alone.
     // Preserve the reserved lower COMMS area as clean negative space.
     tft.fillRect(COMMS_X + 2, COMMS_Y + 19, COMMS_W - 4, 96, C_BG);
-    tft.fillRect(COMMS_X + 2, COMMS_Y + COMMS_H - 19, COMMS_W - 4, 17, C_BG);
     drawFace(NEURO_ART[wantsVariant ? (size_t)faceByName("awake_2") : currentFace]);
     displayedFace = currentFace;
     displayedFaceVariant = wantsVariant;
@@ -266,6 +268,25 @@ static void renderChanged() {
     drawWifiRow(75, buf);
     displayedNew = newLast;
     displayedStrongest = strongest;
+  }
+  // Home-screen GPS indicator, independent of the selected plugin.
+  const auto gpsSnapshot = FGGps::snapshot();
+  const int gpsState = FGGps::hasFreshFix() ? 2 : (gpsSnapshot.lastSentenceMs && (uint32_t)(millis()-gpsSnapshot.lastSentenceMs)<5000UL ? 1 : 0);
+  if (displayedGpsState != gpsState) {
+    tft.fillRect(135, 30, 108, 5, C_BG);
+    tft.fillRect(133, 32, 100, 12, C_BG);
+    tft.setTextColor(gpsState==2?C_GREEN:(gpsState==1?C_AMBER:C_RED),C_BG);
+    tft.drawString(gpsState==2?"GPS FIX":(gpsState==1?"GPS SEARCH":"GPS OFF"), 136, 32, 1);
+    displayedGpsState = gpsState;
+  }
+  // The portrait footer doubles as a touchable wardriving control.
+  const int wdState = FGWardrive::status().logging ? 1 : 0;
+  if (displayedWardriveState != wdState) {
+    tft.fillRect(COMMS_X+2,COMMS_Y+COMMS_H-19,COMMS_W-4,17,C_BG);
+    tft.fillRoundRect(COMMS_X+7,COMMS_Y+COMMS_H-18,COMMS_W-14,15,3,wdState?C_AMBER:C_GREEN);
+    tft.setTextColor(C_BG,wdState?C_AMBER:C_GREEN);
+    tft.drawCentreString(wdState?"STOP SCAN":"START SCAN",COMMS_X+COMMS_W/2,COMMS_Y+COMMS_H-16,1);
+    displayedWardriveState = wdState;
   }
   int scanning = scanInProgress ? 1 : 0;
   if (displayedScanning != scanning) {
@@ -322,6 +343,7 @@ static void renderChanged() {
     renderFrame();
     displayedFace=SIZE_MAX; displayedNearby=INT32_MIN; displayedUnique=UINT32_MAX;
     displayedNew=UINT32_MAX; displayedStrongest=INT32_MIN; displayedScanning=-1;
+    displayedGpsState=-1; displayedWardriveState=-1;
     displayedTransmission[0]=0; displayedCycles=UINT32_MAX; displayedPage=255;
     displayedLine1[0]=displayedLine2[0]=displayedLine3[0]=0;
     return;
@@ -448,6 +470,7 @@ void loop() {
       displayedStrongest = INT32_MIN; displayedUnique = UINT32_MAX;
       displayedNew = UINT32_MAX; displayedCycles = UINT32_MAX;
       displayedScanning = -1; displayedTransmission[0] = 0;
+      displayedGpsState=-1; displayedWardriveState=-1;
       displayedPage = 255; displayedLine1[0] = 0;
       displayedLine2[0] = 0; displayedLine3[0] = 0;
       if (FGPlugins::inSettings()) { wasSettings = false; lastSettingsSelection = 255; }
@@ -473,14 +496,13 @@ void loop() {
     else if (FGPlugins::page() == 3) FGIntrusion::previewIce();
     if (FGPlugins::page() == 2) FGIntrusion::preview();
   } else if (action == FGTouch::Action::Tap) {
-    FGPlugins::next();
+    int16_t tx=0,ty=0;
+    if (FGTouch::screenPoint(tx,ty) && tx>=COMMS_X+7 && tx<COMMS_X+COMMS_W-7 && ty>=COMMS_Y+COMMS_H-18 && ty<COMMS_Y+COMMS_H-3) {
+      FGWardrive::toggleRealSession();
+    } else FGPlugins::next();
   } else if (action == FGTouch::Action::Hold) {
     if (FGPlugins::page() == 10) FGFiles::next();
     else if (FGPlugins::page() == 7) FGPlugins::nextIntelAP();
-    else if (FGPlugins::page() == 9) {
-      if (FGGps::hasFreshFix() || FGWardrive::status().logging) FGWardrive::toggleRealSession();
-      else FGWardrive::toggleSimulation();
-    }
     else if (FGPlugins::page() == 5 || FGPlugins::page() == 4) FGPlugins::openSettings();
     else if (FGPlugins::page() != 2 && FGPlugins::page() != 3) FGPlugins::cycleBrightness();
   }
