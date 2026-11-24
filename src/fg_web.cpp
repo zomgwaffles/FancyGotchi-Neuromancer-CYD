@@ -6,6 +6,7 @@
 #include "fg_clock.h"
 #include "fg_apdb.h"
 #include "fg_files.h"
+#include "fg_upload.h"
 #include <WiFi.h>
 #include <WebServer.h>
 #include <esp_wifi.h>
@@ -139,7 +140,7 @@ th{color:#6ec6cf}td:first-child{max-width:180px;overflow:hidden;text-overflow:el
 <input id="operator" maxlength="16" value="OPERATOR" autocomplete="off">
 <button id="saveOperator" type="button">SAVE OPERATOR</button> <small id="operatorResult"></small></section>
 <p><button id="syncClock" type="button">SET CYD CLOCK FROM PHONE</button> <small id="clockResult"></small></p>
-<div class="grid" id="stats"></div><p><small id="status">Loading...</small></p>
+<h2>WDGWARS // MANUAL UPLOAD</h2><p>Configure your Wi-Fi network and API key. Credentials remain on this CYD.</p><input id="wifiSsid" placeholder="Wi-Fi SSID" maxlength="32"><input id="wifiPass" type="password" placeholder="Wi-Fi password" maxlength="63"><input id="wdgKey" type="password" placeholder="WDGWars API key" maxlength="256"><button id="saveUpload" type="button">SAVE UPLOAD SETTINGS</button><small id="uploadStatus"></small><p>Choose a completed NEURO CSV from the device Capture Files screen, then enter its exact filename below.</p><input id="uploadFile" placeholder="NEURO0001.CSV"><button id="sendUpload" type="button">UPLOAD SELECTED CSV</button><small id="uploadResult"></small><div class="grid" id="stats"></div><p><small id="status">Loading...</small></p>
 <h2>AP INTELLIGENCE // STRONGEST 16</h2>
 <p><small>Recently observed APs (last 30s). Single-channel view while WEB is active.</small></p>
 <div class="scroll"><table><thead><tr><th>SSID</th><th>BSSID</th><th>CH</th><th>RSSI</th><th>AGE</th></tr></thead>
@@ -168,6 +169,8 @@ const n=new Date();const p=new URLSearchParams({h:n.getHours(),m:n.getMinutes(),
 try{const r=await fetch('/clock',{method:'POST',body:p});if(!r.ok)throw Error(await r.text());
 document.getElementById('clockResult').textContent='SYNCED (NO RTC)';}
 catch(e){document.getElementById('clockResult').textContent='ERROR '+e.message;}});
+document.getElementById("saveUpload").addEventListener("click",async()=>{const p=new URLSearchParams({ssid:document.getElementById("wifiSsid").value,password:document.getElementById("wifiPass").value,key:document.getElementById("wdgKey").value});const r=await fetch("/upload/config",{method:"POST",body:p});document.getElementById("uploadStatus").textContent=await r.text();});
+document.getElementById("sendUpload").addEventListener("click",async()=>{if(!confirm("Upload this completed CSV to WDGWars?"))return;const p=new URLSearchParams({filename:document.getElementById("uploadFile").value});const r=await fetch("/upload/send",{method:"POST",body:p});document.getElementById("uploadResult").textContent=await r.text();});
 const titles={ap_sd_unique:'SD UNIQUE AP',ap_sd_errors:'SD AP ERRORS',uptime_s:'UPTIME (S)',chip_temp_c:'CHIP TEMP C',channel:'CHANNEL',ap_active:'ACTIVE AP',ap_unique:'UNIQUE AP',stations_active:'ACTIVE STATIONS',frames:'FRAMES',data_frames:'DATA FRAMES',eapol_observed:'EAPOL OBSERVED',pcap_saved:'PCAP RECORDS',pcap_attempts:'PCAP ATTEMPTS',pcap_errors:'PCAP ERRORS',pcap_retries:'PCAP RETRIES',pcap_discarded:'PCAP DISCARDED',pcap_sample_drops:'PCAP QUEUE DROPS',sd_free_mb:'SD FREE MB',queue_drops:'QUEUE DROPS'};
 async function refresh(){try{const r=await fetch('/json',{cache:'no-store'});if(!r.ok)throw Error(r.status);const d=await r.json();
 if(firstDeckLoad){document.getElementById('deck').value=d.deck_name||'CASE';document.getElementById('operator').value=d.operator_name||'OPERATOR';firstDeckLoad=false;}
@@ -193,6 +196,15 @@ bool start() {
     server.on("/json", HTTP_GET, sendJson);
     server.on("/aps", HTTP_GET, sendAPs);
     server.on("/files", HTTP_GET, sendFiles);
+    server.on("/upload/config", HTTP_POST, [](){
+      const bool ok=FGUpload::configure(server.arg("ssid"),server.arg("password"),server.arg("key"));
+      noCache();server.send(ok?200:400,"text/plain",ok?"SAVED":"INVALID SETTINGS");
+    });
+    server.on("/upload/send", HTTP_POST, [](){
+      const String filename=server.arg("filename");
+      const bool ok=FGUpload::upload(filename.c_str());
+      noCache();server.send(ok?200:409,"text/plain",FGUpload::lastResult());
+    });
     server.on("/deck", HTTP_POST, [](){
       if(!server.hasArg("name") || !FGDeck::setName(server.arg("name").c_str())) {
         noCache();server.send(400,"text/plain","Invalid deck name (1..16 uppercase A-Z/0-9/-_.@)"); return;
