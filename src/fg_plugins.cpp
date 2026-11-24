@@ -213,7 +213,7 @@ FGPluginView render(const FGSnapshot& s) {
       if(wd.simulated || wd.validFix)
         snprintf(view.line2,sizeof(view.line2),"%.4f, %.4f",wd.latitude,wd.longitude);
       else snprintf(view.line2,sizeof(view.line2),"NO COORDINATES");
-      snprintf(view.line3,sizeof(view.line3),wd.simulated?"HOLD : END SIM":(wd.logging?"HOLD : END LOG":(wd.validFix?"HOLD : START LOG":"HOLD : DESK SIM")));
+      snprintf(view.line3,sizeof(view.line3),wd.logging?"SCAN ACTIVE":(wd.validFix?"READY TO SCAN":"WAITING FOR GPS"));
       break;
     }
     case 10: {
