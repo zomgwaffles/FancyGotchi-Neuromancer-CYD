@@ -1,0 +1,15 @@
+
+# PlatformIO
+.pio/
+.pioenvs/
+.piolibdeps/
+
+# Local credentials
+.env
+secrets.h
+credentials.h
+
+# Captured data
+*.pcap
+*.pcapng
+*.wigle.csv
