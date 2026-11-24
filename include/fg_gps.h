@@ -10,4 +10,5 @@ void begin();
 void tick();
 FGNmea::Fix snapshot();
 bool hasFreshFix();
+bool receiving();
 }
