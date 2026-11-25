@@ -85,6 +85,8 @@ static uint32_t displayedCycles = UINT32_MAX;
 static int displayedScanning = -1;
 static int displayedGpsState = -1;
 static int displayedWardriveState = -1;
+static uint32_t displayedRunSecond = UINT32_MAX;
+static uint32_t displayedRunAPs = UINT32_MAX;
 static char displayedTransmission[48] = {};
 static uint32_t displayedFrames = UINT32_MAX;
 static uint32_t lastPluginPaint = 0;
@@ -242,6 +244,7 @@ static void renderChanged() {
     displayedScanning = -1; displayedTransmission[0] = 0;
     displayedPage = 255;
     displayedGpsState = -1; displayedWardriveState = -1;
+    displayedRunSecond=UINT32_MAX; displayedRunAPs=UINT32_MAX;
     displayedLine1[0] = 0; displayedLine2[0] = 0; displayedLine3[0] = 0;
     renderFrame();
   }
@@ -273,10 +276,15 @@ static void renderChanged() {
   // Home-screen GPS indicator, independent of the selected plugin.
   const int gpsState = FGGps::hasFreshFix() ? 2 : (FGGps::receiving() ? 1 : 0);
   if (displayedGpsState != gpsState) {
-    tft.fillRect(135, 30, 108, 5, C_BG);
-    tft.fillRect(133, 32, 100, 12, C_BG);
-    tft.setTextColor(gpsState==2?C_GREEN:(gpsState==1?C_AMBER:C_RED),C_BG);
-    tft.drawString(gpsState==2?"GPS FIX":(gpsState==1?"GPS SEARCH":"GPS OFF"), 136, 32, 1);
+    // Small satellite glyph: green=fix, amber=search, red=receiver offline.
+    // Positioned in the right corner of the Wi-Fi status pane.
+    const int gx=294, gy=39;
+    const uint16_t color=gpsState==2?C_GREEN:(gpsState==1?C_AMBER:C_RED);
+    tft.fillRect(gx-6,gy-3,18,13,C_BG);
+    tft.drawLine(gx,gy+3,gx+5,gy-2,color);
+    tft.drawLine(gx-2,gy+1,gx+2,gy+5,color);
+    tft.drawLine(gx+3,gy-4,gx+7,gy,color);
+    tft.fillCircle(gx-3,gy+6,2,color);
     displayedGpsState = gpsState;
   }
   // The portrait footer doubles as a touchable wardriving control.
@@ -288,12 +296,24 @@ static void renderChanged() {
     tft.drawCentreString(wdState?"STOP SCAN":"START SCAN",COMMS_X+COMMS_W/2,COMMS_Y+COMMS_H-16,1);
     displayedWardriveState = wdState;
   }
-  int scanning = scanInProgress ? 1 : 0;
-  if (displayedScanning != scanning) {
-    tft.fillRect(10, 187, 109, 14, C_BG);
-    tft.setTextColor(scanInProgress?C_GREEN:C_RED, C_BG);
-    tft.drawString(scanInProgress ? "MONITOR ACTIVE" : "MONITOR OFF", 13, 189, 1);
-    displayedScanning = scanning;
+  // Run telemetry belongs to START/STOP, not the always-on passive monitor.
+  // CAP counts successfully written WiGLE AP rows, including repeated sightings.
+  const FGWardrive::Status run=FGWardrive::status();
+  const uint32_t runSecond=run.elapsedMs/1000UL;
+  if(displayedRunSecond!=runSecond || displayedRunAPs!=run.observations || displayedScanning!=(run.logging?1:0)){
+    tft.fillRect(10,184,112,21,C_BG);
+    const uint32_t hh=runSecond/3600UL;
+    const uint32_t mm=(runSecond/60UL)%60UL;
+    const uint32_t ss=runSecond%60UL;
+    char runLine[32];
+    snprintf(runLine,sizeof(runLine),"RUN %02lu:%02lu:%02lu",(unsigned long)hh,(unsigned long)mm,(unsigned long)ss);
+    tft.setTextColor(run.logging?C_GREEN:C_DIM,C_BG);
+    tft.drawString(runLine,12,185,1);
+    snprintf(runLine,sizeof(runLine),"CAP %lu%s",(unsigned long)run.observations,run.logging?" *":"");
+    tft.setTextColor(run.logging?C_AMBER:C_WHITE,C_BG);
+    tft.drawString(runLine,12,195,1);
+    displayedRunSecond=runSecond;displayedRunAPs=run.observations;
+    displayedScanning=run.logging?1:0;
   }
   // Event-queued Neuromancer locale: minimum 6s per line, three pending maximum.
   // Intrusion overlays suspend consumption but not passive scan sampling.
@@ -344,6 +364,7 @@ static void renderChanged() {
     displayedFace=SIZE_MAX; displayedNearby=INT32_MIN; displayedUnique=UINT32_MAX;
     displayedNew=UINT32_MAX; displayedStrongest=INT32_MIN; displayedScanning=-1;
     displayedGpsState=-1; displayedWardriveState=-1;
+    displayedRunSecond=UINT32_MAX; displayedRunAPs=UINT32_MAX;
     displayedTransmission[0]=0; displayedCycles=UINT32_MAX; displayedPage=255;
     displayedLine1[0]=displayedLine2[0]=displayedLine3[0]=0;
     return;
@@ -472,6 +493,7 @@ void loop() {
       displayedNew = UINT32_MAX; displayedCycles = UINT32_MAX;
       displayedScanning = -1; displayedTransmission[0] = 0;
       displayedGpsState=-1; displayedWardriveState=-1;
+    displayedRunSecond=UINT32_MAX; displayedRunAPs=UINT32_MAX;
       displayedPage = 255; displayedLine1[0] = 0;
       displayedLine2[0] = 0; displayedLine3[0] = 0;
       if (FGPlugins::inSettings()) { wasSettings = false; lastSettingsSelection = 255; }
