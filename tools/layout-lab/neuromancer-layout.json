@@ -68,8 +68,8 @@
       "id": "rf.run.ap",
       "text": "AP : 57",
       "x": 136,
-      "y": 57,
-      "size": 2,
+      "y": 60,
+      "size": 1,
       "color": "#39ff79",
       "align": "left",
       "hide": false,
@@ -90,7 +90,7 @@
       "id": "rf.run.new",
       "text": "NEW : 842",
       "x": 136,
-      "y": 76,
+      "y": 77,
       "size": 1,
       "color": "#39ff79",
       "align": "left",
@@ -101,7 +101,7 @@
       "id": "rf.run.logged",
       "text": "CAP : 1204",
       "x": 136,
-      "y": 95,
+      "y": 96,
       "size": 1,
       "color": "#ffb000",
       "align": "left",
@@ -133,9 +133,9 @@
     {
       "id": "rf.overall.total",
       "text": "WIFI : 48621",
-      "x": 136,
-      "y": 57,
-      "size": 1,
+      "x": 219,
+      "y": 62,
+      "size": 2,
       "color": "#39ff79",
       "align": "left",
       "hide": false,
@@ -144,9 +144,9 @@
     {
       "id": "rf.overall.runs",
       "text": "RUNS : 27",
-      "x": 236,
-      "y": 57,
-      "size": 1,
+      "x": 136,
+      "y": 62,
+      "size": 2,
       "color": "#39ff79",
       "align": "left",
       "hide": false,
@@ -165,10 +165,10 @@
     },
     {
       "id": "rf.handshakes.name",
-      "text": "HANDSHAKES",
+      "text": "CAPTURES",
       "x": 191,
-      "y": 39,
-      "size": 1,
+      "y": 36,
+      "size": 2,
       "color": "#2dffff",
       "align": "left",
       "hide": false,
@@ -221,19 +221,19 @@
     {
       "id": "rf.gps.fix",
       "text": "FIX : YES",
-      "x": 136,
-      "y": 57,
+      "x": 243,
+      "y": 58,
       "size": 2,
       "color": "#39ff79",
       "align": "left",
-      "hide": false,
+      "hide": true,
       "page": "GPS"
     },
     {
       "id": "rf.gps.sat",
       "text": "SAT : 7",
-      "x": 226,
-      "y": 57,
+      "x": 136,
+      "y": 58,
       "size": 2,
       "color": "#39ff79",
       "align": "left",
@@ -383,46 +383,6 @@
       "hide": false
     },
     {
-      "id": "mods.name",
-      "text": "RADIO",
-      "x": 211,
-      "y": 124,
-      "size": 2,
-      "color": "#2dffff",
-      "align": "left",
-      "hide": false
-    },
-    {
-      "id": "mods.line1",
-      "text": "MODE : NOMINAL",
-      "x": 136,
-      "y": 145,
-      "size": 2,
-      "color": "#39ff79",
-      "align": "left",
-      "hide": false
-    },
-    {
-      "id": "mods.line2",
-      "text": "CHANNELS : 11/11",
-      "x": 136,
-      "y": 164,
-      "size": 2,
-      "color": "#e9f7fa",
-      "align": "left",
-      "hide": false
-    },
-    {
-      "id": "mods.line3",
-      "text": "HOLD : CONFIGURE",
-      "x": 136,
-      "y": 183,
-      "size": 2,
-      "color": "#2dffff",
-      "align": "left",
-      "hide": false
-    },
-    {
       "id": "session.timer",
       "text": "00:12:48",
       "x": 39,
@@ -486,8 +446,8 @@
       "id": "rf.run.total",
       "page": "RUN",
       "text": "TOTAL : 1086",
-      "x": 221,
-      "y": 76,
+      "x": 224,
+      "y": 77,
       "size": 1,
       "color": "#39ff79",
       "align": "left",
@@ -497,7 +457,7 @@
       "id": "rf.run.ble",
       "page": "RUN",
       "text": "BLE : 236",
-      "x": 221,
+      "x": 224,
       "y": 95,
       "size": 1,
       "color": "#bf5fff",
@@ -509,7 +469,7 @@
       "page": "OVERALL",
       "text": "CAP : 62184",
       "x": 136,
-      "y": 76,
+      "y": 85,
       "size": 2,
       "color": "#ffb000",
       "align": "left",
@@ -519,12 +479,221 @@
       "id": "rf.overall.ble",
       "page": "OVERALL",
       "text": "BLE : 8306",
-      "x": 136,
-      "y": 95,
+      "x": 219,
+      "y": 85,
       "size": 2,
       "color": "#bf5fff",
       "align": "left",
       "hide": false
+    },
+    {
+      "id": "mods.radio.name",
+      "text": "RADIO",
+      "x": 211,
+      "y": 124,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_RADIO"
+    },
+    {
+      "id": "mods.radio.mode",
+      "text": "MODE : NOMINAL",
+      "x": 136,
+      "y": 145,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_RADIO"
+    },
+    {
+      "id": "mods.radio.channels",
+      "text": "CHANNELS : 11/11",
+      "x": 136,
+      "y": 164,
+      "size": 2,
+      "color": "#e9f7fa",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_RADIO"
+    },
+    {
+      "id": "mods.radio.hint",
+      "text": "HOLD : CONFIGURE",
+      "x": 136,
+      "y": 183,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_RADIO"
+    },
+    {
+      "id": "mods.capture.name",
+      "text": "CAPTURE",
+      "x": 211,
+      "y": 124,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_CAPTURE"
+    },
+    {
+      "id": "mods.capture.pcap",
+      "text": "PCAP : OFF",
+      "x": 136,
+      "y": 145,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_CAPTURE"
+    },
+    {
+      "id": "mods.capture.hint",
+      "text": "HOLD : CONFIGURE",
+      "x": 136,
+      "y": 183,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_CAPTURE"
+    },
+    {
+      "id": "mods.display.name",
+      "text": "DISPLAY",
+      "x": 211,
+      "y": 124,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_DISPLAY"
+    },
+    {
+      "id": "mods.display.brightness",
+      "text": "BRIGHT : 100%",
+      "x": 136,
+      "y": 145,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_DISPLAY"
+    },
+    {
+      "id": "mods.display.moods",
+      "text": "MOODS : ON",
+      "x": 136,
+      "y": 164,
+      "size": 2,
+      "color": "#e9f7fa",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_DISPLAY"
+    },
+    {
+      "id": "mods.display.led",
+      "text": "LED : ON",
+      "x": 136,
+      "y": 183,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_DISPLAY"
+    },
+    {
+      "id": "mods.web.name",
+      "text": "WEB",
+      "x": 211,
+      "y": 124,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_WEB"
+    },
+    {
+      "id": "mods.web.dashboard",
+      "text": "DASHBOARD : OFF",
+      "x": 136,
+      "y": 145,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_WEB"
+    },
+    {
+      "id": "mods.web.ip",
+      "text": "IP : --",
+      "x": 136,
+      "y": 164,
+      "size": 2,
+      "color": "#e9f7fa",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_WEB"
+    },
+    {
+      "id": "mods.web.hint",
+      "text": "HOLD : TOGGLE",
+      "x": 136,
+      "y": 183,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_WEB"
+    },
+    {
+      "id": "mods.deck.name",
+      "text": "DECK",
+      "x": 211,
+      "y": 124,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_DECK"
+    },
+    {
+      "id": "mods.deck.deck",
+      "text": "NAME : NEUROMANCER",
+      "x": 136,
+      "y": 145,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_DECK"
+    },
+    {
+      "id": "mods.deck.operator",
+      "text": "USER : OPERATOR",
+      "x": 242,
+      "y": 163,
+      "size": 2,
+      "color": "#e9f7fa",
+      "align": "left",
+      "hide": true,
+      "page": "MODS_DECK"
+    },
+    {
+      "id": "mods.deck.hint",
+      "text": "HOLD : CONFIGURE",
+      "x": 136,
+      "y": 183,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_DECK"
     }
   ],
   "frames": [
@@ -604,7 +773,7 @@
     "x": 288,
     "y": 37
   },
-  "plugin": "RADIO",
+  "plugin": "DECK",
   "pluginWords": {
     "SYSTEM": [
       "DECK",
@@ -691,22 +860,6 @@
     "mods.heading": {
       "type": "static",
       "source": null
-    },
-    "mods.name": {
-      "type": "dynamic",
-      "source": "plugin.title"
-    },
-    "mods.line1": {
-      "type": "dynamic",
-      "source": "plugin.line1"
-    },
-    "mods.line2": {
-      "type": "dynamic",
-      "source": "plugin.line2"
-    },
-    "mods.line3": {
-      "type": "dynamic",
-      "source": "plugin.line3"
     },
     "session.timer": {
       "type": "dynamic",
@@ -863,12 +1016,88 @@
     "rf.overall.ble": {
       "type": "dynamic",
       "source": "ble.lifetimeUnique"
+    },
+    "mods.radio.name": {
+      "type": "dynamic",
+      "source": "system.radio.name"
+    },
+    "mods.radio.mode": {
+      "type": "dynamic",
+      "source": "system.radio.mode"
+    },
+    "mods.radio.channels": {
+      "type": "dynamic",
+      "source": "system.radio.channels"
+    },
+    "mods.radio.hint": {
+      "type": "dynamic",
+      "source": "system.radio.hint"
+    },
+    "mods.capture.name": {
+      "type": "dynamic",
+      "source": "system.capture.name"
+    },
+    "mods.capture.pcap": {
+      "type": "dynamic",
+      "source": "system.capture.pcap"
+    },
+    "mods.capture.hint": {
+      "type": "dynamic",
+      "source": "system.capture.hint"
+    },
+    "mods.display.name": {
+      "type": "dynamic",
+      "source": "system.display.name"
+    },
+    "mods.display.brightness": {
+      "type": "dynamic",
+      "source": "system.display.brightness"
+    },
+    "mods.display.moods": {
+      "type": "dynamic",
+      "source": "system.display.moods"
+    },
+    "mods.display.led": {
+      "type": "dynamic",
+      "source": "system.display.led"
+    },
+    "mods.web.name": {
+      "type": "dynamic",
+      "source": "system.web.name"
+    },
+    "mods.web.dashboard": {
+      "type": "dynamic",
+      "source": "system.web.dashboard"
+    },
+    "mods.web.ip": {
+      "type": "dynamic",
+      "source": "system.web.ip"
+    },
+    "mods.web.hint": {
+      "type": "dynamic",
+      "source": "system.web.hint"
+    },
+    "mods.deck.name": {
+      "type": "dynamic",
+      "source": "system.deck.name"
+    },
+    "mods.deck.deck": {
+      "type": "dynamic",
+      "source": "system.deck.deck"
+    },
+    "mods.deck.operator": {
+      "type": "dynamic",
+      "source": "system.deck.operator"
+    },
+    "mods.deck.hint": {
+      "type": "dynamic",
+      "source": "system.deck.hint"
     }
   },
   "run": "idle",
   "gps": "fix",
   "portraitName": "awake",
-  "topPage": "RUN",
+  "topPage": "GPS",
   "topWords": {
     "RUN": [
       "RUN",
@@ -913,7 +1142,7 @@
       "ERRORS : 0"
     ]
   },
-  "controlPage": "RADIO",
+  "controlPage": "DECK",
   "controlWords": {
     "RADIO": [
       "RADIO",
@@ -924,7 +1153,7 @@
     "CAPTURE": [
       "CAPTURE",
       "PCAP : OFF",
-      "ICE : ON",
+      "",
       "HOLD : CONFIGURE"
     ],
     "DISPLAY": [
