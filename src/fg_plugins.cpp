@@ -13,7 +13,7 @@
 
 namespace {
 constexpr uint8_t PIN_BL = 21;
-constexpr uint8_t PAGE_COUNT = 11;
+constexpr uint8_t PAGE_COUNT = 10;
 constexpr uint8_t SETTINGS_COUNT = 10;
 constexpr uint8_t BRIGHTNESS_COUNT = 3;
 uint8_t activeHop = 0;
@@ -48,7 +48,8 @@ void setBrightness() {
 namespace FGPlugins {
 void begin() {
   if (prefs.begin("fg-neuro", false)) {
-    activePage = prefs.getUChar("page", 0) % PAGE_COUNT;
+    const uint8_t savedPage=prefs.getUChar("page", 0);
+    activePage = savedPage==10 ? 9 : (savedPage==9 ? 0 : savedPage % PAGE_COUNT);
     activeBrightness = prefs.getUChar("bright", 0) % BRIGHTNESS_COUNT;
     activeHop = prefs.getUChar("hop", 0) % 3;
     useMoods = prefs.getBool("moods", true);
@@ -138,14 +139,21 @@ FGPluginView render(const FGSnapshot& s) {
       snprintf(view.line3, sizeof(view.line3), "UNIQUE STA : %u",
                (unsigned)s.uniqueStations);
       break;
-    case 2:
+    case 2: {
+      const auto wd=FGWardrive::status();
       snprintf(view.title, sizeof(view.title), "SYSTEM");
-      snprintf(view.line1, sizeof(view.line1), "UPTIME : %lus", (unsigned long)FGDeck::uptimeSeconds());
       if (FGDeck::temperatureAvailable())
-        snprintf(view.line2, sizeof(view.line2), "CHIP : %.1f C", (double)FGDeck::temperatureC());
-      else snprintf(view.line2, sizeof(view.line2), "CHIP : N/A");
-      snprintf(view.line3, sizeof(view.line3), "HEAP : %luK DROP:%lu", (unsigned long)(ESP.getFreeHeap()/1024UL), (unsigned long)s.dropped);
+        snprintf(view.line1,sizeof(view.line1),"CHIP : %.1f C",(double)FGDeck::temperatureC());
+      else snprintf(view.line1,sizeof(view.line1),"CHIP : N/A");
+      if(wd.validFix){
+        snprintf(view.line2,sizeof(view.line2),"LAT : %.6f",wd.latitude);
+        snprintf(view.line3,sizeof(view.line3),"LON : %.6f",wd.longitude);
+      } else {
+        snprintf(view.line2,sizeof(view.line2),"LAT : NO FIX");
+        snprintf(view.line3,sizeof(view.line3),"LON : NO FIX");
+      }
       break;
+    }
     case 3: {
       const FGStorageStats st=FGStorage::snapshot();
       snprintf(view.title, sizeof(view.title), "CAPTURES");
@@ -207,16 +215,6 @@ FGPluginView render(const FGSnapshot& s) {
       break;
     }
     case 9: {
-      const FGWardrive::Status wd=FGWardrive::status();
-      snprintf(view.title,sizeof(view.title),"WARDRIVE");
-      snprintf(view.line1,sizeof(view.line1),"GPS : %s",wd.simulated?"SIMULATED":(wd.validFix?"FIX":"NO FIX"));
-      if(wd.simulated || wd.validFix)
-        snprintf(view.line2,sizeof(view.line2),"%.4f, %.4f",wd.latitude,wd.longitude);
-      else snprintf(view.line2,sizeof(view.line2),"NO COORDINATES");
-      snprintf(view.line3,sizeof(view.line3),wd.logging?"SCAN ACTIVE":(wd.validFix?"READY TO SCAN":"WAITING FOR GPS"));
-      break;
-    }
-    case 10: {
       const auto fs=FGFiles::snapshot();
       snprintf(view.title,sizeof(view.title),"CAPTURE FILES");
       if (!fs.present) {
