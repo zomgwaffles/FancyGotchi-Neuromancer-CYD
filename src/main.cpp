@@ -137,7 +137,13 @@ static void renderFrame() {
   tft.fillRect(4,4,3,3,C_MAGENTA);
   tft.fillRect(313,233,3,3,C_MAGENTA);
   tft.setTextColor(C_FG,C_BG);
-  tft.drawString("OPERATOR // NEUROMANCER",10,6,2);
+  // Dynamic identity: the layout controls placement, not the underlying values.
+  char identity[48];
+  snprintf(identity,sizeof(identity),"%s // %s",FGDeck::operatorName(),FGDeck::name());
+  uint8_t titleFont=tft.textWidth(identity,2)<=215?2:1;
+  while(strlen(identity)>3 && tft.textWidth(identity,titleFont)>215)
+    identity[strlen(identity)-1]=0;
+  tft.drawString(identity,10,titleFont==2?6:10,titleFont);
   drawUptime(true);
   tft.drawRect(10,35,112,165,C_FG);
   tft.drawFastHLine(11,52,110,C_MAGENTA);
@@ -345,6 +351,15 @@ static void renderChanged() {
   if(strcmp(displayedDeck,FGDeck::name())!=0 || strcmp(displayedOperator,FGDeck::operatorName())!=0){
     snprintf(displayedDeck,sizeof(displayedDeck),"%s",FGDeck::name());
     snprintf(displayedOperator,sizeof(displayedOperator),"%s",FGDeck::operatorName());
+    // Repaint the chrome and invalidate cached content when identity changes.
+    renderFrame();
+    displayedFace=SIZE_MAX; displayedNearby=INT32_MIN; displayedUnique=UINT32_MAX;
+    displayedNew=UINT32_MAX; displayedStrongest=INT32_MIN; displayedScanning=-1;
+    displayedGpsState=-1; displayedWardriveState=-1;
+    displayedRunSecond=UINT32_MAX; displayedRunAPs=UINT32_MAX;
+    displayedTransmission[0]=0; displayedCycles=UINT32_MAX; displayedPage=255;
+    displayedLine1[0]=displayedLine2[0]=displayedLine3[0]=0;
+    return;
   }
   if (displayedCycles != cycles) {
     tft.fillRect(268, 211, 45, 22, C_BG);
