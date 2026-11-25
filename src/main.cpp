@@ -793,6 +793,7 @@ static const UiTestStep dialogueTests[]={
  {"bored","Dead air in Chiba.",6000,-1}};
 static const UiTestStep overlays[]={
  {nullptr,nullptr,0,0},{nullptr,nullptr,0,1},{nullptr,nullptr,0,2},{nullptr,nullptr,0,3},{nullptr,nullptr,0,4}};
+static const UiTestStep randomIncursion={nullptr,nullptr,0,5};
 static const UiTestStep* testSteps=nullptr;
 static size_t testCount=0,testIndex=0;
 static uint32_t testAt=0;
@@ -816,6 +817,7 @@ static void tickUiTest(){
     testFace=s.face;testMessage=s.message;testAt=now;testStarted=true;
     Serial.printf("[UI TEST] step %u/%u %s %s overlay=%d\n",(unsigned)testIndex+1,(unsigned)testCount,s.face?s.face:"",s.message?s.message:"",(int)s.overlay);
     if(s.overlay==4)FGIntrusion::previewIce();
+    else if(s.overlay==5)FGIntrusion::preview();
     else if(s.overlay>=0)FGIntrusion::previewCharacter(s.overlay);
     return;
   }
@@ -831,7 +833,7 @@ static void tickUiTest(){
   else {stopUiTest();Serial.println("[UI TEST] sequence complete");}
 }
 static void uiTestCommand(const char* cmd){
-  if(!strcmp(cmd,"test help")){Serial.println("test moods | dialogue | molly | dixie | wintermute | neuromancer | ice | dissolve | all | stop");return;}
+  if(!strcmp(cmd,"test help")){Serial.println("test moods | dialogue | incursion | incursions | molly | dixie | wintermute | neuromancer | ice | dissolve | all | stop");return;}
   if(!strcmp(cmd,"test stop")){stopUiTest();return;}
   if(strncmp(cmd,"test ",5))return;
   if(FGWardrive::status().logging || FGPlugins::inSettings() || FGKeyboard::active() || FGIntrusion::active() || testSteps){
@@ -841,6 +843,8 @@ static void uiTestCommand(const char* cmd){
   if(!strcmp(name,"moods")||!strcmp(name,"all")){
     testAll=!strcmp(name,"all");testGroup=0;startUiTest(moodTests,sizeof(moodTests)/sizeof(*moodTests));return;}
   if(!strcmp(name,"dialogue")){startUiTest(dialogueTests,sizeof(dialogueTests)/sizeof(*dialogueTests));return;}
+  if(!strcmp(name,"incursion")){startUiTest(&randomIncursion,1);return;}
+  if(!strcmp(name,"incursions")){startUiTest(overlays,4);return;}
   const char* names[]={"molly","dixie","wintermute","neuromancer","ice"};
   for(int i=0;i<5;++i)if(!strcmp(name,names[i])||(i==4&&!strcmp(name,"dissolve"))){startUiTest(overlays+i,1);return;}
   Serial.println("[UI TEST] unknown command; use test help");
