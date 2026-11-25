@@ -21,7 +21,7 @@ FGRunIntel::Status st{};
 QueueHandle_t wq=nullptr,bq=nullptr;
 std::atomic<bool> active{false};
 std::atomic<uint32_t> drops{0};
-uint32_t lastTick=0;
+uint32_t lastTick=0,runEpoch=0;
 bool mount(){FGTouch::beginStorageBus();if(SD.begin(5,FGTouch::storageSPI(),4000000))return true;FGTouch::endStorageBus();++st.errors;return false;}
 void unmount(){SD.end();FGTouch::endStorageBus();}
 uint32_t hash(const uint8_t* key){uint32_t h=2166136261UL;for(int i=0;i<7;++i){h^=key[i];h*=16777619UL;}return h%N;}
@@ -96,13 +96,14 @@ bool start(){
   if(!wq||!bq||!mount())return false;
   bool ok=init(wifi,true)&&init(ble,true);unmount();
   if(!ok){++st.errors;return false;}
-  xQueueReset(wq);xQueueReset(bq);drops=0;st.wifi=st.ble=0;active=true;
-  if(scanner&&!scanner->start(0,scanEnded,false)){st.bleReady=false;++st.errors;}
+  xQueueReset(wq);xQueueReset(bq);drops=0;st.wifi=st.ble=0;if(++runEpoch==0)++runEpoch;active=true;
+  if(scanner){st.bleReady=scanner->start(0,scanEnded,false);if(!st.bleReady)++st.errors;}
   return true;
 }
-void observeWiFi(const uint8_t* mac){
-  if(!active.load()||!wq)return;Key k{};memcpy(k.bytes,mac,6);
-  if(xQueueSend(wq,&k,0)!=pdTRUE)++drops;
+uint32_t epoch(){return active.load()?runEpoch:0;}
+bool observeWiFi(const uint8_t* mac){
+  if(!active.load()||!wq)return false;Key k{};memcpy(k.bytes,mac,6);
+  if(xQueueSend(wq,&k,0)!=pdTRUE){++drops;return false;}return true;
 }
 void tick(){
   if(!active.load())return;
