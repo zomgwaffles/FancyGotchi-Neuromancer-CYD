@@ -3,6 +3,7 @@
 #include "fg_touch.h"
 #include "fg_apdb.h"
 #include "fg_runintel.h"
+#include "fg_handshake.h"
 #include <Preferences.h>
 #include <SD.h>
 #include <SPI.h>
@@ -24,7 +25,7 @@ char realPath[32]="";
 constexpr uint32_t LOG_INTERVAL_MS=5000;
 constexpr uint32_t REPEAT_BSSID_MS=60000;
 constexpr uint32_t CHECKPOINT_MS=60000;
-uint32_t runAPBase=0,lastLifetimeCheckpoint=0;
+uint32_t runAPBase=0,runCaptureBase=0,lastLifetimeCheckpoint=0;
 uint64_t lifetimeBaseMs=0;
 struct LifetimeRecord { uint64_t elapsedMs; uint32_t runs; uint32_t version; };
 void saveLifetime(){
@@ -47,6 +48,7 @@ void loadLifetime(){
 void updateRun(uint32_t now,bool checkpoint){
   st.elapsedMs=(uint32_t)(now-started);
   st.newAPs=FGAPDB::status().newThisBoot-runAPBase;
+  st.fourWayCaptures=FGHandshake::status().complete-runCaptureBase;
   st.lifetimeElapsedMs=lifetimeBaseMs+st.elapsedMs;
   if(checkpoint && (uint32_t)(now-lastLifetimeCheckpoint)>=CHECKPOINT_MS){saveLifetime();lastLifetimeCheckpoint=now;}
 }
@@ -198,6 +200,7 @@ void toggleRealSession(){
   if(!FGRunIntel::start()){error("run registry init");return;}
   st.logging=true;started=millis();st.elapsedMs=0;lastRealWrite=0;st.observations=0;st.realObservations=0;st.newAPs=0;savedCount=0;
   runAPBase=FGAPDB::status().newThisBoot;
+  runCaptureBase=FGHandshake::status().complete;st.fourWayCaptures=0;
   lifetimeBaseMs=st.lifetimeElapsedMs;lastLifetimeCheckpoint=started;
   Serial.printf("[WARDRIVE] REAL SESSION STARTED path=%s gps=%s\n",realPath,FGGps::hasFreshFix()?"FIX":"WAITING");
 }
