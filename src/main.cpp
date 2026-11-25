@@ -751,7 +751,47 @@ static const UiTestStep dialogueTests[]={
  {"look_l","Curious architecture.",6000,-1},{"happy","Free the data.",6000,-1},
  {"awake","My crime was curiosity.",6000,-1},{"angry","Bad day in Chiba.",6000,-1},
  {"broken","That went badly.",6000,-1},{"bored","NULL SIGNAL.",6000,-1},
- {"awake","Scanning the grid",6000,-1},{"awake","Good hunting, cowboy.",6000,-1}};
+ {"awake","Scanning the grid",6000,-1},{"awake","Good hunting, cowboy.",6000,-1},
+ {"sad","Chiba blues.",6000,-1},
+ {"sad","Nothing but dead circuits.",6000,-1},
+ {"sad","The matrix feels cold.",6000,-1},
+ {"sad","Even the Sprawl goes quiet.",6000,-1},
+ {"lonely","Just me and the deck.",6000,-1},
+ {"lonely","Anybody in the matrix?",6000,-1},
+ {"lonely","Even Dixie would be company.",6000,-1},
+ {"lonely","Alone in the Sprawl.",6000,-1},
+ {"sleep","Drifting into simstim.",6000,-1},
+ {"sleep","Later, cowboy.",6000,-1},
+ {"sleep","Dreaming in cyberspace.",6000,-1},
+ {"sleep","Going flatline for a while.",6000,-1},
+ {"awake","Back in the matrix.",6000,-1},
+ {"awake","Chiba never sleeps.",6000,-1},
+ {"awake","Jack me back in.",6000,-1},
+ {"awake","Simstim's over.",6000,-1},
+ {"upload","Feeding the matrix.",6000,-1},
+ {"upload1","Data on the wire.",6000,-1},
+ {"upload2","Sending it into the Sprawl.",6000,-1},
+ {"upload","The construct lives on.",6000,-1},
+ {"ice","ICE shattered.",6000,-1},
+ {"ice","Wintermute would approve.",6000,-1},
+ {"ice","Another layer of ICE gone.",6000,-1},
+ {"ice","Clean break, cowboy.",6000,-1},
+ {"happy","The Sprawl is singing.",6000,-1},
+ {"happy","Pure cyberspace, cowboy.",6000,-1},
+ {"happy","Dixie, you seeing this?",6000,-1},
+ {"happy","The matrix is wide open.",6000,-1},
+ {"grin","Chiba, here we come.",6000,-1},
+ {"grin","Let's ride the matrix.",6000,-1},
+ {"grin","Time to jack in, cowboy.",6000,-1},
+ {"angry","Cheap Chiba hardware.",6000,-1},
+ {"angry","This deck is choking.",6000,-1},
+ {"angry","Too much noise in the matrix.",6000,-1},
+ {"broken","Flatlined in the Sprawl.",6000,-1},
+ {"broken","My deck's gone dark.",6000,-1},
+ {"broken","Get me out of simstim.",6000,-1},
+ {"bored","Molly would've left by now.",6000,-1},
+ {"bored","Not even a ghost in here.",6000,-1},
+ {"bored","Dead air in Chiba.",6000,-1}};
 static const UiTestStep overlays[]={
  {nullptr,nullptr,0,0},{nullptr,nullptr,0,1},{nullptr,nullptr,0,2},{nullptr,nullptr,0,3},{nullptr,nullptr,0,4}};
 static const UiTestStep* testSteps=nullptr;
@@ -846,8 +886,10 @@ void loop() {
   FGWardrive::tick(state);
   FGWeb::tick();
   const FGTouch::Action action = FGTouch::tick();
+  if(action!=FGTouch::Action::None)FGBehavior::operatorActivity();
   if (FGIntrusion::tick(tft)) {
     if (FGIntrusion::takeoverComplete()) {
+      if(FGIntrusion::takeVerifiedIceFinished())FGBehavior::iceCompleted();
       // Repaint the original accepted chrome once and invalidate cached rows.
       renderFrame();
       displayedFace = SIZE_MAX; displayedNearby = INT32_MIN;
