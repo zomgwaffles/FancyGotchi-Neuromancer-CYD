@@ -216,7 +216,7 @@ static void renderSettings() {
   // Draw static chrome once; repaint rows only when their values or selection change.
   static uint8_t previousCategory=255, previousSelection=255;
   static uint8_t previousWindow=255;
-  static char previousRows[3][48]={{0}};
+  static char previousRows[4][48]={{0}};
   const uint8_t windowStart=category==0 && sel>=4 ? (uint8_t)(sel-3) : 0;
   const bool initial=!wasSettings || previousCategory!=category || previousWindow!=windowStart;
   if(initial){
