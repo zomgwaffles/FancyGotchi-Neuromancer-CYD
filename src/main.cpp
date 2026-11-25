@@ -300,15 +300,11 @@ static void renderChanged() {
     displayedRunSecond=runSecond;displayedRunAPs=run.observations;
     displayedScanning=run.logging?1:0;
   }
-  // Event-queued Neuromancer locale: minimum 6s per line, three pending maximum.
-  // Intrusion overlays suspend consumption but not passive scan sampling.
-  const char* text = FGBehavior::message();
-  if (strcmp(text, displayedTransmission) != 0) {
-    tft.fillRect(7, 211, 255, 22, C_BG);
-    tft.setTextColor(C_WHITE, C_BG);
-    tft.drawString(text, 12, 217, 1);
-    strncpy(displayedTransmission, text, sizeof(displayedTransmission)-1);
-    displayedTransmission[sizeof(displayedTransmission)-1] = 0;
+  if(strcmp(displayedTransmission,"case online. jacking in")!=0){
+    tft.fillRect(7,211,255,22,C_BG);
+    tft.setTextColor(C_WHITE,C_BG);
+    tft.drawString("case online. jacking in",12,217,1);
+    snprintf(displayedTransmission,sizeof(displayedTransmission),"%s","case online. jacking in");
   }
   // Enlarged 180x98 plugin pane; only changed rows are redrawn.
   if (displayedPage != FGPlugins::page() ||
@@ -316,47 +312,38 @@ static void renderChanged() {
     FGPluginView view = FGPlugins::render(state);
     const bool newPage = displayedPage != FGPlugins::page();
     if (newPage) {
-      tft.fillRect(DATA_X + 2, 104, DATA_W - 4, 20, C_BG);
+      tft.fillRect(DATA_X + 2,114,DATA_W - 4,21,C_BG);
       tft.setTextColor(C_FG, C_BG);
       // Equal-sized header labels. Short display aliases prevent overlap
       // within the 180px pane; the module's underlying name is unchanged.
       const char* moduleTitle=view.title;
       if(strcmp(moduleTitle,"NETWORK INTEL")==0) moduleTitle="INTEL";
       else if(strcmp(moduleTitle,"CAPTURE FILES")==0) moduleTitle="FILES";
-      else if(strcmp(moduleTitle,"CHANNEL APs")==0) moduleTitle="CHANNEL";
-      tft.drawString("SYS MODS", DATA_X + 7, 107, 2);
-      tft.drawRightString(moduleTitle, DATA_X + DATA_W - 8, 107, 2);
+      else if(strcmp(moduleTitle,"CHANNEL APs")==0) moduleTitle="SCANNER";
+      tft.drawString("SYS MODS",137,116,2);
+      tft.drawRightString(moduleTitle,302,116,2);
     }
     if (newPage || strcmp(view.line1, displayedLine1) != 0) {
-      drawPluginRow(129, view.line1, (FGPlugins::page()==3 || FGPlugins::page()==9)?C_WHITE:C_GREEN);
+      drawPluginRow(139, view.line1, (FGPlugins::page()==3 || FGPlugins::page()==9)?C_WHITE:C_GREEN);
       strncpy(displayedLine1, view.line1, sizeof(displayedLine1) - 1);
       displayedLine1[sizeof(displayedLine1) - 1] = 0;
     }
     if (newPage || strcmp(view.line2, displayedLine2) != 0) {
-      drawPluginRow(152, view.line2, (FGPlugins::page()==3 && FGHandshake::status().partial && !FGHandshake::status().complete)?C_AMBER:C_WHITE);
+      drawPluginRow(158, view.line2, (FGPlugins::page()==3 && FGHandshake::status().partial && !FGHandshake::status().complete)?C_AMBER:C_WHITE);
       strncpy(displayedLine2, view.line2, sizeof(displayedLine2) - 1);
       displayedLine2[sizeof(displayedLine2) - 1] = 0;
     }
     if (newPage || strcmp(view.line3, displayedLine3) != 0) {
-      drawPluginRow(175, view.line3, (FGPlugins::page()==3 && FGHandshake::status().complete)?C_GREEN:((FGPlugins::page()==9)?C_WHITE:C_FG));
+      drawPluginRow(181, view.line3, (FGPlugins::page()==3 && FGHandshake::status().complete)?C_GREEN:((FGPlugins::page()==9)?C_WHITE:C_FG));
       strncpy(displayedLine3, view.line3, sizeof(displayedLine3) - 1);
       displayedLine3[sizeof(displayedLine3) - 1] = 0;
     }
     displayedPage = FGPlugins::page();
     lastPluginPaint = millis();
   }
-  if (strcmp(displayedDeck,FGDeck::name())!=0 || strcmp(displayedOperator,FGDeck::operatorName())!=0) {
+  if(strcmp(displayedDeck,FGDeck::name())!=0 || strcmp(displayedOperator,FGDeck::operatorName())!=0){
     snprintf(displayedDeck,sizeof(displayedDeck),"%s",FGDeck::name());
     snprintf(displayedOperator,sizeof(displayedOperator),"%s",FGDeck::operatorName());
-    // Header includes the deck name, so update static chrome and invalidate rows.
-    renderFrame();
-    displayedFace=SIZE_MAX; displayedNearby=INT32_MIN; displayedUnique=UINT32_MAX;
-    displayedNew=UINT32_MAX; displayedStrongest=INT32_MIN; displayedScanning=-1;
-    displayedGpsState=-1; displayedWardriveState=-1;
-    displayedRunSecond=UINT32_MAX; displayedRunAPs=UINT32_MAX;
-    displayedTransmission[0]=0; displayedCycles=UINT32_MAX; displayedPage=255;
-    displayedLine1[0]=displayedLine2[0]=displayedLine3[0]=0;
-    return;
   }
   if (displayedCycles != cycles) {
     tft.fillRect(268, 211, 45, 22, C_BG);
