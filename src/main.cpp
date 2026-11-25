@@ -46,6 +46,11 @@ static uint32_t newLast = 0;
 static uint32_t cycles = 0;
 static bool scanInProgress = false;
 static size_t currentFace = 0;
+#ifdef FG_UI_TEST
+static const char* testFace=nullptr;
+static const char* testMessage=nullptr;
+static bool testGrinInverse=false;
+#endif
 
 static int faceByName(const char *name, int fallback=0) {
   for (size_t i=0; i<NEURO_ART_COUNT; ++i)
@@ -359,7 +364,11 @@ static void renderChanged() {
   const bool wantsVariant = NEURO_ART_COUNT && strcmp(NEURO_ART[currentFace].name,"awake")==0 && faceVariant && faceByName("awake_2",-1)>=0;
   // Red inverse blinks for the first 2s only; keep the grin steady for 0.5s, then smile.
   const bool grinActive = strcmp(NEURO_ART[currentFace].name,"grin")==0;
-  const bool grinInverse = grinActive && FGBehavior::grinBlinkInverse();
+  const bool grinInverse = grinActive && (
+#ifdef FG_UI_TEST
+    testFace ? testGrinInverse :
+#endif
+    FGBehavior::grinBlinkInverse());
   if (displayedFace != currentFace || displayedFaceVariant != wantsVariant || displayedGrinInverse != grinInverse) {
     // Case communicates mood through the original portrait alone.
     // Preserve the reserved lower COMMS area as clean negative space.
@@ -389,7 +398,7 @@ static void renderChanged() {
         drawLayoutFormat(LT_rf_run_ap,"AP : %d",nearby);
         drawLayoutFormat(LT_rf_run_rssi,"RSSI : %d",strongest);
         drawLayoutFormat(LT_rf_run_new,"NEW : %lu",(unsigned long)run.newAPs);
-        drawLayoutFormat(LT_rf_run_total,"TOTAL : %lu",(unsigned long)intel.wifi);
+        drawLayoutFormat(LT_rf_run_total,"TOT : %lu",(unsigned long)intel.wifi);
         drawLayoutFormat(LT_rf_run_logged,"CAP : %lu",(unsigned long)run.realObservations);
         if(intel.bleReady || !run.logging)drawLayoutFormat(LT_rf_run_ble,"BLE : %lu",(unsigned long)intel.ble);
         else drawLayoutText(LT_rf_run_ble,"BLE : --");
@@ -480,6 +489,9 @@ static void renderChanged() {
   drawLayoutText(LT_operator_button,wdState?"END RUN":"RUN THE GRID");
   drawLayoutTime(LT_session_timer,"",run.elapsedMs);
   const char* transmission=FGBehavior::message();
+#ifdef FG_UI_TEST
+  if(testMessage)transmission=testMessage;
+#endif
   int messageLimit=0;
   const auto& msg=L_TEXT[LT_footer_message];
   if(msg.align==0){
@@ -580,6 +592,9 @@ static void pollCore() {
   const char* behaviorFace=FGBehavior::face();
   const char* mood = (FGPlugins::moodsEnabled() || strcmp(behaviorFace,"grin")==0) ? behaviorFace : "awake";
   currentFace = faceByName(mood);
+#ifdef FG_UI_TEST
+  if(testFace)currentFace=faceByName(testFace);
+#endif
   if ((uint32_t)(now-lastAPDBReport)>=30000UL) {
     const auto db=FGAPDB::status();
     Serial.printf("[APDB] sd=%s committed=%lu discovery_events=%lu drops=%lu io_errors=%lu cache=%u\n",
@@ -718,11 +733,103 @@ void setup() {
   renderChanged();
 }
 
+#ifdef FG_UI_TEST
+// Presentation-only test sequences: never modify radio counters or storage records.
+struct UiTestStep { const char* face; const char* message; uint32_t ms; int8_t overlay; };
+static const UiTestStep moodTests[]={
+ {"awake","TEST // AWAKE",3000,-1},{"awake_2","TEST // AWAKE 2",3000,-1},
+ {"grin","New run on the grid.",2500,-1},{"happy","TEST // HAPPY",3000,-1},
+ {"look_l","TEST // LOOK LEFT",3000,-1},{"look_r","TEST // LOOK RIGHT",3000,-1},
+ {"sleep","TEST // SLEEP",3000,-1},{"angry","TEST // ANGRY",3000,-1},
+ {"bored","TEST // BORED",3000,-1},{"sad","TEST // SAD",3000,-1},
+ {"lonely","TEST // LONELY",3000,-1},{"broken","TEST // BROKEN",3000,-1},
+ {"upload","TEST // UPLOAD",2000,-1},{"upload1","TEST // UPLOAD 1",2000,-1},
+ {"upload2","TEST // UPLOAD 2",2000,-1},{"ice","TEST // ICE",3000,-1}};
+static const UiTestStep dialogueTests[]={
+ {"awake","Jacking in ... online!",6000,-1},{"grin","New run on the grid.",2500,-1},
+ {"happy","So much data out there!",6000,-1},{"happy","This deck sings.",6000,-1},
+ {"look_l","Curious architecture.",6000,-1},{"happy","Free the data.",6000,-1},
+ {"awake","My crime was curiosity.",6000,-1},{"angry","Bad day in Chiba.",6000,-1},
+ {"broken","That went badly.",6000,-1},{"bored","NULL SIGNAL.",6000,-1},
+ {"awake","Scanning the grid",6000,-1},{"awake","Good hunting, cowboy.",6000,-1}};
+static const UiTestStep overlays[]={
+ {nullptr,nullptr,0,0},{nullptr,nullptr,0,1},{nullptr,nullptr,0,2},{nullptr,nullptr,0,3},{nullptr,nullptr,0,4}};
+static const UiTestStep* testSteps=nullptr;
+static size_t testCount=0,testIndex=0;
+static uint32_t testAt=0;
+static bool testStarted=false,testAll=false;
+static uint8_t testGroup=0;
+static void stopUiTest(){
+  testSteps=nullptr;testFace=nullptr;testMessage=nullptr;testGrinInverse=false;
+  testStarted=false;testAll=false;FGIntrusion::cancelPreview();
+  Serial.println("[UI TEST] stopped / normal HUD");
+}
+static void startUiTest(const UiTestStep* steps,size_t count){
+  testSteps=steps;testCount=count;testIndex=0;testStarted=false;
+  testFace=nullptr;testMessage=nullptr;testGrinInverse=false;
+}
+static void tickUiTest(){
+  if(!testSteps)return;
+  const uint32_t now=millis();
+  const auto& s=testSteps[testIndex];
+  if(!testStarted){
+    if(FGIntrusion::active())return;
+    testFace=s.face;testMessage=s.message;testAt=now;testStarted=true;
+    Serial.printf("[UI TEST] step %u/%u %s %s overlay=%d\n",(unsigned)testIndex+1,(unsigned)testCount,s.face?s.face:"",s.message?s.message:"",(int)s.overlay);
+    if(s.overlay==4)FGIntrusion::previewIce();
+    else if(s.overlay>=0)FGIntrusion::previewCharacter(s.overlay);
+    return;
+  }
+  testGrinInverse=s.face && !strcmp(s.face,"grin") && (uint32_t)(now-testAt)<2000 && ((now-testAt)/500)%2;
+  if(s.overlay>=0 ? FGIntrusion::active() : (uint32_t)(now-testAt)<s.ms)return;
+  // Leave normal restoration visible before starting the next overlay.
+  if(s.overlay>=0 && (uint32_t)(now-testAt)<18000 && s.overlay!=4)return;
+  if(s.overlay==4 && (uint32_t)(now-testAt)<6000)return;
+  testFace=nullptr;testMessage=nullptr;testGrinInverse=false;testStarted=false;
+  if(++testIndex<testCount)return;
+  if(testAll && testGroup==0){testGroup=1;startUiTest(dialogueTests,sizeof(dialogueTests)/sizeof(*dialogueTests));}
+  else if(testAll && testGroup==1){testGroup=2;startUiTest(overlays,5);}
+  else {stopUiTest();Serial.println("[UI TEST] sequence complete");}
+}
+static void uiTestCommand(const char* cmd){
+  if(!strcmp(cmd,"test help")){Serial.println("test moods | dialogue | molly | dixie | wintermute | neuromancer | ice | dissolve | all | stop");return;}
+  if(!strcmp(cmd,"test stop")){stopUiTest();return;}
+  if(strncmp(cmd,"test ",5))return;
+  if(FGWardrive::status().logging || FGPlugins::inSettings() || FGKeyboard::active() || FGIntrusion::active() || testSteps){
+    Serial.println("[UI TEST] busy: end run, close settings or stop current test first");return;
+  }
+  const char* name=cmd+5;
+  if(!strcmp(name,"moods")||!strcmp(name,"all")){
+    testAll=!strcmp(name,"all");testGroup=0;startUiTest(moodTests,sizeof(moodTests)/sizeof(*moodTests));return;}
+  if(!strcmp(name,"dialogue")){startUiTest(dialogueTests,sizeof(dialogueTests)/sizeof(*dialogueTests));return;}
+  const char* names[]={"molly","dixie","wintermute","neuromancer","ice"};
+  for(int i=0;i<5;++i)if(!strcmp(name,names[i])||(i==4&&!strcmp(name,"dissolve"))){startUiTest(overlays+i,1);return;}
+  Serial.println("[UI TEST] unknown command; use test help");
+}
+static void pollUiTestSerial(){
+  static char line[64];static size_t len=0;static bool overflow=false;
+  while(Serial.available()){
+    const char ch=(char)Serial.read();
+    if(ch=='\r'||ch=='\n'){if(len&&!overflow){line[len]=0;uiTestCommand(line);}len=0;overflow=false;}
+    else if(len<sizeof(line)-1&&!overflow)line[len++]=ch;
+    else overflow=true;
+  }
+}
+#endif
+
 void loop() {
+#ifdef FG_UI_TEST
+  pollUiTestSerial();
+  tickUiTest();
+#endif
   pollCore();
   FGStorage::tick();
   // Only persisted, complete passive four-message exchanges can trigger ICE.
-  if (!FGIntrusion::active()) {
+  if (!FGIntrusion::active()
+#ifdef FG_UI_TEST
+      && !testSteps
+#endif
+      ) {
     uint8_t bssid[6];
     if (FGHandshake::takeCompleted(bssid)) {
       char name[24];
@@ -755,6 +862,9 @@ void loop() {
       if (FGKeyboard::active()) FGKeyboard::redraw();
     } else { delay(20); return; }
   }
+  #ifdef FG_UI_TEST
+  if(testSteps){renderChanged();delay(20);return;}
+  #endif
   if (FGKeyboard::active()) {
     if ((action == FGTouch::Action::Tap && FGKeyboard::handleTap(tft)) ||
         (action == FGTouch::Action::LongHold && FGKeyboard::cancel())) {
