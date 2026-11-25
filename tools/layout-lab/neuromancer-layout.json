@@ -83,7 +83,7 @@
       "size": 2,
       "color": "#39ff79",
       "align": "left",
-      "hide": false,
+      "hide": true,
       "page": "RUN"
     },
     {
@@ -99,11 +99,11 @@
     },
     {
       "id": "rf.run.logged",
-      "text": "LOGGED : 1204",
-      "x": 221,
-      "y": 76,
+      "text": "CAP : 1204",
+      "x": 136,
+      "y": 95,
       "size": 1,
-      "color": "#39ff79",
+      "color": "#ffb000",
       "align": "left",
       "hide": false,
       "page": "RUN"
@@ -116,7 +116,7 @@
       "size": 2,
       "color": "#ffb000",
       "align": "left",
-      "hide": false,
+      "hide": true,
       "page": "RUN"
     },
     {
@@ -132,10 +132,10 @@
     },
     {
       "id": "rf.overall.total",
-      "text": "TOTAL AP : 48621",
+      "text": "WIFI : 48621",
       "x": 136,
       "y": 57,
-      "size": 2,
+      "size": 1,
       "color": "#39ff79",
       "align": "left",
       "hide": false,
@@ -144,9 +144,9 @@
     {
       "id": "rf.overall.runs",
       "text": "RUNS : 27",
-      "x": 136,
-      "y": 76,
-      "size": 2,
+      "x": 236,
+      "y": 57,
+      "size": 1,
       "color": "#39ff79",
       "align": "left",
       "hide": false,
@@ -160,7 +160,7 @@
       "size": 2,
       "color": "#ffb000",
       "align": "left",
-      "hide": false,
+      "hide": true,
       "page": "OVERALL"
     },
     {
@@ -480,6 +480,50 @@
       "size": 1,
       "color": "#e9f7fa",
       "align": "right",
+      "hide": false
+    },
+    {
+      "id": "rf.run.total",
+      "page": "RUN",
+      "text": "TOTAL : 1086",
+      "x": 221,
+      "y": 76,
+      "size": 1,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false
+    },
+    {
+      "id": "rf.run.ble",
+      "page": "RUN",
+      "text": "BLE : 236",
+      "x": 221,
+      "y": 95,
+      "size": 1,
+      "color": "#bf5fff",
+      "align": "left",
+      "hide": false
+    },
+    {
+      "id": "rf.overall.cap",
+      "page": "OVERALL",
+      "text": "CAP : 62184",
+      "x": 136,
+      "y": 76,
+      "size": 2,
+      "color": "#ffb000",
+      "align": "left",
+      "hide": false
+    },
+    {
+      "id": "rf.overall.ble",
+      "page": "OVERALL",
+      "text": "BLE : 8306",
+      "x": 136,
+      "y": 95,
+      "size": 2,
+      "color": "#bf5fff",
+      "align": "left",
       "hide": false
     }
   ],
@@ -803,6 +847,22 @@
     "rf.storage.errors": {
       "type": "dynamic",
       "source": "storage.errors"
+    },
+    "rf.run.total": {
+      "type": "dynamic",
+      "source": "wardrive.totalAPs"
+    },
+    "rf.run.ble": {
+      "type": "dynamic",
+      "source": "ble.runUnique"
+    },
+    "rf.overall.cap": {
+      "type": "dynamic",
+      "source": "wardrive.lifetimeCAP"
+    },
+    "rf.overall.ble": {
+      "type": "dynamic",
+      "source": "ble.lifetimeUnique"
     }
   },
   "run": "idle",
@@ -813,16 +873,17 @@
     "RUN": [
       "RUN",
       "AP : 57",
-      "RSSI : -53",
       "NEW : 842",
-      "LOGGED : 1204",
-      "TIME : 00:24:16"
+      "TOTAL : 1086",
+      "CAP : 1204",
+      "BLE : 236"
     ],
     "OVERALL": [
       "OVERALL",
-      "TOTAL AP : 48621",
+      "WIFI : 48621",
       "RUNS : 27",
-      "TIME : 18:42:09"
+      "CAP : 62184",
+      "BLE : 8306"
     ],
     "HANDSHAKES": [
       "HANDSHAKES",
