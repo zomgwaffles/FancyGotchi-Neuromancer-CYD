@@ -154,7 +154,7 @@ static void renderFrame() {
   tft.drawFastHLine(COMMS_X + 1, COMMS_Y + 17, COMMS_W - 2, C_MAGENTA);
   tft.drawFastHLine(COMMS_X + 1, COMMS_Y + COMMS_H - 20, COMMS_W - 2, C_DIM);
   tft.setTextColor(C_FG, C_BG);
-  tft.drawString("COMMS // 01", COMMS_X + 6, COMMS_Y + 4, 1);
+  tft.drawString("OPERATOR", COMMS_X + 6, COMMS_Y + 4, 1);
   tft.fillRect(COMMS_X+COMMS_W-9,COMMS_Y+6,3,3,C_MAGENTA);
   // Small terminal registration marks.
   tft.drawFastHLine(COMMS_X - 2, COMMS_Y - 4, 11, C_DIM);
@@ -279,19 +279,19 @@ static void renderChanged() {
     // Diagonal 18x13 satellite bitmap: outlined solar arrays, central bus.
     // No disconnected dot; each pixel is explicitly authored.
     static const char* const sat[13] = {
-      ".............##...",
-      "...........##..#..",
-      "............#...#.",
-      ".........#..#....#",
-      "........####.#..#.",
-      ".......#####.#.#..",
-      "...#...######.#...",
-      "..#.#.#..###......",
-      ".#...#....#.......",
-      "#.....#...........",
-      ".#...#............",
-      "..#.#.............",
-      "...#.............."
+      "..............#...",
+      ".............###..",
+      "............#..#..",
+      "...........#..#...",
+      "..........#..#....",
+      ".........####.....",
+      "........####......",
+      ".......####.......",
+      "......####........",
+      ".....####.........",
+      "....#..#..........",
+      "...#..#...........",
+      "....##............"
     };
     const int sx=289, sy=35;
     const uint16_t color=gpsState==2?C_GREEN:(gpsState==1?C_AMBER:C_RED);
@@ -370,7 +370,7 @@ static void renderChanged() {
       tft.drawRightString(view.title, DATA_X + DATA_W - 8, 107, 2);
     }
     if (newPage || strcmp(view.line1, displayedLine1) != 0) {
-      drawPluginRow(129, view.line1, (FGPlugins::page()==3 || FGPlugins::page()==10)?C_WHITE:C_GREEN);
+      drawPluginRow(129, view.line1, (FGPlugins::page()==3 || FGPlugins::page()==9)?C_WHITE:C_GREEN);
       strncpy(displayedLine1, view.line1, sizeof(displayedLine1) - 1);
       displayedLine1[sizeof(displayedLine1) - 1] = 0;
     }
@@ -380,7 +380,7 @@ static void renderChanged() {
       displayedLine2[sizeof(displayedLine2) - 1] = 0;
     }
     if (newPage || strcmp(view.line3, displayedLine3) != 0) {
-      drawPluginRow(175, view.line3, (FGPlugins::page()==3 && FGHandshake::status().complete)?C_GREEN:((FGPlugins::page()==10)?C_WHITE:C_FG));
+      drawPluginRow(175, view.line3, (FGPlugins::page()==3 && FGHandshake::status().complete)?C_GREEN:((FGPlugins::page()==9)?C_WHITE:C_FG));
       strncpy(displayedLine3, view.line3, sizeof(displayedLine3) - 1);
       displayedLine3[sizeof(displayedLine3) - 1] = 0;
     }
@@ -510,7 +510,7 @@ void loop() {
     }
   }
   FGAPDB::tick();
-  FGFiles::tick(FGPlugins::page()==10 && !FGPlugins::inSettings() && !FGKeyboard::active());
+  FGFiles::tick(FGPlugins::page()==9 && !FGPlugins::inSettings() && !FGKeyboard::active());
   FGGps::tick();
   FGWardrive::tick(state);
   FGWeb::tick();
@@ -546,7 +546,7 @@ void loop() {
     }
     if (action == FGTouch::Action::LongHold) FGPlugins::closeSettings();
   } else if (action == FGTouch::Action::LongHold) {
-    if (FGPlugins::page() == 10) FGFiles::refresh();
+    if (FGPlugins::page() == 9) FGFiles::refresh();
     else if (FGPlugins::page() == 3) FGIntrusion::previewIce();
     if (FGPlugins::page() == 2) FGIntrusion::preview();
   } else if (action == FGTouch::Action::Tap) {
@@ -555,7 +555,7 @@ void loop() {
       FGWardrive::toggleRealSession();
     } else FGPlugins::next();
   } else if (action == FGTouch::Action::Hold) {
-    if (FGPlugins::page() == 10) FGFiles::next();
+    if (FGPlugins::page() == 9) FGFiles::next();
     else if (FGPlugins::page() == 7) FGPlugins::nextIntelAP();
     else if (FGPlugins::page() == 5 || FGPlugins::page() == 4) FGPlugins::openSettings();
     else if (FGPlugins::page() != 2 && FGPlugins::page() != 3) FGPlugins::cycleBrightness();
