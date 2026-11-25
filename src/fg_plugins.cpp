@@ -25,7 +25,7 @@ bool useWeb = false;
 bool settingsOpen = false;
 uint8_t selected = 0;
 bool keyboardRequested = false;
-constexpr uint16_t HOP_LEVELS[] = {250,500,1000};
+constexpr uint16_t HOP_LEVELS[] = {250,500,100};
 constexpr uint8_t LEVELS[BRIGHTNESS_COUNT] = {255, 175, 90};
 Preferences prefs;
 uint8_t activePage = 0;
