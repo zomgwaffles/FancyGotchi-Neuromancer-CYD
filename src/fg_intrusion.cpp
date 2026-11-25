@@ -216,7 +216,12 @@ void iceWindow(TFT_eSPI& tft){
 }
 void iceBox(TFT_eSPI& tft,int step){
  if(step==3){iceWindow(tft);return;}
- tft.fillRect(ICE_X,ICE_Y,ICE_W,ICE_H,TFT_BLACK);
+ if(step==0)tft.fillRect(ICE_X,ICE_Y,ICE_W,ICE_H,TFT_BLACK);
+ else {
+   const int pw=56+(step-1)*64,ph=40+(step-1)*45;
+   tft.drawRect((320-pw)/2,(240-ph)/2,pw,ph,TFT_BLACK);
+   tft.drawFastHLine((320-pw)/2+3,(240-ph)/2+9,pw-6,TFT_BLACK);
+ }
  const int w=56+step*64,h=40+step*45;
  tft.drawRect((320-w)/2,(240-h)/2,w,h,TFT_CYAN);
  tft.drawFastHLine((320-w)/2+3,(240-h)/2+9,w-6,ICE_DEEP);
@@ -276,10 +281,12 @@ void iceSequence(TFT_eSPI& tft,uint8_t stage){
    if(stage==10){tft.drawFastHLine(ICE_CX-18,ICE_CY,37,TFT_WHITE);tft.drawFastVLine(ICE_CX,ICE_CY-18,37,TFT_WHITE);}
  }
  tft.resetViewport();
- tft.fillRect(ICE_X+5,ICE_Y+ICE_H-25,ICE_W-10,20,ICE_BG);
- tft.setTextColor(stage>=10?TFT_WHITE:TFT_CYAN,ICE_BG);
- tft.drawCentreString(stage>=10?"SECURITY BYPASSED":"ICEBREAKER ACTIVE",ICE_CX,ICE_Y+ICE_H-23,2);
- if(simulated){tft.setTextColor(ICE_AMBER,ICE_BG);tft.drawString("SIM",ICE_X+9,ICE_Y+ICE_H-13,1);}
+ if(stage==0 || stage==10){
+   tft.fillRect(ICE_X+5,ICE_Y+ICE_H-25,ICE_W-10,20,ICE_BG);
+   tft.setTextColor(stage>=10?TFT_WHITE:TFT_CYAN,ICE_BG);
+   tft.drawCentreString(stage>=10?"SECURITY BYPASSED":"ICEBREAKER ACTIVE",ICE_CX,ICE_Y+ICE_H-23,2);
+   if(simulated){tft.setTextColor(ICE_AMBER,ICE_BG);tft.drawString("SIM",ICE_X+9,ICE_Y+ICE_H-13,1);}
+ }
 }
 constexpr uint8_t ICE_DISSOLVE_FRAMES=9;
 constexpr uint32_t ICE_DISSOLVE_FRAME_MS=75;
@@ -293,44 +300,75 @@ void dissolveIce(TFT_eSPI& tft,uint8_t step){
  }
 }
 
+// Static popup chrome is painted once. Only the X or a narrow glitch strip changes.
+void drawBlackIceArt(TFT_eSPI& tft){
+ const uint16_t bg=0x1001,edge=TFT_RED;
+ for(int y=70;y<174;y+=13)tft.drawFastHLine(48,y,224,0x3004);
+ tft.fillTriangle(160,70,105,91,160,120,0x4804);
+ tft.fillTriangle(160,70,215,91,160,120,0x2802);
+ tft.fillTriangle(105,91,121,148,160,120,0x2002);
+ tft.fillTriangle(215,91,199,148,160,120,0x5005);
+ tft.fillTriangle(121,148,160,172,160,120,0x3803);
+ tft.fillTriangle(199,148,160,172,160,120,0x1802);
+ const int xs[]={160,105,121,160,199,215,160},ys[]={70,91,148,172,148,91,70};
+ for(int i=0;i<6;++i){tft.drawLine(xs[i],ys[i],xs[i+1],ys[i+1],edge);tft.drawLine(xs[i],ys[i],160,120,0xA004);}
+ tft.fillRect(118,112,84,17,bg);tft.setTextColor(edge,bg);tft.drawCentreString("BLACK ICE",160,113,2);
+}
+int previousGlitchY=-1;
 void drawFault(TFT_eSPI& tft,uint8_t step){
- const uint16_t bg=storageFault?0x1080:0x1001, edge=storageFault?0xFD20:TFT_RED;
- tft.fillRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,bg);
- tft.drawRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,edge);
- tft.fillRect(WINDOW_X+3,WINDOW_Y+3,WINDOW_W-6,25,storageFault?0x5940:0x7803);
- tft.setTextColor(TFT_WHITE,storageFault?0x5940:0x7803);
- tft.drawString(storageFault?"GRID_RUNNER // STORAGE":"GRID_RUNNER // BLACK ICE",WINDOW_X+9,WINDOW_Y+8,2);
- if(storageFault){
-   tft.fillRect(128,77,46,82,0x4208);tft.fillRect(174,98,19,61,0x4208);
-   tft.drawLine(174,77,193,98,edge);
-   tft.drawFastHLine(128,77,46,edge);tft.drawFastVLine(128,77,82,edge);
-   tft.drawFastVLine(193,98,61,edge);tft.drawFastHLine(128,159,66,edge);
-   for(int x=134;x<174;x+=8)tft.fillRect(x,84,5,19,edge);
-   if(step%4!=3)for(int i=-1;i<=1;++i){tft.drawLine(140+i,116,180+i,148,TFT_RED);tft.drawLine(180+i,116,140+i,148,TFT_RED);}
- }else{
-   const int dx=(step%5==2)?4:0;
-   for(int y=70;y<174;y+=13)tft.drawFastHLine(48,y,224,0x3004);
-   tft.fillTriangle(160+dx,70,105+dx,91,160+dx,120,0x4804);
-   tft.fillTriangle(160+dx,70,215+dx,91,160+dx,120,0x2802);
-   tft.fillTriangle(105+dx,91,121+dx,148,160+dx,120,0x2002);
-   tft.fillTriangle(215+dx,91,199+dx,148,160+dx,120,0x5005);
-   tft.fillTriangle(121+dx,148,160+dx,172,160+dx,120,0x3803);
-   tft.fillTriangle(199+dx,148,160+dx,172,160+dx,120,0x1802);
-   const int xs[]={160,105,121,160,199,215,160},ys[]={70,91,148,172,148,91,70};
-   for(int i=0;i<6;++i){tft.drawLine(xs[i]+dx,ys[i],xs[i+1]+dx,ys[i+1],edge);tft.drawLine(xs[i]+dx,ys[i],160+dx,120,0xA004);}
-   if(step%4==1 || step%5==2){
-     int y=82+(step*17)%76;
-     tft.fillRect(92,y,136,3,bg);tft.drawFastHLine(84,y+3,42,edge);
-     tft.drawFastHLine(184,y+1,48,0x7803);
-   }
-   tft.fillRect(118,112,84,17,bg);tft.setTextColor(edge,bg);tft.drawCentreString("BLACK ICE",160,113,2);
+ const uint16_t bg=storageFault?0x1080:0x1001,edge=storageFault?0xFD20:TFT_RED;
+ if(step==0){
+   previousGlitchY=-1;
+   tft.fillRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,bg);
+   tft.drawRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,edge);
+   tft.fillRect(WINDOW_X+3,WINDOW_Y+3,WINDOW_W-6,25,storageFault?0x5940:0x7803);
+   tft.setTextColor(TFT_WHITE,storageFault?0x5940:0x7803);
+   tft.drawString(storageFault?"GRID_RUNNER // STORAGE":"GRID_RUNNER // BLACK ICE",WINDOW_X+9,WINDOW_Y+8,2);
+   if(storageFault){
+     tft.fillRect(128,77,46,82,0x4208);tft.fillRect(174,98,19,61,0x4208);
+     tft.drawLine(174,77,193,98,edge);
+     tft.drawFastHLine(128,77,46,edge);tft.drawFastVLine(128,77,82,edge);
+     tft.drawFastVLine(193,98,61,edge);tft.drawFastHLine(128,159,66,edge);
+     for(int x=134;x<174;x+=8)tft.fillRect(x,84,5,19,edge);
+   }else drawBlackIceArt(tft);
+   tft.setTextColor(edge,bg);tft.drawCentreString(storageFault?"STORAGE FAULT":"SIGNAL OVERLOAD",160,183,2);
+   if(simulated){tft.setTextColor(TFT_WHITE,bg);tft.drawString("SIM",45,195,1);}
  }
- tft.setTextColor(edge,bg);tft.drawCentreString(storageFault?"STORAGE FAULT":"SIGNAL OVERLOAD",160,183,2);
- if(simulated){tft.setTextColor(TFT_WHITE,bg);tft.drawString("SIM",45,195,1);}
+ if(storageFault){
+   if(step==0 || step%4==3 || step%4==0){
+     const uint16_t xColor=step%4==3?0x4208:TFT_RED;
+     for(int i=-1;i<=1;++i){tft.drawLine(140+i,116,180+i,148,xColor);tft.drawLine(180+i,116,140+i,148,xColor);}
+   }
+ }else{
+   if(previousGlitchY>=0){
+     // Restore just the damaged strip, including the original shield facets.
+     tft.setViewport(84,previousGlitchY,148,5,false);
+     tft.fillRect(84,previousGlitchY,148,5,bg);
+     drawBlackIceArt(tft);
+     tft.resetViewport();
+     previousGlitchY=-1;
+   }
+   if(step%4==1 || step%5==2){
+     // Avoid the fixed BLACK ICE label; tear only the shield artwork.
+     const int y=step%2?82+(step*7)%24:134+(step*7)%30;
+     tft.fillRect(92,y,136,3,bg);
+     tft.drawFastHLine(84,y+3,42,edge);
+     tft.drawFastHLine(184,y+1,48,0x7803);
+     previousGlitchY=y;
+   }
+ }
 }
 void drawTransition(TFT_eSPI& tft, uint8_t step, bool opening) {
   // Confine animation to the modal; desktop remains visible at the edges.
-  tft.fillRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,TFT_BLACK);
+  if(step==0)tft.fillRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,TFT_BLACK);
+  else {
+    const int prev=opening?step-1:FRAME_COUNT-step;
+    const int pw=48+(WINDOW_W-48)*prev/(FRAME_COUNT-1);
+    const int ph=30+(WINDOW_H-30)*prev/(FRAME_COUNT-1);
+    tft.drawRect((320-pw)/2,(240-ph)/2,pw,ph,TFT_BLACK);
+    if(pw>90){tft.drawFastHLine((320-pw)/2+2,(240-ph)/2+8,pw-4,TFT_BLACK);tft.drawFastVLine((320-pw)/2+9,(240-ph)/2+2,ph-4,TFT_BLACK);}
+    if(pw>175)tft.fillRect((320-pw)/2+18,(240-ph)/2+14,90,8,TFT_BLACK);
+  }
   const uint8_t n=opening?step:FRAME_COUNT-1-step;
   const int w=48+((WINDOW_W-48)*(int)n)/(FRAME_COUNT-1);
   const int h=30+((WINDOW_H-30)*(int)n)/(FRAME_COUNT-1);
