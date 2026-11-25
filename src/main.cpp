@@ -155,7 +155,8 @@ static void renderFrame() {
 static void drawWifiRow(int y,const char *value,uint16_t color=C_GREEN) {
   tft.fillRect(136,y,171,17,C_BG);
   tft.setTextColor(color,C_BG);
-  tft.drawString(value,139,y,2);
+  const uint8_t font=tft.textWidth(value,2)<=168?2:1;
+  tft.drawString(value,139,y+(font==1?4:0),font);
 }
 static void drawPluginRow(int y,const char *value,uint16_t color) {
   tft.fillRect(135,y,173,18,C_BG);
@@ -496,7 +497,7 @@ void loop() {
     if (FGPlugins::page() == 2) FGIntrusion::preview();
   } else if (action == FGTouch::Action::Tap) {
     int16_t tx=0,ty=0;
-    if (FGTouch::screenPoint(tx,ty) && tx>=COMMS_X+7 && tx<COMMS_X+COMMS_W-7 && ty>=COMMS_Y+COMMS_H-18 && ty<COMMS_Y+COMMS_H-3) {
+    if (FGTouch::screenPoint(tx,ty) && tx>=28 && tx<105 && ty>=160 && ty<175) {
       FGWardrive::toggleRealSession();
     } else FGPlugins::next();
   } else if (action == FGTouch::Action::Hold) {
