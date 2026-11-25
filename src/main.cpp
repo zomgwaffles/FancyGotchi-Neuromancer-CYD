@@ -362,7 +362,7 @@ static void renderChanged() {
   // Variants are source-accurate original portraits, when imported; swapping only
   // while Case is awake keeps the character from staring motionless for hours.
   const bool wantsVariant = NEURO_ART_COUNT && strcmp(NEURO_ART[currentFace].name,"awake")==0 && faceVariant && faceByName("awake_2",-1)>=0;
-  // Red inverse blinks for the first 2s only; keep the grin steady for 0.5s, then smile.
+  // Red inverse blinks for the first 3s only; keep the grin steady for 0.5s, then smile.
   const bool grinActive = strcmp(NEURO_ART[currentFace].name,"grin")==0;
   const bool grinInverse = grinActive && (
 #ifdef FG_UI_TEST
@@ -738,7 +738,7 @@ void setup() {
 struct UiTestStep { const char* face; const char* message; uint32_t ms; int8_t overlay; };
 static const UiTestStep moodTests[]={
  {"awake","TEST // AWAKE",3000,-1},{"awake_2","TEST // AWAKE 2",3000,-1},
- {"grin","New run on the grid.",2500,-1},{"happy","TEST // HAPPY",3000,-1},
+ {"grin","New run on the grid.",3500,-1},{"happy","TEST // HAPPY",3000,-1},
  {"look_l","TEST // LOOK LEFT",3000,-1},{"look_r","TEST // LOOK RIGHT",3000,-1},
  {"sleep","TEST // SLEEP",3000,-1},{"angry","TEST // ANGRY",3000,-1},
  {"bored","TEST // BORED",3000,-1},{"sad","TEST // SAD",3000,-1},
@@ -746,7 +746,7 @@ static const UiTestStep moodTests[]={
  {"upload","TEST // UPLOAD",2000,-1},{"upload1","TEST // UPLOAD 1",2000,-1},
  {"upload2","TEST // UPLOAD 2",2000,-1},{"ice","TEST // ICE",3000,-1}};
 static const UiTestStep dialogueTests[]={
- {"awake","Jacking in ... online!",6000,-1},{"grin","New run on the grid.",2500,-1},
+ {"awake","Jacking in ... online!",6000,-1},{"grin","New run on the grid.",3500,-1},
  {"happy","So much data out there!",6000,-1},{"happy","This deck sings.",6000,-1},
  {"look_l","Curious architecture.",6000,-1},{"happy","Free the data.",6000,-1},
  {"awake","My crime was curiosity.",6000,-1},{"angry","Bad day in Chiba.",6000,-1},
@@ -824,7 +824,7 @@ static void tickUiTest(){
     else if(s.overlay>=0)FGIntrusion::previewCharacter(s.overlay);
     return;
   }
-  testGrinInverse=s.face && !strcmp(s.face,"grin") && (uint32_t)(now-testAt)<2000 && ((now-testAt)/500)%2;
+  testGrinInverse=s.face && !strcmp(s.face,"grin") && (uint32_t)(now-testAt)<3000 && ((now-testAt)/500)%2;
   if(s.overlay>=0 ? FGIntrusion::active() : (uint32_t)(now-testAt)<s.ms)return;
   // Leave normal restoration visible before starting the next overlay.
   if(s.overlay>=0 && (uint32_t)(now-testAt)<18000 && s.overlay!=4 && s.overlay<6)return;
