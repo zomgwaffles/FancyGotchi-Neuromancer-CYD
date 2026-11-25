@@ -8,5 +8,6 @@ namespace FGBehavior {
   void begin();
   void update(const FGSnapshot& sample, bool presentationAllowed);
   const char* face();
+  bool grinBlinkInverse();
   const char* message();
 }
