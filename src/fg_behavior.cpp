@@ -37,7 +37,7 @@ uint32_t previousRunNew=0;
 bool sleeping=false;
 uint8_t dryState=0;
 const char* lastChoice=nullptr;
-uint32_t dropPulseUntil=0;
+uint32_t dropPulseUntil=0,storagePulseUntil=0;
 uint32_t startupUntil=0;
 uint32_t discoveryPulseUntil=0;
 uint32_t lastFrames=0;
@@ -78,7 +78,7 @@ constexpr const char* bootLines[]={"Jacking in ... online!","Deck's hot. Go."};
 
 constexpr const char* scanningLines[]={"Scanning the grid","The matrix provides.","Console cowboy, riding.","This grid is mine now."};
 constexpr const char* quietLines[]={"NULL SIGNAL.","The sky is dead channel.","Grid's empty tonight.","Flatlined. Pure boredom.","Cold out here.","Molly would've left by now.","Not even a ghost in here.","Dead air in Chiba."};
-constexpr const char* overloadLines[]={"Bad day in Chiba.","Black ICE. I feel it.","That went badly.","Cheap Chiba hardware.","This deck is choking.","Too much noise in the matrix."};
+constexpr const char* overloadLines[]={"Bad day in Chiba.","That went badly.","Cheap Chiba hardware.","This deck is choking.","Too much noise in the matrix."};
 
 constexpr const char* storageLines[]={"That went badly.","Cold out here.","Bad day in Chiba."};
 constexpr const char* sadLines[]={"Chiba blues.","Nothing but dead circuits.","The matrix feels cold.","Even the Sprawl goes quiet."};
@@ -133,6 +133,12 @@ void begin(){
   Serial.println("[BEHAVIOR] original Neuromancer event queue active; hold=6s max=3");
 }
 void operatorActivity(){lastOperatorAt=millis();}
+void faultCompleted(bool storage){
+  if(storage){storagePulseUntil=millis()+5500UL;enqueue(choose(storageLines),4);}
+  else {dropPulseUntil=millis()+5500UL;enqueue("Black ICE. I feel it.",4);}
+}
+void storageRecovered(){enqueue("Deck's back online.",3);}
+void packetOverload(){dropPulseUntil=millis()+5500UL;enqueue(choose(overloadLines),3);}
 void iceCompleted(){iceUntil=millis()+6000UL;enqueue(choose(iceLines),3);}
 void update(const FGSnapshot& s, bool presentationAllowed){
   const uint32_t now=millis();
@@ -175,17 +181,10 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   if(rateTotal<400 && genericPending>=10 && delta && due(now,lastGeneric,30000UL)){
     enqueue((esp_random()%2)? "My crime was curiosity." : choose(happyLines));lastGeneric=now;genericPending=0;
   }
-  if(s.dropped>lastDrops && (uint32_t)(now-lastBusyMessageAt)>=BUSY_MESSAGE_GAP_MS){
-    enqueue(choose(overloadLines),3);
-    lastBusyMessageAt=now;
-    dropPulseUntil=now+5500UL;
-  }
+
   lastEapol=s.eapolObserved;
   uint32_t sdProblems=FGAPDB::status().ioErrors + FGStorage::snapshot().errors;
-  if(sdProblems>lastSDProblems && (uint32_t)(now-lastSDNotice)>60000UL){
-    enqueue(choose(storageLines),3);
-    lastSDNotice=now;
-  }
+
   lastSDProblems=sdProblems;
   if(!s.running && priorRunning && (uint32_t)(now-lastRecoveryMessageAt)>=RECOVERY_MESSAGE_GAP_MS){
     enqueue(choose(brokenLines),3); // scanner actually stopped
@@ -249,6 +248,7 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   if(!s.running) portrait="broken"; // actual passive scanner stopped
   else if((int32_t)(grinUntil-now)>0) portrait="grin";
   else if((int32_t)(smileUntil-now)>0) portrait="happy";
+  else if((int32_t)(storagePulseUntil-now)>0) portrait="broken";
   else if((int32_t)(dropPulseUntil-now)>0) portrait="angry";
   else if((int32_t)(iceUntil-now)>0) portrait="ice";
   else if(sleeping) portrait="sleep";
