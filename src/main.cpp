@@ -687,7 +687,7 @@ void setup() {
   typePrompt("PASSWORD: ","******",130);
   blinkCursor(20,150,1);
   tft.fillRect(18,150,10,15,C_BG);
-  tft.drawRect(18,166,284,12,C_FG);
+  tft.drawRect(18,162,284,12,C_FG);
   constexpr uint8_t bootSteps=10;
   const char* history[5]={};
   uint8_t step=0;
@@ -695,7 +695,7 @@ void setup() {
     for(int i=0;i<4;++i)history[i]=history[i+1];
     history[4]=line;
     ++step;
-    tft.fillRect(20,168,280*step/bootSteps,8,C_FG);
+    tft.fillRect(20,164,280*step/bootSteps,8,C_FG);
     tft.fillRect(15,181,290,40,C_BG);
     tft.setTextColor(C_FG,C_BG);
     for(int i=0;i<5;++i)if(history[i]){
