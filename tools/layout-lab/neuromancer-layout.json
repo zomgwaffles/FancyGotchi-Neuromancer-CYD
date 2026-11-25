@@ -157,18 +157,9 @@
       "align": "left"
     },
     {
-      "id": "footer.h",
-      "text": "H:30",
-      "x": 154,
-      "y": 219,
-      "size": 1,
-      "color": "#e9f7fa",
-      "align": "left"
-    },
-    {
       "id": "footer.ch",
       "text": "CH:06",
-      "x": 186,
+      "x": 174,
       "y": 219,
       "size": 1,
       "color": "#e9f7fa",
@@ -177,7 +168,7 @@
     {
       "id": "footer.sd",
       "text": "SD:OK",
-      "x": 222,
+      "x": 211,
       "y": 219,
       "size": 1,
       "color": "#e9f7fa",
@@ -402,10 +393,6 @@
       "type": "dynamic",
       "source": "topPage.title"
     },
-    "footer.h": {
-      "type": "dynamic",
-      "source": "system.footerH"
-    },
     "footer.ch": {
       "type": "dynamic",
       "source": "system.channel"
@@ -480,7 +467,6 @@
     "enabled": true,
     "mode": "simultaneous",
     "fields": [
-      "H",
       "CH",
       "SD",
       "MEM"
