@@ -55,7 +55,7 @@
     },
     {
       "id": "rf.run.name",
-      "text": "RUN",
+      "text": "RUN DATA",
       "x": 191,
       "y": 36,
       "size": 2,
@@ -121,7 +121,7 @@
     },
     {
       "id": "rf.overall.name",
-      "text": "OVERALL",
+      "text": "LOGGED",
       "x": 191,
       "y": 36,
       "size": 2,
@@ -165,7 +165,7 @@
     },
     {
       "id": "rf.handshakes.name",
-      "text": "CAPTURES",
+      "text": "HANDSHAKES",
       "x": 191,
       "y": 36,
       "size": 2,
@@ -415,7 +415,7 @@
     {
       "id": "footer.ch",
       "text": "CH:06",
-      "x": 174,
+      "x": 181,
       "y": 219,
       "size": 1,
       "color": "#e9f7fa",
@@ -425,7 +425,7 @@
     {
       "id": "footer.sd",
       "text": "SD:OK",
-      "x": 211,
+      "x": 220,
       "y": 219,
       "size": 1,
       "color": "#e9f7fa",
@@ -446,7 +446,7 @@
       "id": "rf.run.total",
       "page": "RUN",
       "text": "TOTAL : 1086",
-      "x": 224,
+      "x": 214,
       "y": 77,
       "size": 1,
       "color": "#39ff79",
@@ -457,7 +457,7 @@
       "id": "rf.run.ble",
       "page": "RUN",
       "text": "BLE : 236",
-      "x": 224,
+      "x": 214,
       "y": 95,
       "size": 1,
       "color": "#bf5fff",
@@ -488,7 +488,7 @@
     },
     {
       "id": "mods.radio.name",
-      "text": "RADIO",
+      "text": "SCANNER",
       "x": 211,
       "y": 124,
       "size": 2,
@@ -554,7 +554,7 @@
     },
     {
       "id": "mods.capture.hint",
-      "text": "HOLD : CONFIGURE",
+      "text": "HOLD : TOGGLE",
       "x": 136,
       "y": 183,
       "size": 2,
@@ -586,23 +586,12 @@
       "page": "MODS_DISPLAY"
     },
     {
-      "id": "mods.display.moods",
-      "text": "MOODS : ON",
+      "id": "mods.display.led",
+      "text": "LED : ON",
       "x": 136,
       "y": 164,
       "size": 2,
       "color": "#e9f7fa",
-      "align": "left",
-      "hide": false,
-      "page": "MODS_DISPLAY"
-    },
-    {
-      "id": "mods.display.led",
-      "text": "LED : ON",
-      "x": 136,
-      "y": 183,
-      "size": 2,
-      "color": "#2dffff",
       "align": "left",
       "hide": false,
       "page": "MODS_DISPLAY"
@@ -676,12 +665,12 @@
     {
       "id": "mods.deck.operator",
       "text": "USER : OPERATOR",
-      "x": 242,
+      "x": 136,
       "y": 163,
       "size": 2,
       "color": "#e9f7fa",
       "align": "left",
-      "hide": true,
+      "hide": false,
       "page": "MODS_DECK"
     },
     {
@@ -694,6 +683,17 @@
       "align": "left",
       "hide": false,
       "page": "MODS_DECK"
+    },
+    {
+      "id": "mods.display.hint",
+      "text": "HOLD : CONFIGURE",
+      "x": 136,
+      "y": 183,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "MODS_DISPLAY"
     }
   ],
   "frames": [
@@ -773,7 +773,7 @@
     "x": 288,
     "y": 37
   },
-  "plugin": "DECK",
+  "plugin": "RADIO",
   "pluginWords": {
     "SYSTEM": [
       "DECK",
@@ -1053,10 +1053,6 @@
       "type": "dynamic",
       "source": "system.display.brightness"
     },
-    "mods.display.moods": {
-      "type": "dynamic",
-      "source": "system.display.moods"
-    },
     "mods.display.led": {
       "type": "dynamic",
       "source": "system.display.led"
@@ -1092,12 +1088,16 @@
     "mods.deck.hint": {
       "type": "dynamic",
       "source": "system.deck.hint"
+    },
+    "mods.display.hint": {
+      "type": "dynamic",
+      "source": "system.display.hint"
     }
   },
   "run": "idle",
   "gps": "fix",
   "portraitName": "awake",
-  "topPage": "GPS",
+  "topPage": "RUN",
   "topWords": {
     "RUN": [
       "RUN",
@@ -1142,10 +1142,10 @@
       "ERRORS : 0"
     ]
   },
-  "controlPage": "DECK",
+  "controlPage": "RADIO",
   "controlWords": {
     "RADIO": [
-      "RADIO",
+      "SCANNER",
       "MODE : NOMINAL",
       "CHANNELS : 11/11",
       "HOLD : CONFIGURE"
@@ -1154,13 +1154,13 @@
       "CAPTURE",
       "PCAP : OFF",
       "",
-      "HOLD : CONFIGURE"
+      "HOLD : TOGGLE"
     ],
     "DISPLAY": [
       "DISPLAY",
       "BRIGHT : 100%",
-      "MOODS : ON",
-      "LED : ON"
+      "LED : ON",
+      "HOLD : CONFIGURE"
     ],
     "WEB": [
       "WEB",
