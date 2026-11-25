@@ -153,7 +153,7 @@ static void renderFrame() {
 }
 
 static void drawWifiRow(int y,const char *value,uint16_t color=C_GREEN) {
-  tft.fillRect(136,y,171,17,C_BG);
+  tft.fillRect(136,y,171,y==90?16:17,C_BG);
   tft.setTextColor(color,C_BG);
   const uint8_t font=tft.textWidth(value,2)<=168?2:1;
   tft.drawString(value,139,y+(font==1?4:0),font);
