@@ -364,10 +364,14 @@ static void renderChanged() {
     if (newPage) {
       tft.fillRect(DATA_X + 2, 104, DATA_W - 4, 20, C_BG);
       tft.setTextColor(C_FG, C_BG);
-      // System modules label in small type;
-      // show the active plugin name in a larger font.
-      tft.drawString("SYS MODS", DATA_X + 7, 110, 1);
-      tft.drawRightString(view.title, DATA_X + DATA_W - 8, 107, 2);
+      // Equal-sized header labels. Short display aliases prevent overlap
+      // within the 180px pane; the module's underlying name is unchanged.
+      const char* moduleTitle=view.title;
+      if(strcmp(moduleTitle,"NETWORK INTEL")==0) moduleTitle="INTEL";
+      else if(strcmp(moduleTitle,"CAPTURE FILES")==0) moduleTitle="FILES";
+      else if(strcmp(moduleTitle,"CHANNEL APs")==0) moduleTitle="CHANNEL";
+      tft.drawString("SYS MODS", DATA_X + 7, 107, 2);
+      tft.drawRightString(moduleTitle, DATA_X + DATA_W - 8, 107, 2);
     }
     if (newPage || strcmp(view.line1, displayedLine1) != 0) {
       drawPluginRow(129, view.line1, (FGPlugins::page()==3 || FGPlugins::page()==9)?C_WHITE:C_GREEN);
