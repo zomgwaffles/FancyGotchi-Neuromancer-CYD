@@ -113,12 +113,12 @@ static int displayedStrongest = INT32_MIN;
 static uint32_t displayedUnique = UINT32_MAX;
 static uint32_t displayedNew = UINT32_MAX;
 static uint32_t displayedCycles = UINT32_MAX;
-static char displayedFooterTelemetry[24] = {};
+static char displayedFooterTelemetry[80] = {};
 static uint32_t lastFooterTelemetryPaint = 0;
 // Footer element positions mirror the editable Layout Lab JSON defaults.
 // Apply exported coordinates here when approving a revised layout.
 static constexpr int FOOTER_MESSAGE_X=12, FOOTER_MESSAGE_Y=219;
-static constexpr int FOOTER_H_X=158, FOOTER_CH_X=190, FOOTER_SD_X=228, FOOTER_MEM_RIGHT=307;
+static constexpr int FOOTER_H_X=154, FOOTER_CH_X=186, FOOTER_SD_X=222, FOOTER_MEM_RIGHT=307;
 static constexpr int FOOTER_TELEMETRY_Y=219;
 static constexpr int FOOTER_MESSAGE_MAX_PX=136;
 static int displayedScanning = -1;
