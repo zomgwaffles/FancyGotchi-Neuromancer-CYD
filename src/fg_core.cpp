@@ -1,4 +1,5 @@
 #include "fg_core.h"
+#include "fg_runintel.h"
 #include <WiFi.h>
 #include <esp_wifi.h>
 #include <freertos/FreeRTOS.h>
@@ -26,7 +27,7 @@ struct RadioEvent {
   bool openNetwork;
   char ssid[33];
 };
-struct DeviceRecord { uint8_t mac[6]; uint32_t lastSeen; int8_t rssi; uint8_t channel; char ssid[33]; };
+struct DeviceRecord { uint32_t runEpoch; uint8_t mac[6]; uint32_t lastSeen; int8_t rssi; uint8_t channel; char ssid[33]; };
 QueueHandle_t events = nullptr;
 volatile uint32_t callbackDrops = 0;
 volatile uint32_t sampleDrops = 0;
@@ -280,6 +281,13 @@ void tick() {
         seen.rssi=e.rssi; seen.channel=e.channel; seen.openNetwork=e.openNetwork;
         if (!discoveredAPs || xQueueSend(discoveredAPs, &seen, 0)!=pdTRUE)
           ++persistenceDrops;
+      }
+      if(validMac(e.mac)){
+        const uint32_t epoch=FGRunIntel::epoch();
+        if(epoch)for(size_t j=0;j<apCount;++j)if(!memcmp(aps[j].mac,e.mac,6)){
+          if(aps[j].runEpoch!=epoch && FGRunIntel::observeWiFi(e.mac))aps[j].runEpoch=epoch;
+          break;
+        }
       }
       // Probe responses and beacons share the AP metadata path.
     } else if (e.kind == 4) {
