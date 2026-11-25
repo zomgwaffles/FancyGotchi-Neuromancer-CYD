@@ -122,6 +122,9 @@ static char displayedTransmission[48] = {};
 static uint32_t displayedFrames = UINT32_MAX;
 static uint32_t lastPluginPaint = 0;
 static uint8_t displayedPage = 255;
+static uint8_t gridPage = 0; // OVERVIEW, HANDSHAKES, SAT LINK, SCANNER, STORAGE
+static uint8_t displayedGridPage = 255;
+static uint32_t lastGridPaint = 0;
 static char displayedLine1[32] = {};
 static char displayedLine2[32] = {};
 static char displayedLine3[32] = {};
@@ -182,6 +185,7 @@ static void renderFrame() {
   tft.setTextColor(C_FG,C_BG);
   tft.drawString("UPLINK // ONLINE",18,40,1);
   tft.drawString("GRID //",137,36,2);
+  displayedGridPage=255;
   tft.drawString("SYSTEM //",136,124,2);
 }
 
@@ -274,17 +278,49 @@ static void renderChanged() {
     displayedGrinInverse = grinInverse;
   }
   char buf[48];
-  if (displayedNearby != nearby || displayedUnique != totalUnique) {
-    snprintf(buf, sizeof(buf), "AP : %d  TOTAL : %lu", nearby, (unsigned long)totalUnique);
-    drawWifiRow(57,buf);
-    displayedNearby = nearby;
-    displayedUnique = totalUnique;
-  }
-  if (displayedNew != newLast || displayedStrongest != strongest) {
-    snprintf(buf, sizeof(buf), "NEW : %lu  RSSI : %d", (unsigned long)newLast, strongest);
-    drawWifiRow(76,buf);
-    displayedNew = newLast;
-    displayedStrongest = strongest;
+  // Independent top GRID pages; refresh once per second, or immediately on tap.
+  if(displayedGridPage!=gridPage || (uint32_t)(millis()-lastGridPaint)>=1000UL) {
+    static const char* const names[]={"OVERVIEW","HANDSHAKES","SAT LINK","SCANNER","STORAGE"};
+    const FGHandshake::Status hs=FGHandshake::status();
+    const FGStorageStats sd=FGStorage::snapshot();
+    const FGNmea::Fix gps=FGGps::snapshot();
+    char a[40]={},b[40]={},c[40]={};
+    switch(gridPage) {
+      case 0:
+        snprintf(a,sizeof(a),"AP : %d  TOTAL : %lu",nearby,(unsigned long)totalUnique);
+        snprintf(b,sizeof(b),"NEW : %lu  RSSI : %d",(unsigned long)newLast,strongest);
+        snprintf(c,sizeof(c),"CAP : %lu",(unsigned long)FGWardrive::status().observations);
+        break;
+      case 1:
+        snprintf(a,sizeof(a),"EAPOL : %lu",(unsigned long)hs.eapolKey);
+        snprintf(b,sizeof(b),"PARTIAL : %lu",(unsigned long)hs.partial);
+        snprintf(c,sizeof(c),"4WAY : %lu",(unsigned long)hs.complete);
+        break;
+      case 2:
+        snprintf(a,sizeof(a),"FIX : %s SAT : %u",FGGps::hasFreshFix()?"YES":"NO",(unsigned)gps.satellites);
+        if(FGGps::hasFreshFix()){
+          snprintf(b,sizeof(b),"LAT : %.6f",gps.latitude);
+          snprintf(c,sizeof(c),"LON : %.6f",gps.longitude);
+        }else{strcpy(b,"LAT : --");strcpy(c,"LON : --");}
+        break;
+      case 3:
+        snprintf(a,sizeof(a),"CH : %02u STA : %u",(unsigned)state.channel,(unsigned)state.activeStations);
+        snprintf(b,sizeof(b),"FRAMES : %lu",(unsigned long)state.frames);
+        snprintf(c,sizeof(c),"DROP : %lu",(unsigned long)state.dropped);
+        break;
+      default:
+        snprintf(a,sizeof(a),"SD : %s LOG : %s",sd.present?"OK":"--",sd.enabled?"ON":"OFF");
+        snprintf(b,sizeof(b),"SAVED : %lu",(unsigned long)sd.saved);
+        snprintf(c,sizeof(c),"ERRORS : %lu",(unsigned long)sd.errors);
+        break;
+    }
+    tft.fillRect(190,35,96,17,C_BG); // title; preserve GPS icon at x288
+    tft.setTextColor(C_FG,C_BG);
+    tft.drawString(names[gridPage],191,36,2);
+    drawWifiRow(57,a);
+    drawWifiRow(76,b);
+    drawWifiRow(95,c,C_AMBER);
+    displayedGridPage=gridPage;lastGridPaint=millis();
   }
   // Home-screen GPS indicator, independent of the selected plugin.
   const int gpsState = FGGps::hasFreshFix() ? 2 : (FGGps::receiving() ? 1 : 0);
@@ -333,8 +369,6 @@ static void renderChanged() {
     tft.fillRect(34,182,85,17,C_BG);
     tft.setTextColor(run.logging?C_AMBER:C_GREEN,C_BG);
     tft.drawString(runLine,39,182,2);
-    snprintf(runLine,sizeof(runLine),"CAP : %lu",(unsigned long)run.observations);
-    drawWifiRow(95,runLine,C_AMBER);
     displayedRunSecond=runSecond;displayedRunAPs=run.observations;
     displayedScanning=run.logging?1:0;
   }
@@ -556,6 +590,9 @@ void loop() {
     int16_t tx=0,ty=0;
     if (FGTouch::screenPoint(tx,ty) && tx>=L_BUTTON.x && tx<L_BUTTON.x+L_BUTTON.w && ty>=L_BUTTON.y && ty<L_BUTTON.y+L_BUTTON.h) {
       FGWardrive::toggleRealSession();
+    } else if (tx>=L_RF.x && tx<L_RF.x+L_RF.w && ty>=L_RF.y && ty<L_RF.y+L_RF.h) {
+      gridPage=(gridPage+1)%5;
+      displayedGridPage=255;
     } else FGPlugins::next();
   } else if (action == FGTouch::Action::Hold) {
     if (FGPlugins::page() == 9) FGFiles::next();
