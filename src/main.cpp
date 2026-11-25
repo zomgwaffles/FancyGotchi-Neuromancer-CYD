@@ -355,9 +355,9 @@ static void renderChanged() {
     if (newPage) {
       tft.fillRect(DATA_X + 2, 104, DATA_W - 4, 20, C_BG);
       tft.setTextColor(C_FG, C_BG);
-      // Keep the familiar "PLUGIN //" label in small type;
+      // System modules label in small type;
       // show the active plugin name in a larger font.
-      tft.drawString("PLUGIN //", DATA_X + 7, 110, 1);
+      tft.drawString("SYS MODS", DATA_X + 7, 110, 1);
       tft.drawRightString(view.title, DATA_X + DATA_W - 8, 107, 2);
     }
     if (newPage || strcmp(view.line1, displayedLine1) != 0) {
