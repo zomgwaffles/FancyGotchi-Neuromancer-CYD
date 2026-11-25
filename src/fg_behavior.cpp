@@ -68,7 +68,7 @@ bool lookRight=false;
 
 // Literal lines from the original project's locale/neuromancer/LC_MESSAGES/voice.po.
 // These are only used for events that this passive ESP32 can actually observe.
-constexpr const char* bootLines[]={"Case online. Jacking in...","Deck's hot. Go."};
+constexpr const char* bootLines[]={"Jacking in ... online!","Deck's hot. Go."};
 
 constexpr const char* scanningLines[]={"Scanning the grid","The matrix provides.","Console cowboy, riding.","This grid is mine now."};
 constexpr const char* quietLines[]={"NULL SIGNAL.","The sky is dead channel.","Grid's empty tonight.","Flatlined. Pure boredom.","Cold out here."};
