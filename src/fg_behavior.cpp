@@ -233,7 +233,7 @@ void update(const FGSnapshot& s, bool presentationAllowed){
     lastQuietMessageAt=now;
   }
   // Faint periodic scanning dialogue is event-/activity-gated, not unconditional 8s rotation.
-  if(s.running && s.frames!=0 && idle<QUIET_AFTER_MS &&
+  if(gridRunning && s.running && s.frames!=0 && idle<QUIET_AFTER_MS &&
      rateTotal<400 && (uint32_t)(now-lastDiscoveryAt)>=BUSY_MESSAGE_GAP_MS &&
      (uint32_t)(now-lastBurstMessageAt)>=SCAN_GAP){
     enqueue(scanningLines[1 + esp_random()%((sizeof(scanningLines)/sizeof(scanningLines[0]))-1)]);
