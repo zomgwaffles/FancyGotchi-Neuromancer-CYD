@@ -225,6 +225,7 @@ $('file').onchange=async ev=>{try{const d=JSON.parse(await ev.target.files[0].te
   pluginWords=defaultPluginWords();
   pluginWords[plugin]=pluginIds.map(id=>elements.find(e=>e.id===id).text);
  }
+ applyPlugin(plugin);
  run=d.run||'idle';gps=d.gps||'fix';portraitName=window.NEURO_ART_PREVIEW?.[d.portraitName]?d.portraitName:'awake';$('portrait').value=portraitName;$('page').value=plugin;$('runstate').value=run;$('gps').value=gps;selected='operator.title';refresh();syncPluginEditor();syncTopEditor()}catch(err){alert('Import failed: '+err.message)}ev.target.value=''};
 function useShippedLayout(){
  elements=structuredClone(shippedLayout.elements);frames=structuredClone(shippedLayout.frames);dividers=structuredClone(shippedLayout.dividers);gpsIcon=structuredClone(shippedLayout.gpsIcon);
