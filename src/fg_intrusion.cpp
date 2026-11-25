@@ -15,6 +15,7 @@ bool on = true;
 bool ice = false;
 bool simulated = false;
 bool justClosed = false;
+bool verifiedIceFinished=false;
 char target[25] = {};
 char who[25] = {};
 char line[160] = {};
@@ -323,6 +324,7 @@ void previewCharacter(uint8_t index){if(index<4)start(false,true,nullptr,index);
 void cancelPreview(){if(simulated && mode!=Mode::IDLE){mode=Mode::IDLE;justClosed=true;schedule(millis());}}
 void previewIce(){start(true,true,"SIMULATION");}
 void verifiedCapture(const char* ssid){start(true,false,ssid);}
+bool takeVerifiedIceFinished(){bool v=verifiedIceFinished;verifiedIceFinished=false;return v;}
 bool takeoverComplete(){if(justClosed){justClosed=false;return true;}return false;}
 bool tick(TFT_eSPI& tft) {
   uint32_t now=millis();
@@ -362,6 +364,7 @@ bool tick(TFT_eSPI& tft) {
     transitionAt=now;
     dissolveIce(tft,frame);
     if(++frame>=ICE_DISSOLVE_FRAMES) {
+      verifiedIceFinished=!simulated;
       mode=Mode::IDLE;justClosed=true;schedule(now);
     }
     return true;
