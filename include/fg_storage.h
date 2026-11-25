@@ -5,6 +5,7 @@ struct FGStorageStats {
   bool present = false;
   bool enabled = false;
   bool blocked = false;
+  bool fault = false;
   uint32_t saved = 0;
   uint32_t errors = 0;
   uint32_t attempts = 0;
