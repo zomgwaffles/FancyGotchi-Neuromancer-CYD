@@ -144,31 +144,24 @@ static void renderFrame() {
   tft.drawFastHLine(11,180,110,C_DIM);
   tft.setTextColor(C_FG,C_BG);
   tft.drawString("UPLINK // ONLINE",16,40,1);
-  // Right: two named, independent data regions.
-  // Compact Wi-Fi status (62px); larger plugin viewport (98px).
-  tft.drawRect(DATA_X, 35, DATA_W, 62, C_DIM);
-  tft.drawFastHLine(DATA_X + 1, 52, DATA_W - 2, C_MAGENTA);
-  tft.setTextColor(C_FG, C_BG);
-  tft.drawString("RF // SAT", DATA_X + 8, 40, 1);
-  // GPS sprite owns this corner; no independent status dot.
-  tft.drawRect(DATA_X, 102, DATA_W, 98, C_DIM);
-  tft.drawFastHLine(DATA_X + 1, 125, DATA_W - 2, C_MAGENTA);
-  // Plugin title and live rows are drawn by renderPlugin().
+  tft.drawRect(130,35,180,72,C_DIM);
+  tft.drawFastHLine(131,52,178,C_MAGENTA);
+  tft.setTextColor(C_FG,C_BG);
+  tft.drawString("RF // SAT",137,36,2);
+  tft.drawRect(130,113,180,87,C_DIM);
+  tft.drawFastHLine(131,136,178,C_MAGENTA);
 }
 
-static void drawWifiRow(int y, const char *value) {
-  // Compact 1x Wi-Fi telemetry; clear only the individual status row.
-  tft.fillRect(DATA_X + 7, y, DATA_W - 14, 12, C_BG);
-  tft.setTextColor(C_GREEN, C_BG);
-  tft.drawString(value, DATA_X + 9, y + 1, 1);
+static void drawWifiRow(int y,const char *value,uint16_t color=C_GREEN) {
+  tft.fillRect(136,y,171,17,C_BG);
+  tft.setTextColor(color,C_BG);
+  tft.drawString(value,139,y,2);
 }
-
-static void drawPluginRow(int y, const char *value, uint16_t color) {
-  // Prefer larger font 2; fall back to font 1 if data would be clipped.
-  tft.fillRect(DATA_X + 5, y, DATA_W - 10, 20, C_BG);
-  tft.setTextColor(color, C_BG);
-  const uint8_t font = tft.textWidth(value, 2) <= DATA_W - 16 ? 2 : 1;
-  tft.drawString(value, DATA_X + 8, y + (font == 1 ? 5 : 1), font);
+static void drawPluginRow(int y,const char *value,uint16_t color) {
+  tft.fillRect(135,y,173,18,C_BG);
+  tft.setTextColor(color,C_BG);
+  const uint8_t font=tft.textWidth(value,2)<=168?2:1;
+  tft.drawString(value,138,y+(font==1?4:0),font);
 }
 
 static void renderSettings() {
@@ -237,7 +230,7 @@ static void renderChanged() {
   if (displayedFace != currentFace || displayedFaceVariant != wantsVariant) {
     // Case communicates mood through the original portrait alone.
     // Preserve the reserved lower COMMS area as clean negative space.
-    tft.fillRect(COMMS_X + 2, COMMS_Y + 19, COMMS_W - 4, 96, C_BG);
+    tft.fillRect(29,65,74,89,C_BG);
     drawFace(NEURO_ART[wantsVariant ? (size_t)faceByName("awake_2") : currentFace]);
     displayedFace = currentFace;
     displayedFaceVariant = wantsVariant;
@@ -245,13 +238,13 @@ static void renderChanged() {
   char buf[48];
   if (displayedNearby != nearby || displayedUnique != totalUnique) {
     snprintf(buf, sizeof(buf), "AP : %d  TOTAL : %lu", nearby, (unsigned long)totalUnique);
-    drawWifiRow(58, buf);
+    drawWifiRow(54,buf);
     displayedNearby = nearby;
     displayedUnique = totalUnique;
   }
   if (displayedNew != newLast || displayedStrongest != strongest) {
     snprintf(buf, sizeof(buf), "NEW : %lu  RSSI : %d", (unsigned long)newLast, strongest);
-    drawWifiRow(75, buf);
+    drawWifiRow(72,buf);
     displayedNew = newLast;
     displayedStrongest = strongest;
   }
