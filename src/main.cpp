@@ -55,9 +55,35 @@ static constexpr int COMMS_H = 165;
 static constexpr int DATA_X = 130;
 static constexpr int DATA_W = 180;
 
+// Layout Lab export: neuromancer-layout(2).json, 320x240.
+// Coordinates are authoritative; text values remain bound to live firmware data.
+struct LayoutBox {int x,y,w,h; uint16_t color; uint8_t thickness;};
+static constexpr LayoutBox L_OPERATOR={10,34,112,167,0x528D,1};
+static constexpr LayoutBox L_RF={128,34,181,80,0x528D,1};
+static constexpr LayoutBox L_MODS={128,121,181,80,0x528D,1};
+static constexpr LayoutBox L_BUTTON={28,158,77,18,C_GREEN,1};
+static constexpr LayoutBox L_PORTRAIT={30,65,73,89,0x528D,1};
+static void drawLayoutBox(const LayoutBox &b,uint16_t color=0) {
+  const uint16_t c=color?color:b.color;
+  for(int i=0;i<b.thickness;++i)
+    if(b.w>i*2 && b.h>i*2)tft.drawRect(b.x+i,b.y+i,b.w-2*i,b.h-2*i,c);
+}
+static void drawLayoutChrome(){
+  tft.fillScreen(C_BG);
+  tft.drawRect(3,3,314,234,C_FG);
+  tft.drawFastHLine(4,27,312,C_MAGENTA);
+  tft.drawFastHLine(4,210,312,C_DIM);
+  drawLayoutBox(L_OPERATOR);drawLayoutBox(L_RF);drawLayoutBox(L_MODS);
+  drawLayoutBox(L_PORTRAIT);
+  tft.drawFastHLine(11,52,110,C_MAGENTA);
+  tft.drawFastHLine(11,180,110,C_DIM);
+  tft.drawFastHLine(129,53,179,C_MAGENTA);
+  tft.drawFastHLine(129,141,179,C_MAGENTA);
+}
+
 static void drawFace(const NeuromancerArt &a, bool redInverse=false) {
   // Native 1:1 rendering; anchored near the upper left of the comms window.
-  const int x0 = 29;
+  const int x0 = 30;
   const int y0 = 65;
   const uint32_t bits = (uint32_t)a.w * a.h;
   if(redInverse) tft.fillRect(x0,y0,a.w,a.h,C_RED);
@@ -123,53 +149,37 @@ static void drawUptime(bool force=false) {
   char value[24];
   snprintf(value,sizeof(value),"%02llu:%02u:%02u",hours,minutes,secs);
   // Update only the top-right inset; don't erase the surrounding header.
-  tft.fillRect(231,4,79,22,C_BG);
+  tft.fillRect(231,5,79,21,C_BG);
   tft.setTextColor(C_MAGENTA,C_BG);
-  tft.drawRightString("UP-TIME",307,4,1);
+  tft.drawRightString("UP-TIME",307,7,1);
   tft.setTextColor(C_GREEN,C_BG);
-  tft.drawRightString(value,307,15,1);
+  tft.drawRightString(value,307,17,1);
 }
 static void renderFrame() {
-  tft.fillScreen(C_BG);  // Static chrome, drawn once.
-  tft.drawRect(3, 3, 314, 234, C_FG);
-  tft.drawFastHLine(4, 27, 312, C_MAGENTA);
-  tft.drawFastHLine(4, 207, 312, C_DIM);
-  // Low-contrast corner chips: terminal chrome, no display-content shift.
-  tft.fillRect(4,4,3,3,C_MAGENTA);
-  tft.fillRect(313,233,3,3,C_MAGENTA);
+  drawLayoutChrome();
   tft.setTextColor(C_FG,C_BG);
-  // Dynamic identity: the layout controls placement, not the underlying values.
   char identity[48];
   snprintf(identity,sizeof(identity),"%s // %s",FGDeck::operatorName(),FGDeck::name());
   uint8_t titleFont=tft.textWidth(identity,2)<=215?2:1;
   while(strlen(identity)>3 && tft.textWidth(identity,titleFont)>215)
     identity[strlen(identity)-1]=0;
-  tft.drawString(identity,10,titleFont==2?6:10,titleFont);
+  tft.drawString(identity,10,titleFont==2?7:10,titleFont);
   drawUptime(true);
-  tft.drawRect(10,35,112,165,C_FG);
-  tft.drawFastHLine(11,52,110,C_MAGENTA);
-  tft.drawFastHLine(11,180,110,C_DIM);
   tft.setTextColor(C_FG,C_BG);
-  tft.drawString("UPLINK // ONLINE",16,40,1);
-  tft.drawRect(130,35,180,72,C_DIM);
-  tft.drawFastHLine(131,52,178,C_MAGENTA);
-  tft.setTextColor(C_FG,C_BG);
-  tft.drawString("RF // SAT",137,36,2);
-  tft.drawRect(130,113,180,87,C_DIM);
-  tft.drawFastHLine(131,136,178,C_MAGENTA);
+  tft.drawString("UPLINK // ONLINE",18,40,1);
+  tft.drawString("GRID //",137,36,2);
+  tft.drawString("SYSTEM //",136,124,2);
 }
 
 static void drawWifiRow(int y,const char *value,uint16_t color=C_GREEN) {
-  tft.fillRect(136,y,171,y==90?16:17,C_BG);
+  tft.fillRect(136,y,171,16,C_BG);
   tft.setTextColor(color,C_BG);
-  const uint8_t font=tft.textWidth(value,2)<=168?2:1;
-  tft.drawString(value,139,y+(font==1?4:0),font);
+  tft.drawString(value,136,y,2);
 }
 static void drawPluginRow(int y,const char *value,uint16_t color) {
-  tft.fillRect(135,y,173,18,C_BG);
+  tft.fillRect(136,y,171,16,C_BG);
   tft.setTextColor(color,C_BG);
-  const uint8_t font=tft.textWidth(value,2)<=168?2:1;
-  tft.drawString(value,138,y+(font==1?4:0),font);
+  tft.drawString(value,136,y,2);
 }
 
 static void renderSettings() {
@@ -241,7 +251,7 @@ static void renderChanged() {
   if (displayedFace != currentFace || displayedFaceVariant != wantsVariant || displayedGrinInverse != grinInverse) {
     // Case communicates mood through the original portrait alone.
     // Preserve the reserved lower COMMS area as clean negative space.
-    tft.fillRect(29,65,77,89,C_BG);
+    tft.fillRect(30,65,73,89,C_BG);
     drawFace(NEURO_ART[wantsVariant ? (size_t)faceByName("awake_2") : currentFace],grinInverse);
     displayedFace = currentFace;
     displayedFaceVariant = wantsVariant;
@@ -250,13 +260,13 @@ static void renderChanged() {
   char buf[48];
   if (displayedNearby != nearby || displayedUnique != totalUnique) {
     snprintf(buf, sizeof(buf), "AP : %d  TOTAL : %lu", nearby, (unsigned long)totalUnique);
-    drawWifiRow(54,buf);
+    drawWifiRow(57,buf);
     displayedNearby = nearby;
     displayedUnique = totalUnique;
   }
   if (displayedNew != newLast || displayedStrongest != strongest) {
     snprintf(buf, sizeof(buf), "NEW : %lu  RSSI : %d", (unsigned long)newLast, strongest);
-    drawWifiRow(72,buf);
+    drawWifiRow(76,buf);
     displayedNew = newLast;
     displayedStrongest = strongest;
   }
@@ -280,7 +290,7 @@ static void renderChanged() {
       "...#..#...........",
       "....##............"
     };
-    const int sx=289, sy=35;
+    const int sx=288, sy=37;
     const uint16_t color=gpsState==2?C_GREEN:(gpsState==1?C_AMBER:C_RED);
     tft.fillRect(sx,sy,18,13,C_BG);
     for(int y=0;y<13;++y)
@@ -292,10 +302,10 @@ static void renderChanged() {
   const int wdState = FGWardrive::status().logging ? 1 : 0;
   if (displayedWardriveState != wdState) {
     const uint16_t accent=wdState?C_AMBER:C_GREEN;
-    tft.fillRect(28,160,77,15,C_BG);
-    tft.drawRect(28,160,77,15,accent);
+    tft.fillRect(L_BUTTON.x,L_BUTTON.y,L_BUTTON.w,L_BUTTON.h,C_BG);
+    drawLayoutBox(L_BUTTON,accent);
     tft.setTextColor(accent,C_BG);
-    tft.drawCentreString(wdState?"END RUN":"RUN THE GRID",67,164,1);
+    tft.drawCentreString(wdState?"END RUN":"RUN THE GRID",67,163,1);
     displayedWardriveState = wdState;
   }
   const FGWardrive::Status run=FGWardrive::status();
@@ -308,16 +318,16 @@ static void renderChanged() {
     tft.setTextColor(run.logging?C_AMBER:C_GREEN,C_BG);
     tft.drawString(runLine,39,182,2);
     snprintf(runLine,sizeof(runLine),"CAP : %lu",(unsigned long)run.observations);
-    drawWifiRow(90,runLine,C_AMBER);
+    drawWifiRow(95,runLine,C_AMBER);
     displayedRunSecond=runSecond;displayedRunAPs=run.observations;
     displayedScanning=run.logging?1:0;
   }
   // Footer is a live event-queued message, not a Layout Lab sample literal.
   const char* transmission=FGBehavior::message();
   if(strcmp(displayedTransmission,transmission)!=0){
-    tft.fillRect(7,211,255,22,C_BG);
+    tft.fillRect(7,213,255,21,C_BG);
     tft.setTextColor(C_WHITE,C_BG);
-    tft.drawString(transmission,12,217,1);
+    tft.drawString(transmission,12,219,1);
     snprintf(displayedTransmission,sizeof(displayedTransmission),"%s",transmission);
   }
   // Enlarged 180x98 plugin pane; only changed rows are redrawn.
@@ -326,7 +336,7 @@ static void renderChanged() {
     FGPluginView view = FGPlugins::render(state);
     const bool newPage = displayedPage != FGPlugins::page();
     if (newPage) {
-      tft.fillRect(DATA_X + 2,114,DATA_W - 4,21,C_BG);
+      tft.fillRect(136,123,171,17,C_BG);
       tft.setTextColor(C_FG, C_BG);
       // Equal-sized header labels. Short display aliases prevent overlap
       // within the 180px pane; the module's underlying name is unchanged.
@@ -334,21 +344,21 @@ static void renderChanged() {
       if(strcmp(moduleTitle,"NETWORK INTEL")==0) moduleTitle="INTEL";
       else if(strcmp(moduleTitle,"CAPTURE FILES")==0) moduleTitle="FILES";
       else if(strcmp(moduleTitle,"CHANNEL APs")==0) moduleTitle="SCANNER";
-      tft.drawString("SYS MODS",137,116,2);
-      tft.drawRightString(moduleTitle,302,116,2);
+      tft.drawString("SYSTEM //",136,124,2);
+      tft.drawString(moduleTitle,211,124,2);
     }
     if (newPage || strcmp(view.line1, displayedLine1) != 0) {
-      drawPluginRow(139, view.line1, (FGPlugins::page()==3 || FGPlugins::page()==9)?C_WHITE:C_GREEN);
+      drawPluginRow(145, view.line1, (FGPlugins::page()==3 || FGPlugins::page()==9)?C_WHITE:C_GREEN);
       strncpy(displayedLine1, view.line1, sizeof(displayedLine1) - 1);
       displayedLine1[sizeof(displayedLine1) - 1] = 0;
     }
     if (newPage || strcmp(view.line2, displayedLine2) != 0) {
-      drawPluginRow(158, view.line2, (FGPlugins::page()==3 && FGHandshake::status().partial && !FGHandshake::status().complete)?C_AMBER:C_WHITE);
+      drawPluginRow(164, view.line2, (FGPlugins::page()==3 && FGHandshake::status().partial && !FGHandshake::status().complete)?C_AMBER:C_WHITE);
       strncpy(displayedLine2, view.line2, sizeof(displayedLine2) - 1);
       displayedLine2[sizeof(displayedLine2) - 1] = 0;
     }
     if (newPage || strcmp(view.line3, displayedLine3) != 0) {
-      drawPluginRow(181, view.line3, (FGPlugins::page()==3 && FGHandshake::status().complete)?C_GREEN:((FGPlugins::page()==9)?C_WHITE:C_FG));
+      drawPluginRow(183, view.line3, (FGPlugins::page()==3 && FGHandshake::status().complete)?C_GREEN:((FGPlugins::page()==9)?C_WHITE:C_FG));
       strncpy(displayedLine3, view.line3, sizeof(displayedLine3) - 1);
       displayedLine3[sizeof(displayedLine3) - 1] = 0;
     }
@@ -369,10 +379,10 @@ static void renderChanged() {
     return;
   }
   if (displayedCycles != cycles) {
-    tft.fillRect(268, 211, 45, 22, C_BG);
+    tft.fillRect(263, 213, 48, 21, C_BG);
     snprintf(buf, sizeof(buf), "H : %lu", (unsigned long)cycles);
     tft.setTextColor(C_WHITE, C_BG);
-    tft.drawRightString(buf, 307, 217, 1);
+    tft.drawRightString(buf, 307, 219, 1);
     displayedCycles = cycles;
   }
 }
@@ -520,7 +530,7 @@ void loop() {
     if (FGPlugins::page() == 2) FGIntrusion::preview();
   } else if (action == FGTouch::Action::Tap) {
     int16_t tx=0,ty=0;
-    if (FGTouch::screenPoint(tx,ty) && tx>=28 && tx<105 && ty>=160 && ty<175) {
+    if (FGTouch::screenPoint(tx,ty) && tx>=L_BUTTON.x && tx<L_BUTTON.x+L_BUTTON.w && ty>=L_BUTTON.y && ty<L_BUTTON.y+L_BUTTON.h) {
       FGWardrive::toggleRealSession();
     } else FGPlugins::next();
   } else if (action == FGTouch::Action::Hold) {
