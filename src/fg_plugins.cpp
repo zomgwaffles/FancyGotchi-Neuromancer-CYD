@@ -26,7 +26,7 @@ bool settingsOpen = false;
 uint8_t selected = 0;
 bool keyboardRequested = false;
 constexpr uint16_t HOP_LEVELS[] = {250,500,100,150,1000}; // preserve existing saved indices
-constexpr const char* HOP_NAMES[] = {"NOMINAL","DAEMON","SURGE","OVERCLOCK","BREACH"};
+constexpr const char* HOP_NAMES[] = {"NOMINAL","DAEMON","OVERCLOCK","SURGE","BREACH"};
 constexpr uint8_t HOP_COUNT = sizeof(HOP_LEVELS)/sizeof(HOP_LEVELS[0]);
 constexpr uint8_t LEVELS[BRIGHTNESS_COUNT] = {255, 175, 90};
 Preferences prefs;
