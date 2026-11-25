@@ -15,7 +15,8 @@ label{display:block;margin:11px 0 4px;color:#9bd9e2}input,select,button{box-sizi
 <p class="tiny">PNG captures the preview; JSON preserves editable coordinates and labels. Save both for firmware implementation.</p></div>
 <section class="controls"><strong>ELEMENT INSPECTOR</strong>
 <label for="boxsel">Select frame / box</label><select id="boxsel"></select><div class="two"><div><label for="bx">X (px)</label><input id="bx" type="number" min="0" max="319"></div><div><label for="by">Y (px)</label><input id="by" type="number" min="0" max="239"></div><div><label for="bw">Width (px)</label><input id="bw" type="number" min="1" max="320"></div><div><label for="bh">Height (px)</label><input id="bh" type="number" min="1" max="240"></div></div><p class="tiny">Select a frame and drag its interior to move, or its bottom-right corner to resize. Text stays at its own coordinates. Numeric edits are exact pixels. Frames are saved in JSON.</p><hr><label for="element">Select text element</label><select id="element"></select>
-<label for="text">Display text</label><input id="text" spellcheck="false">
+<label for="binding">Element type / data source</label><select id="binding" disabled></select><p id="bindinghelp" class="tiny"></p>
+<label for="text">Preview / label text</label><input id="text" spellcheck="false"><p id="texthelp" class="tiny"></p>
 <div class="two"><div><label for="x">X (px)</label><input id="x" type="number" min="0" max="319"></div><div><label for="y">Y (px)</label><input id="y" type="number" min="0" max="239"></div></div>
 <div class="two"><div><label for="size">Font scale</label><select id="size"><option value="1">Small (approx TFT 1)</option><option value="2">Medium (approx TFT 2)</option><option value="3">Large</option><option value="4">XL</option></select></div>
 <div><label for="color">Text color</label><input id="color" type="color"></div></div>
@@ -55,6 +56,22 @@ item('session.timer','00:12:48',12,184,2,green),
 item('operator.button','RUN THE GRID',66,166,1,green,'center'),
 item('footer.message','case online. jacking in',12,217,1,white),
 item('footer.hops','H : 120',307,217,1,white,'right')];
+// Data bindings are stable semantic IDs, not hardcoded preview strings.
+const bindingDefinitions={
+ 'main.title':['dynamic','Operator name + deck name','operator.name + " // " + deck.name'],
+ 'header.uptime.value':['dynamic','Device uptime','system.uptime'],
+ 'rf.ap':['dynamic','Live nearby and total AP counts','radio.activeAPs + radio.uniqueAPs'],
+ 'rf.new':['dynamic','New AP count and strongest RSSI','radio.newAPs + radio.strongestRSSI'],
+ 'rf.cap':['dynamic','Live wardrive observation count','wardrive.observations'],
+ 'mods.name':['dynamic','Selected plugin title','plugin.title'],
+ 'mods.line1':['dynamic','Selected plugin live row 1','plugin.line1'],
+ 'mods.line2':['dynamic','Selected plugin live row 2','plugin.line2'],
+ 'mods.line3':['dynamic','Selected plugin live row 3','plugin.line3'],
+ 'session.timer':['dynamic','Wardrive session elapsed time','wardrive.elapsed'],
+ 'operator.button':['dynamic','RUN THE GRID / END RUN according to session state','wardrive.logging'],
+ 'footer.hops':['dynamic','Live scan heartbeat','radio.cycles']
+};
+const elementBinding=id=>bindingDefinitions[id]||['static','Literal display label',null];
 const baseFrames=[{id:'operator.frame',x:10,y:44,w:112,h:136,color:cyan},{id:'rf.frame',x:130,y:35,w:180,h:62,color:dim},{id:'mods.frame',x:130,y:102,w:180,h:98,color:dim},{id:'operator.button.frame',x:17,y:162,w:98,h:15,color:green},{id:'operator.portrait.frame',x:29,y:65,w:74,h:89,color:dim}];
 let frames=structuredClone(baseFrames),frameSelected='operator.frame',elements=structuredClone(baseline),selected='operator.title',plugin='SYSTEM',run='idle',gps='fix',portraitName='awake',drag=null;
 const fs=()=>frames.find(f=>f.id===frameSelected);
@@ -95,7 +112,12 @@ const frameIssues=frames.filter(f=>f.x<3||f.y<3||f.x+f.w>317||f.y+f.h>237);const
 }
 function syncFrame(){const f=fs();if(!f)return;$('boxsel').value=frameSelected;for(const [k,id] of [['x','bx'],['y','by'],['w','bw'],['h','bh']])$(id).value=f[k];draw()}
 function refresh(){const boxes=$('boxsel');boxes.replaceChildren();for(const f of frames){const o=document.createElement('option');o.value=f.id;o.textContent=f.id;boxes.append(o)}boxes.value=frameSelected;syncFrame();const list=$('element');list.replaceChildren();for(const e of elements){const o=document.createElement('option');o.value=e.id;o.textContent=e.id;list.append(o)}list.value=selected;sync()}
-function sync(){const e=sel();if(!e)return;$('element').value=selected;$('text').value=e.text;$('x').value=e.x;$('y').value=e.y;$('size').value=e.size;$('color').value=e.color;$('align').value=e.align;draw()}
+function sync(){const e=sel();if(!e)return;$('element').value=selected;$('text').value=e.text;
+ const binding=elementBinding(e.id);
+ $('binding').replaceChildren(new Option(binding[0]==='dynamic'?'Dynamic data':'Static label',binding[0]));
+ $('binding').value=binding[0];
+ $('bindinghelp').textContent=binding[1]+(binding[2]?' ('+binding[2]+')':'');
+ $('texthelp').textContent=binding[0]==='dynamic'?'This is sample text only. It does not replace the live firmware value.':'This label can be changed literally.';$('x').value=e.x;$('y').value=e.y;$('size').value=e.size;$('color').value=e.color;$('align').value=e.align;draw()}
 $('boxsel').onchange=e=>{frameSelected=e.target.value;syncFrame()};
 for(const [key,id] of [['x','bx'],['y','by'],['w','bw'],['h','bh']])$(id).addEventListener('input',()=>{const f=fs(),v=Number($(id).value);if(!Number.isInteger(v))return;f[key]=Math.max(key==='w'||key==='h'?1:0,Math.min(v,key==='x'?319:key==='y'?239:key==='w'?320-f.x:240-f.y));syncFrame()});
 $('element').onchange=e=>{selected=e.target.value;sync()};
@@ -144,7 +166,7 @@ canvas.onpointerup=()=>drag=null;canvas.onpointercancel=()=>drag=null;
 document.addEventListener('keydown',ev=>{if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(ev.key)||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName))return;ev.preventDefault();const e=sel(),n=ev.shiftKey?5:1;e.x=Math.max(0,Math.min(319,e.x+(ev.key==='ArrowRight'?n:ev.key==='ArrowLeft'?-n:0)));e.y=Math.max(0,Math.min(239,e.y+(ev.key==='ArrowDown'?n:ev.key==='ArrowUp'?-n:0)));sync()});
 function download(name,data,type){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 $('png').onclick=()=>{const a=document.createElement('a');a.href=canvas.toDataURL('image/png');a.download='neuromancer-layout-preview.png';a.click()};
-$('json').onclick=()=>{capturePlugin();download('neuromancer-layout.json',JSON.stringify({schema:'neuromancer-layout-lab-v0.1',width:320,height:240,elements,frames,plugin,pluginWords,run,gps,portraitName},null,2),'application/json')};
+$('json').onclick=()=>{capturePlugin();download('neuromancer-layout.json',JSON.stringify({schema:'neuromancer-layout-lab-v0.1',width:320,height:240,elements,frames,plugin,pluginWords,bindings:Object.fromEntries(elements.map(e=>[e.id,{type:elementBinding(e.id)[0],source:elementBinding(e.id)[2]}])),run,gps,portraitName},null,2),'application/json')};
 $('load').onclick=()=>$('file').click();
 $('file').onchange=async ev=>{try{const d=JSON.parse(await ev.target.files[0].text());if(d.schema!=='neuromancer-layout-lab-v0.1'||!Array.isArray(d.elements)||d.width!==320||d.height!==240)throw Error('Unsupported layout JSON');const expected=baseline.map(e=>e.id).sort().join('|');if(d.elements.map(e=>e.id).sort().join('|')!==expected)throw Error('Element IDs differ from baseline');for(const e of d.elements){if(typeof e.text!=='string'||e.text.length>128||!Number.isInteger(e.x)||!Number.isInteger(e.y)||e.x<0||e.x>319||e.y<0||e.y>239||![1,2,3,4].includes(e.size)||!/^#[0-9a-f]{6}$/i.test(e.color)||!['left','right','center'].includes(e.align))throw Error('Invalid element '+e.id)}if(d.frames!==undefined){if(!Array.isArray(d.frames)||d.frames.map(f=>f.id).sort().join('|')!==baseFrames.map(f=>f.id).sort().join('|'))throw Error('Frame IDs differ from baseline');for(const f of d.frames){if(!['x','y','w','h'].every(k=>Number.isInteger(f[k]))||f.x<0||f.y<0||f.w<1||f.h<1||f.x+f.w>320||f.y+f.h>240||!/^#[0-9a-f]{6}$/i.test(f.color))throw Error('Invalid frame '+f.id)}frames=d.frames}else frames=structuredClone(baseFrames);frameSelected='operator.frame';elements=d.elements;plugin=d.plugin||'SYSTEM';
  if(!samples[plugin])throw Error('Unknown plugin '+plugin);
