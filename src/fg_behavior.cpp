@@ -7,7 +7,9 @@
 
 namespace {
 constexpr uint32_t LINE_MS = 6000UL;
-constexpr uint32_t GRIN_MS = 2000UL;
+constexpr uint32_t GRIN_BLINK_MS = 2000UL;
+constexpr uint32_t GRIN_HOLD_MS = 500UL;
+constexpr uint32_t START_SMILE_MS = 750UL;
 constexpr uint32_t LOOK_MS = 1100UL;   // original Neuromancer LINE_SECONDS
 constexpr uint8_t QUEUE_MAX = 3;       // original Neuromancer QUEUE_MAX
 constexpr uint32_t QUIET_AFTER_MS = 45000UL;
@@ -43,6 +45,7 @@ bool initialized=false;
 bool priorRunning=false;
 bool priorGridRunning=false;
 uint32_t grinUntil=0;
+uint32_t smileUntil=0;
 uint32_t nextLookAt=0;
 uint32_t lookUntil=0;
 bool lookRight=false;
@@ -88,7 +91,7 @@ void begin(){
   lastFrameAt=now; lastDiscoveryAt=now; shownAt=now-LINE_MS;
   startupUntil=now+3000UL;
   initialized=false; priorRunning=false;
-  priorGridRunning=false; grinUntil=0; lookUntil=0;
+  priorGridRunning=false; grinUntil=0; smileUntil=0; lookUntil=0;
   nextLookAt=now+12000UL;
   enqueue(bootLines[0]);
   Serial.println("[BEHAVIOR] original Neuromancer event queue active; hold=6s max=3");
@@ -141,12 +144,14 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   // Grid running is a real logging session, not passive scanner activity.
   const bool gridRunning=FGWardrive::status().logging;
   if(gridRunning && !priorGridRunning) {
-    grinUntil=now+GRIN_MS;
+    grinUntil=now+GRIN_BLINK_MS+GRIN_HOLD_MS;
+    smileUntil=grinUntil+START_SMILE_MS;
     lookUntil=0;
-    nextLookAt=now+GRIN_MS+6500UL;
-    Serial.println("[BEHAVIOR] GRID_START grin=2000ms");
+    nextLookAt=smileUntil+6500UL;
+    Serial.println("[BEHAVIOR] GRID_START blink=2000ms grin_hold=500ms smile=750ms");
   } else if(!gridRunning && priorGridRunning) {
     grinUntil=0;
+    smileUntil=0;
     lookUntil=0;
     nextLookAt=now+12000UL;
     Serial.println("[BEHAVIOR] GRID_STOP passive");
@@ -162,6 +167,7 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   // (SAD/LONELY/ANGRY/UPLOAD) are present as artwork but never falsely claimed.
   if(!s.running) portrait="broken"; // actual passive scanner stopped
   else if((int32_t)(grinUntil-now)>0) portrait="grin";
+  else if((int32_t)(smileUntil-now)>0) portrait="happy";
   else if((int32_t)(dropPulseUntil-now)>0) portrait="angry";
   else if((int32_t)(discoveryPulseUntil-now)>0) portrait="happy";
   else if((int32_t)(lookUntil-now)>0) portrait=lookRight?"look_r":"look_l";
