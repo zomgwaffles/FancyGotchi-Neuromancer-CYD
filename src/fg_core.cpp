@@ -23,6 +23,7 @@ struct RadioEvent {
   int8_t rssi;
   uint8_t channel;
   uint8_t ssidLength;
+  bool openNetwork;
   char ssid[33];
 };
 struct DeviceRecord { uint8_t mac[6]; uint32_t lastSeen; int8_t rssi; uint8_t channel; char ssid[33]; };
@@ -94,6 +95,18 @@ void IRAM_ATTR onPacket(void* buffer, wifi_promiscuous_pkt_type_t type) {
   if (!observedEapol && frameType == 0 && (subtype == 8 || subtype == 5)) {
     e.kind = 1;
     memcpy(e.mac, f + 16, 6); // BSSID
+    // Beacon/probe response capability privacy bit, plus security IE check.
+    if(length >= 40 && !(f[34] & 0x10)) {
+      e.openNetwork = true;
+      const uint8_t* p=f+36; const uint8_t* end=f+length-4;
+      while(p+2<=end){
+        const uint8_t n=p[1];
+        if((size_t)(end-p)<(size_t)n+2){e.openNetwork=false;break;}
+        if(p[0]==48 || (p[0]==221 && n>=4 && p[2]==0 && p[3]==0x50 && p[4]==0xF2 && p[5]==1)) e.openNetwork=false;
+        p+=n+2;
+      }
+      if(p!=end)e.openNetwork=false;
+    }
   } else if (!observedEapol && frameType == 2 && (toDS != fromDS)) {
     e.kind = 2;
     // To-DS: sender (addr2); From-DS: receiver (addr1).
@@ -264,7 +277,7 @@ void tick() {
         FGAccessPoint seen{};
         memcpy(seen.bssid, e.mac, 6);
         strncpy(seen.ssid, e.ssid, 32);
-        seen.rssi=e.rssi; seen.channel=e.channel;
+        seen.rssi=e.rssi; seen.channel=e.channel; seen.openNetwork=e.openNetwork;
         if (!discoveredAPs || xQueueSend(discoveredAPs, &seen, 0)!=pdTRUE)
           ++persistenceDrops;
       }
