@@ -17,6 +17,7 @@ constexpr uint8_t PAGE_COUNT = 5;
 constexpr uint8_t SETTINGS_COUNT = 3;
 constexpr uint8_t BRIGHTNESS_COUNT = 3;
 uint8_t activeHop = 0;
+uint16_t selectedChannels = 0x07FF;
 bool useMoods = true;
 bool useLed = true;
 bool useLogging = false;
@@ -35,6 +36,7 @@ void save() {
     prefs.putUChar("page", activePage);
     prefs.putUChar("bright", activeBrightness);
     prefs.putUChar("hop", activeHop);
+    prefs.putUShort("channels",selectedChannels);
     prefs.putBool("moods", useMoods);
     prefs.putBool("led", useLed);
     prefs.putBool("logging", useLogging);
@@ -52,12 +54,15 @@ void begin() {
     activePage = savedPage < PAGE_COUNT ? savedPage : 0;
     activeBrightness = prefs.getUChar("bright", 0) % BRIGHTNESS_COUNT;
     activeHop = prefs.getUChar("hop", 0) % 3;
+    selectedChannels=prefs.getUShort("channels",0x07FF)&0x07FF;
+    if(!selectedChannels)selectedChannels=0x07FF;
     useMoods = prefs.getBool("moods", true);
     useLed = prefs.getBool("led", true);
     useLogging = prefs.getBool("logging", false);
     useWeb = prefs.getBool("web", false);
     prefs.end();
   }
+  FGCore::setChannelMask(selectedChannels);
   FGCore::setHopInterval(HOP_LEVELS[activeHop]);
   FGStorage::begin(useLogging);
   // Web mode is opt-in each boot; do not auto-enable a radio AP after power cycling.
@@ -83,7 +88,7 @@ void cycleBrightness() {
 }
 // SYSTEM category pages: RADIO, CAPTURE, DISPLAY, WEB, DECK.
 static uint8_t optionCount() {
-  switch(activePage) {case 0:return 1;case 1:return 2;case 2:return 3;case 3:return 1;default:return 2;}
+  switch(activePage) {case 0:return 12;case 1:return 2;case 2:return 3;case 3:return 1;default:return 2;}
 }
 void settingsNext() {
   selected=(selected+1)%optionCount();
@@ -94,7 +99,11 @@ void closeSettings() {
 }
 bool settingsHold() {
   switch(activePage) {
-    case 0: activeHop=(activeHop+1)%3;FGCore::setHopInterval(HOP_LEVELS[activeHop]);break;
+    case 0:
+      if(selected==0){activeHop=(activeHop+1)%3;FGCore::setHopInterval(HOP_LEVELS[activeHop]);}
+      else {const uint16_t bit=(uint16_t)(1U<<(selected-1));const uint16_t next=(uint16_t)(selectedChannels^bit);
+        if(next){selectedChannels=next;FGCore::setChannelMask(selectedChannels);}}
+      break;
     case 1:
       if(selected==0){useLogging=!useLogging;FGStorage::setEnabled(useLogging);}
       else FGIntrusion::setEnabled(!FGIntrusion::enabled());
@@ -118,6 +127,8 @@ bool consumeKeyboardRequest() { bool requested=keyboardRequested; keyboardReques
 bool inSettings() { return settingsOpen; }
 void openSettings() { settingsOpen = true; selected = 0; Serial.printf("[SETTINGS] category=%u options=%u\\n",(unsigned)activePage,(unsigned)optionCount()); }
 uint8_t settingsSelection() { return selected; }
+uint16_t channelsMask(){return selectedChannels;}
+bool channelEnabled(uint8_t channel){return channel>=1&&channel<=11&&(selectedChannels&(1U<<(channel-1)));}
 uint16_t hopMs() { return HOP_LEVELS[activeHop]; }
 bool moodsEnabled() { return useMoods; }
 bool ledEnabled() { return useLed; }
@@ -131,7 +142,7 @@ FGPluginView render(const FGSnapshot& s) {
     case 0:
       snprintf(view.title,sizeof(view.title),"RADIO");
       snprintf(view.line1,sizeof(view.line1),"HOP : %ums",(unsigned)hopMs());
-      snprintf(view.line2,sizeof(view.line2),"CHANNEL : AUTO");
+      snprintf(view.line2,sizeof(view.line2),"CHANNELS : %u/11",(unsigned)__builtin_popcount((unsigned)selectedChannels));
       snprintf(view.line3,sizeof(view.line3),"HOLD : CONFIGURE");
       break;
     case 1:
