@@ -587,34 +587,56 @@ void setup() {
   tft.invertDisplay(false); // ACCEPTED CYD ILI9341 hardware result
   currentFace = faceByName("awake");
   Serial.println("[NEUROMANCER] V0.11 GPS & wardrive + cyan header");
+  // Boot terminal: real initialization stages plus cosmetic deck dialogue.
   FGDeck::begin();
   FGPlugins::begin();
+  tft.fillScreen(C_BG);
+  tft.drawRect(3,3,314,234,C_FG);
+  tft.setTextColor(C_FG,C_BG);
+  tft.drawCentreString("CYBERDECK // BOOT",160,16,2);
+  tft.setTextColor(C_WHITE,C_BG);
+  tft.drawCentreString(FGDeck::operatorName(),160,42,2);
+  tft.drawCentreString(FGDeck::name(),160,64,2);
+  tft.drawRect(18,90,284,14,C_FG);
+  constexpr uint8_t bootSteps=10;
+  const char* history[5]={};
+  uint8_t step=0;
+  auto bootLine=[&](const char* line) {
+    for(int i=0;i<4;++i)history[i]=history[i+1];
+    history[4]=line;
+    ++step;
+    tft.fillRect(20,92,280*step/bootSteps,10,C_FG);
+    tft.fillRect(15,116,290,85,C_BG);
+    tft.setTextColor(C_FG,C_BG);
+    for(int i=0;i<5;++i)if(history[i]){
+      tft.drawString(">",18,118+i*16,1);
+      tft.drawString(history[i],32,118+i*16,1);
+    }
+    delay(450);
+  };
+  bootLine("DECK PROFILE / MODS LOADED");
   FGTouch::begin();
+  bootLine("TOUCH INTERFACE / INITIALIZED");
   coreReady = FGCore::begin();
   if (!coreReady) Serial.println("[NEUROMANCER] ERROR: passive core unavailable");
+  bootLine(coreReady?"RF CORE / PASSIVE LINK ONLINE":"RF CORE / INIT FAILED");
   FGIntrusion::begin();
   FGBehavior::begin();
+  bootLine("CASE / NEURAL INTERFACE LOADED");
   FGGps::begin();
+  bootLine("SAT LINK / RECEIVER INIT");
   FGWardrive::begin();
   FGAPDB::begin();
   FGFiles::begin();
   FGUpload::begin();
-  // One-time boot animation; after this, all paints use incremental redraw.
-  tft.fillScreen(C_BG);
-  tft.drawRect(3,3,314,234,C_FG);
-  tft.setTextColor(C_FG,C_BG);
-  tft.drawCentreString("CYBERDECK // BOOT",160,40,2);
-  tft.setTextColor(C_WHITE,C_BG);
-  tft.drawCentreString(FGDeck::operatorName(),160,76,2);
-  tft.drawCentreString(FGDeck::name(),160,100,2);
-  for(int frame=0;frame<8;frame++){
-    tft.drawRect(31+frame*4,148,258-frame*8,31,C_DIM);
-    tft.fillRect(41,158,frame*34,11,C_FG);
-    delay(350);
-  }
-  tft.setTextColor(C_FG,C_BG);
-  tft.drawCentreString("SYSTEM ONLINE",160,193,2);
-  delay(1200);
+  bootLine("GRID / STORAGE SERVICES INIT");
+  bootLine("ALIGNING CHROME SYNAPSES...");
+  bootLine("SYNCING CONSOLE COWBOY MATRIX...");
+  bootLine("TUNING GHOST FREQUENCIES...");
+  bootLine("JACKING INTO THE GRID...");
+  tft.setTextColor(coreReady?C_FG:C_WHITE,C_BG);
+  tft.drawCentreString(coreReady?"SYSTEM ONLINE":"SYSTEM / RF OFFLINE",160,216,2);
+  delay(1500);
   renderFrame();
   renderChanged();
 }
