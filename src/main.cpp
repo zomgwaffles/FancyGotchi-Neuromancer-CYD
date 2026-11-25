@@ -276,20 +276,29 @@ static void renderChanged() {
   // Home-screen GPS indicator, independent of the selected plugin.
   const int gpsState = FGGps::hasFreshFix() ? 2 : (FGGps::receiving() ? 1 : 0);
   if (displayedGpsState != gpsState) {
-    // Small satellite glyph: green=fix, amber=search, red=receiver offline.
-    // Positioned in the right corner of the Wi-Fi status pane.
-    const int gx=294, gy=39;
+    // Approved 18x13 pixel sprite, exact pattern from satellite_sprite_proposal.png.
+    // Fixed pixels avoid ambiguous TFT line/circle rasterization.
+    static const char* const sat[13] = {
+      "..................",
+      "..................",
+      ".####........####.",
+      ".#..#........#..#.",
+      ".#..#..####..#..#.",
+      ".#######..#######.",
+      ".#..#..#..#..#..#.",
+      ".#..#..####..#..#.",
+      ".####........####.",
+      "..................",
+      "..................",
+      "..................",
+      ".................."
+    };
+    const int sx=289, sy=35;
     const uint16_t color=gpsState==2?C_GREEN:(gpsState==1?C_AMBER:C_RED);
-    tft.fillRect(gx-6,gy-3,18,13,C_BG);
-    // Crisp horizontal satellite: two distinct rectangular solar arrays,
-    // narrow antenna booms and a central bus. No circles or detached dots.
-    tft.drawRect(gx-6,gy-2,4,7,color);
-    tft.drawFastHLine(gx-5,gy+1,2,color);
-    tft.drawFastHLine(gx-2,gy+1,3,color);
-    tft.fillRect(gx+1,gy-1,4,5,color);
-    tft.drawFastHLine(gx+5,gy+1,3,color);
-    tft.drawRect(gx+8,gy-2,4,7,color);
-    tft.drawFastHLine(gx+9,gy+1,2,color);
+    tft.fillRect(sx,sy,18,13,C_BG);
+    for(int y=0;y<13;++y)
+      for(int x=0;x<18;++x)
+        if(sat[y][x]=='#')tft.drawPixel(sx+x,sy+y,color);
     displayedGpsState = gpsState;
   }
   // The portrait footer doubles as a touchable wardriving control.
