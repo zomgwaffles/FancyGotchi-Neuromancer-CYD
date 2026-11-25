@@ -400,7 +400,7 @@ static void renderChanged() {
         drawLayoutFormat(LT_rf_run_new,"NEW : %lu",(unsigned long)run.newAPs);
         drawLayoutFormat(LT_rf_run_total,"TOT : %lu",(unsigned long)intel.wifi);
         drawLayoutFormat(LT_rf_run_logged,"CAP : %lu",(unsigned long)run.realObservations);
-        if(intel.bleReady || !run.logging)drawLayoutFormat(LT_rf_run_ble,"BLE : %lu",(unsigned long)intel.ble);
+        if(intel.bleReady)drawLayoutFormat(LT_rf_run_ble,"BLE : %lu",(unsigned long)intel.ble);
         else drawLayoutText(LT_rf_run_ble,"BLE : --");
         drawLayoutTime(LT_rf_run_time,"TIME : ",run.elapsedMs);
         break;
