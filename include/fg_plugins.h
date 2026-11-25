@@ -23,6 +23,8 @@ namespace FGPlugins {
   uint16_t hopMs();
   uint16_t channelsMask();
   bool channelEnabled(uint8_t channel);
+  void toggleChannel(uint8_t channel);
+  void nextHopInterval();
   bool moodsEnabled();
   bool ledEnabled();
   bool loggingEnabled();                   // Persists selected page in NVS.
