@@ -30,6 +30,7 @@ static constexpr uint16_t C_DIM = 0x31AB; // muted purple-gray outlines on black
 #include "fg_deck.h"
 #include "fg_keyboard.h"
 #include "fg_wardrive.h"
+#include "fg_runintel.h"
 #include "fg_gps.h"
 #include "fg_apdb.h"
 #include "fg_files.h"
@@ -381,6 +382,7 @@ static void renderChanged() {
     const auto sd=FGStorage::snapshot();
     const auto gps=FGGps::snapshot();
     const auto run=FGWardrive::status();
+    const auto intel=FGRunIntel::status();
     const auto db=FGAPDB::status();
     switch(gridPage) {
       case 0:
@@ -388,15 +390,20 @@ static void renderChanged() {
         drawLayoutFormat(LT_rf_run_ap,"AP : %d",nearby);
         drawLayoutFormat(LT_rf_run_rssi,"RSSI : %d",strongest);
         drawLayoutFormat(LT_rf_run_new,"NEW : %lu",(unsigned long)run.newAPs);
-        drawLayoutFormat(LT_rf_run_logged,"LOGGED : %lu",(unsigned long)run.realObservations);
+        drawLayoutFormat(LT_rf_run_total,"TOTAL : %lu",(unsigned long)intel.wifi);
+        drawLayoutFormat(LT_rf_run_logged,"CAP : %lu",(unsigned long)run.realObservations);
+        if(intel.bleReady)drawLayoutFormat(LT_rf_run_ble,"BLE : %lu",(unsigned long)intel.ble);
+        else drawLayoutText(LT_rf_run_ble,"BLE : ERR");
         drawLayoutTime(LT_rf_run_time,"TIME : ",run.elapsedMs);
         break;
       case 1:
         drawLayoutText(LT_rf_overall_name,"OVERALL");
         if(db.mounted || db.uniqueCommitted)
-          drawLayoutFormat(LT_rf_overall_total,"TOTAL AP : %lu",(unsigned long)db.uniqueCommitted);
-        else drawLayoutText(LT_rf_overall_total,"TOTAL AP : --");
+          drawLayoutFormat(LT_rf_overall_total,"WIFI : %lu",(unsigned long)db.uniqueCommitted);
+        else drawLayoutText(LT_rf_overall_total,"WIFI : --");
         drawLayoutFormat(LT_rf_overall_runs,"RUNS : %lu",(unsigned long)run.lifetimeRuns);
+        drawLayoutFormat(LT_rf_overall_cap,"CAP : %llu",(unsigned long long)run.lifetimeCAP);
+        drawLayoutFormat(LT_rf_overall_ble,"BLE : %lu",(unsigned long)intel.lifetimeBLE);
         drawLayoutTime(LT_rf_overall_time,"TIME : ",run.lifetimeElapsedMs);
         break;
       case 2:
@@ -640,6 +647,7 @@ void setup() {
   bootLine("SAT LINK / RECEIVER INIT");
   FGWardrive::begin();
   FGAPDB::begin();
+  FGRunIntel::begin();
   FGFiles::begin();
   FGUpload::begin();
   bootLine("GRID / STORAGE SERVICES INIT");
@@ -669,6 +677,7 @@ void loop() {
     }
   }
   FGAPDB::tick();
+  FGRunIntel::tick();
   FGFiles::tick(false);
   FGGps::tick();
   FGWardrive::tick(state);
