@@ -14,6 +14,9 @@ static constexpr uint16_t C_MAGENTA = 0xE13F;
 static constexpr uint16_t C_GREEN = 0x3FE2; // #39FF14 RGB565, approved brighter neon lime
 static constexpr uint16_t C_AMBER = 0xFE20;
 static constexpr uint16_t C_RED = 0xF9A6;
+// Standard ESP32-2432S028R CYD RGB LED: active-low red GPIO4, green GPIO16.
+static constexpr uint8_t CYD_LED_RED = 4;
+static constexpr uint8_t CYD_LED_GREEN = 16;
 static constexpr uint16_t C_DIM = 0x31AB; // muted purple-gray outlines on black
 #include "fg_core.h"
 #include "fg_touch.h"
@@ -251,7 +254,9 @@ static void renderChanged() {
   if (displayedFace != currentFace || displayedFaceVariant != wantsVariant || displayedGrinInverse != grinInverse) {
     // Case communicates mood through the original portrait alone.
     // Preserve the reserved lower COMMS area as clean negative space.
-    tft.fillRect(30,65,73,89,C_BG);
+    // Clear the entire artwork footprint, not just the narrower layout frame.
+    // The red inverse previously left pixels at the right/bottom edges.
+    tft.fillRect(30,65,77,89,C_BG);
     drawFace(NEURO_ART[wantsVariant ? (size_t)faceByName("awake_2") : currentFace],grinInverse);
     displayedFace = currentFace;
     displayedFaceVariant = wantsVariant;
@@ -406,8 +411,10 @@ static void pollCore() {
     Serial.printf("[EVENT] AP_NEW_TO_CACHE total=%lu\n",(unsigned long)state.discoveries);
     if (FGPlugins::ledEnabled()) { digitalWrite(16, LOW); moodEventAt = now; }
   }
-  if (moodEventAt && (uint32_t)(now-moodEventAt)>100) { digitalWrite(16,HIGH); moodEventAt=0; }
-  if (!FGPlugins::ledEnabled()) digitalWrite(16,HIGH);
+  if (moodEventAt && (uint32_t)(now-moodEventAt)>100) { digitalWrite(CYD_LED_GREEN,HIGH); moodEventAt=0; }
+  if (!FGPlugins::ledEnabled()) digitalWrite(CYD_LED_GREEN,HIGH);
+  // Red LED tracks the same inverse phase as the portrait; never remains latched on.
+  digitalWrite(CYD_LED_RED,FGBehavior::grinBlinkInverse()?LOW:HIGH);
   FGBehavior::update(state, !FGIntrusion::active());
   if ((uint32_t)(now-lastFaceVariantAt)>=30000UL) {
     faceVariant=!faceVariant; lastFaceVariantAt=now;
@@ -437,6 +444,8 @@ void setup() {
   Serial.begin(115200);
   pinMode(21, OUTPUT);
   digitalWrite(21, HIGH);
+  digitalWrite(CYD_LED_RED,HIGH);
+  pinMode(CYD_LED_RED,OUTPUT);
   tft.init();
   tft.setRotation(1);
   tft.invertDisplay(false); // ACCEPTED CYD ILI9341 hardware result
