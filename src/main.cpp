@@ -209,47 +209,42 @@ static void drawPluginRow(int y,const char *value,uint16_t color) {
 }
 
 static void renderSettings() {
-  const uint8_t sel = FGPlugins::settingsSelection();
-  const uint8_t signature = (uint8_t)(FGPlugins::brightnessPercent() ^ FGPlugins::hopMs() ^ (FGPlugins::moodsEnabled() ? 0x55 : 0) ^ (FGPlugins::ledEnabled() ? 0xA3 : 0) ^ (FGPlugins::loggingEnabled()?0xC7:0) ^ (FGIntrusion::enabled()?0x21:0));
-  const bool webNow = FGWeb::active();
-  if (wasSettings && lastSettingsSelection == sel && lastSettingsSignature == signature && lastWebActive == webNow && strcmp(lastSettingsName, FGDeck::name())==0 && strcmp(lastSettingsOperator,FGDeck::operatorName())==0) return;
-  // Full-screen clear only on deliberate settings input, never on radio refresh.
+  const uint8_t category=FGPlugins::page();
+  const uint8_t sel=FGPlugins::settingsSelection();
+  // Category-specific full-screen editor. No central settings list.
   tft.fillScreen(C_BG);
   tft.drawRect(3,3,314,234,C_FG);
-  tft.drawFastHLine(4,28,312,C_FG);
-  tft.setTextColor(C_FG,C_BG);
-  tft.drawString("NEUROMANCER // SETTINGS",10,10,2);
-  char row[42];
-  for (uint8_t i=0; i<10; ++i) {
-    const int y=33+i*18;
-    if (sel==i) { tft.drawRect(9,y-2,302,20,C_FG); tft.setTextColor(C_FG,C_BG); }
-    else tft.setTextColor(C_WHITE,C_BG);
-    switch(i) {
-      case 0: snprintf(row,sizeof(row),"DISPLAY : BRIGHT %u%%",FGPlugins::brightnessPercent()); break;
-      case 1: snprintf(row,sizeof(row),"RADIO : HOP %ums",FGPlugins::hopMs()); break;
-      case 2: snprintf(row,sizeof(row),"CHARACTER : MOODS %s",FGPlugins::moodsEnabled()?"ON":"OFF"); break;
-      case 3: snprintf(row,sizeof(row),"STATUS : LED %s",FGPlugins::ledEnabled()?"ON":"OFF"); break;
-      case 4: snprintf(row,sizeof(row),"STORAGE : PCAP %s",FGPlugins::loggingEnabled()?"ON":"OFF"); break;
-      case 5: snprintf(row,sizeof(row),"WEB : DASHBOARD %s",FGWeb::active()?"ON":"OFF"); break;
-      case 6: snprintf(row,sizeof(row),"INTRUSIONS : %s",FGIntrusion::enabled()?"ON":"OFF"); break;
-      case 7: snprintf(row,sizeof(row),"DECK NAME : %.20s",FGDeck::name()); break;
-      case 8: snprintf(row,sizeof(row),"OPERATOR : %.16s",FGDeck::operatorName()); break;
-      default: snprintf(row,sizeof(row),"EXIT SETTINGS"); break;
+  tft.drawFastHLine(4,28,312,C_MAGENTA);
+  static const char* names[]={"RADIO","CAPTURE","DISPLAY","WEB","DECK"};
+  char heading[40];
+  snprintf(heading,sizeof(heading),"SYSTEM // %s",names[category]);
+  tft.setTextColor(C_FG,C_BG);tft.drawString(heading,10,9,2);
+  char row[48];
+  const uint8_t count=category==0||category==3?1:category==1||category==4?2:3;
+  for(uint8_t i=0;i<count;++i) {
+    const int y=54+i*42;
+    if(i==sel)tft.drawRect(9,y-4,302,34,C_FG);
+    tft.setTextColor(i==sel?C_GREEN:C_WHITE,C_BG);
+    row[0]=0;
+    switch(category) {
+      case 0: snprintf(row,sizeof(row),"HOP INTERVAL : %ums",(unsigned)FGPlugins::hopMs());break;
+      case 1:
+        if(i==0)snprintf(row,sizeof(row),"PCAP LOGGING : %s",FGPlugins::loggingEnabled()?"ON":"OFF");
+        else snprintf(row,sizeof(row),"ICE NOTIFY : %s",FGIntrusion::enabled()?"ON":"OFF");
+        break;
+      case 2:
+        if(i==0)snprintf(row,sizeof(row),"BRIGHTNESS : %u%%",(unsigned)FGPlugins::brightnessPercent());
+        else if(i==1)snprintf(row,sizeof(row),"CASE MOODS : %s",FGPlugins::moodsEnabled()?"ON":"OFF");
+        else snprintf(row,sizeof(row),"STATUS LED : %s",FGPlugins::ledEnabled()?"ON":"OFF");
+        break;
+      case 3: snprintf(row,sizeof(row),"WEB DASHBOARD : %s",FGWeb::active()?"ON":"OFF");break;
+      default: snprintf(row,sizeof(row),"%s : %.22s",i==0?"DECK NAME":"OPERATOR",i==0?FGDeck::name():FGDeck::operatorName());break;
     }
     tft.drawString(row,19,y,2);
   }
   tft.setTextColor(C_DIM,C_BG);
-  tft.drawString("TAP : NEXT  HOLD : SELECT  LONG HOLD : EXIT",11,218,1);
-  // Explicit selected-item readout to prevent ambiguity with plugin-page IDs.
-  char indexLabel[12];
-  snprintf(indexLabel,sizeof(indexLabel),"%u / 9", (unsigned)sel);
-  tft.drawRightString(indexLabel,307,11,1);
-  wasSettings = true;
-  lastSettingsSelection = sel;
-  lastSettingsSignature = signature;
-  lastWebActive = webNow;
-  snprintf(lastSettingsName,sizeof(lastSettingsName),"%s",FGDeck::name());
-  snprintf(lastSettingsOperator,sizeof(lastSettingsOperator),"%s",FGDeck::operatorName());
+  tft.drawString("TAP:NEXT  HOLD:CHANGE  LONG:BACK",11,219,1);
+  wasSettings=true;
 }
 
 static void renderChanged() {
@@ -576,7 +571,7 @@ void loop() {
     }
   }
   FGAPDB::tick();
-  FGFiles::tick(FGPlugins::page()==9 && !FGPlugins::inSettings() && !FGKeyboard::active());
+  FGFiles::tick(false);
   FGGps::tick();
   FGWardrive::tick(state);
   FGWeb::tick();
@@ -605,29 +600,27 @@ void loop() {
       displayedDeck[0]=0;
     }
   } else if (FGPlugins::inSettings()) {
-    if (action == FGTouch::Action::Tap) FGPlugins::settingsNext();
-    if (action == FGTouch::Action::Hold) {
+    if(action==FGTouch::Action::Tap)FGPlugins::settingsNext();
+    else if(action==FGTouch::Action::Hold){
+      const uint8_t category=FGPlugins::page();
+      const uint8_t selected=FGPlugins::settingsSelection();
       FGPlugins::settingsHold();
-      if(FGPlugins::consumeKeyboardRequest()) FGKeyboard::open(FGPlugins::settingsSelection()==8);
-    }
-    if (action == FGTouch::Action::LongHold) FGPlugins::closeSettings();
-  } else if (action == FGTouch::Action::LongHold) {
-    if (FGPlugins::page() == 9) FGFiles::refresh();
-    else if (FGPlugins::page() == 3 && !FGIntrusion::active()) notifyCompletedCapture(true,nullptr);
-    if (FGPlugins::page() == 2) FGIntrusion::preview();
-  } else if (action == FGTouch::Action::Tap) {
+      if(FGPlugins::consumeKeyboardRequest())FGKeyboard::open(category==4 && selected==1);
+    }else if(action==FGTouch::Action::LongHold)FGPlugins::closeSettings();
+  } else if(action==FGTouch::Action::Tap) {
     int16_t tx=0,ty=0;
-    if (FGTouch::screenPoint(tx,ty) && tx>=L_BUTTON.x && tx<L_BUTTON.x+L_BUTTON.w && ty>=L_BUTTON.y && ty<L_BUTTON.y+L_BUTTON.h) {
-      FGWardrive::toggleRealSession();
-    } else if (tx>=L_RF.x && tx<L_RF.x+L_RF.w && ty>=L_RF.y && ty<L_RF.y+L_RF.h) {
-      gridPage=(gridPage+1)%5;
-      displayedGridPage=255;
-    } else FGPlugins::next();
-  } else if (action == FGTouch::Action::Hold) {
-    if (FGPlugins::page() == 9) FGFiles::next();
-    else if (FGPlugins::page() == 7) FGPlugins::nextIntelAP();
-    else if (FGPlugins::page() == 5 || FGPlugins::page() == 4) FGPlugins::openSettings();
-    else if (FGPlugins::page() != 2 && FGPlugins::page() != 3) FGPlugins::cycleBrightness();
+    if(FGTouch::screenPoint(tx,ty)) {
+      if(tx>=L_BUTTON.x&&tx<L_BUTTON.x+L_BUTTON.w&&ty>=L_BUTTON.y&&ty<L_BUTTON.y+L_BUTTON.h)
+        FGWardrive::toggleRealSession();
+      else if(tx>=L_RF.x&&tx<L_RF.x+L_RF.w&&ty>=L_RF.y&&ty<L_RF.y+L_RF.h){
+        gridPage=(gridPage+1)%5;displayedGridPage=255;
+      }else if(tx>=L_MODS.x&&tx<L_MODS.x+L_MODS.w&&ty>=L_MODS.y&&ty<L_MODS.y+L_MODS.h)
+        FGPlugins::next();
+    }
+  } else if(action==FGTouch::Action::Hold) {
+    int16_t tx=0,ty=0;
+    if(FGTouch::screenPoint(tx,ty)&&tx>=L_MODS.x&&tx<L_MODS.x+L_MODS.w&&ty>=L_MODS.y&&ty<L_MODS.y+L_MODS.h)
+      FGPlugins::openSettings();
   }
   if (!FGIntrusion::active()) renderChanged();
   delay(20);
