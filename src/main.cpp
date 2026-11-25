@@ -838,13 +838,18 @@ static void tickUiTest(){
   else {stopUiTest();Serial.println("[UI TEST] sequence complete");}
 }
 static void uiTestCommand(const char* cmd){
-  if(!strcmp(cmd,"test help")){Serial.println("test moods | dialogue | incursion | incursions | molly | dixie | wintermute | neuromancer | ice | dissolve | blackice | storage | all | stop");return;}
+  if(!strcmp(cmd,"test help")){Serial.println("test moods | dialogue | incursion | incursions | molly | dixie | wintermute | neuromancer | ice | dissolve | blackice | storage | green | all | stop");return;}
   if(!strcmp(cmd,"test stop")){stopUiTest();return;}
   if(strncmp(cmd,"test ",5))return;
   if(FGWardrive::status().logging || FGPlugins::inSettings() || FGKeyboard::active() || FGIntrusion::active() || testSteps){
     Serial.println("[UI TEST] busy: end run, close settings or stop current test first");return;
   }
   const char* name=cmd+5;
+  if(!strcmp(name,"green")){
+    Serial.printf("[LED TEST] GREEN GPIO=%u enabled=%s (2s)\n",(unsigned)CYD_LED_GREEN,FGPlugins::ledEnabled()?"YES":"NO");
+    if(FGPlugins::ledEnabled()){pinMode(CYD_LED_GREEN,OUTPUT);handshakeLedUntil=millis()+2000UL;digitalWrite(CYD_LED_GREEN,LOW);}
+    return;
+  }
   if(!strcmp(name,"moods")||!strcmp(name,"all")){
     testAll=!strcmp(name,"all");testGroup=0;startUiTest(moodTests,sizeof(moodTests)/sizeof(*moodTests));return;}
   if(!strcmp(name,"dialogue")){startUiTest(dialogueTests,sizeof(dialogueTests)/sizeof(*dialogueTests));return;}
@@ -928,9 +933,13 @@ void loop() {
 #endif
   );
   if (FGIntrusion::tick(tft)) {
-    if(FGIntrusion::takeIceShattered() && FGPlugins::ledEnabled()){
-      handshakeLedUntil=millis()+500UL;
-      digitalWrite(CYD_LED_GREEN,LOW);
+    if(FGIntrusion::takeIceShattered()){
+      Serial.printf("[ICEBREAKER] shatter LED GPIO=%u enabled=%s pulse=500ms\n",(unsigned)CYD_LED_GREEN,FGPlugins::ledEnabled()?"YES":"NO");
+      if(FGPlugins::ledEnabled()){
+        pinMode(CYD_LED_GREEN,OUTPUT);
+        handshakeLedUntil=millis()+500UL;
+        digitalWrite(CYD_LED_GREEN,LOW);
+      }
     }
     if (FGIntrusion::takeoverComplete()) {
       if(FGIntrusion::takeVerifiedIceFinished())FGBehavior::iceCompleted();
