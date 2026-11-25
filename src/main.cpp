@@ -594,9 +594,33 @@ void setup() {
   tft.drawRect(3,3,314,234,C_FG);
   tft.setTextColor(C_FG,C_BG);
   tft.drawCentreString("CYBERDECK // BOOT",160,16,2);
-  tft.setTextColor(C_WHITE,C_BG);
-  tft.drawCentreString(FGDeck::operatorName(),160,42,2);
-  tft.drawCentreString(FGDeck::name(),160,64,2);
+  // Cosmetic auto-login: no real password is read, stored or authenticated.
+  auto blinkCursor=[&](int x,int y,uint8_t cycles) {
+    for(uint8_t i=0;i<cycles;++i){
+      tft.fillRect(x,y+2,7,13,C_FG); delay(230);
+      tft.fillRect(x,y+2,7,13,C_BG); delay(230);
+    }
+  };
+  auto typePrompt=[&](const char* prompt,const char* value,int y) {
+    tft.setTextColor(C_FG,C_BG);
+    tft.drawString(prompt,18,y,2);
+    const int start=18+tft.textWidth(prompt,2);
+    blinkCursor(start,y,2);
+    char typed[21]={};
+    for(size_t i=0;value[i] && i<sizeof(typed)-1;++i){
+      typed[i]=value[i];typed[i+1]=0;
+      tft.setTextColor(C_WHITE,C_BG);
+      tft.drawString(typed,start,y,2);
+      const int x=start+tft.textWidth(typed,2);
+      tft.fillRect(x,y+2,7,13,C_FG);
+      delay(100);
+      tft.fillRect(x,y+2,7,13,C_BG);
+    }
+    blinkCursor(start+tft.textWidth(typed,2),y,1);
+  };
+  typePrompt("LOGIN: ",FGDeck::operatorName(),40);
+  typePrompt("PASSWORD: ","******",62);
+  blinkCursor(20,86,1);
   tft.drawRect(18,90,284,14,C_FG);
   constexpr uint8_t bootSteps=10;
   const char* history[5]={};
