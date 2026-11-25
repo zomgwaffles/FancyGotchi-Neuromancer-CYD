@@ -593,7 +593,28 @@ void setup() {
   tft.fillScreen(C_BG);
   tft.drawRect(3,3,314,234,C_FG);
   tft.setTextColor(C_FG,C_BG);
-  tft.drawCentreString("CYBERDECK // BOOT",160,16,2);
+  // ASCII mark sampled from the supplied Ono-Sendai emblem (16 x 12 cells).
+  // Font 1 uses 6 x 8 cells: a 96 x 96 circular mark, no bitmap or heap buffer.
+  static const char* const onoSendai[] = {
+    "    .+###.+     ",
+    "  .######+#+#.  ",
+    " .####+##+#+##. ",
+    " ##++#+##+#.+## ",
+    "+## .#+##+#. ##+",
+    "##+ .#+##+#. +##",
+    "##+ .#+##+#. +##",
+    "+## .#+##+#. ##+",
+    " ##+.#+##+#.+## ",
+    " .##+#+##+####. ",
+    "  .#+#+######.  ",
+    "     +.###+.    "
+  };
+  for(uint8_t i=0;i<12;++i)tft.drawString(onoSendai[i],18,8+i*8,1);
+  tft.drawCentreString("O N O - S E N D A I",211,22,1);
+  tft.drawCentreString("GRID RUNNER",211,42,2);
+  tft.setTextColor(C_WHITE,C_BG);
+  tft.drawCentreString("v0.15",211,65,1);
+  tft.setTextColor(C_FG,C_BG);
   // Cosmetic auto-login: no real password is read, stored or authenticated.
   auto blinkCursor=[&](int x,int y,uint8_t cycles) {
     for(uint8_t i=0;i<cycles;++i){
@@ -618,10 +639,11 @@ void setup() {
     }
     blinkCursor(start+tft.textWidth(typed,2),y,1);
   };
-  typePrompt("LOGIN: ",FGDeck::operatorName(),40);
-  typePrompt("PASSWORD: ","******",62);
-  blinkCursor(20,86,1);
-  tft.drawRect(18,90,284,14,C_FG);
+  typePrompt("LOGIN: ",FGDeck::operatorName(),108);
+  typePrompt("PASSWORD: ","******",130);
+  blinkCursor(20,150,1);
+  tft.fillRect(18,150,10,15,C_BG);
+  tft.drawRect(18,166,284,12,C_FG);
   constexpr uint8_t bootSteps=10;
   const char* history[5]={};
   uint8_t step=0;
@@ -629,12 +651,12 @@ void setup() {
     for(int i=0;i<4;++i)history[i]=history[i+1];
     history[4]=line;
     ++step;
-    tft.fillRect(20,92,280*step/bootSteps,10,C_FG);
-    tft.fillRect(15,116,290,85,C_BG);
+    tft.fillRect(20,168,280*step/bootSteps,8,C_FG);
+    tft.fillRect(15,181,290,40,C_BG);
     tft.setTextColor(C_FG,C_BG);
     for(int i=0;i<5;++i)if(history[i]){
-      tft.drawString(">",18,118+i*16,1);
-      tft.drawString(history[i],32,118+i*16,1);
+      tft.drawString(">",18,181+i*8,1);
+      tft.drawString(history[i],32,181+i*8,1);
     }
     delay(450);
   };
@@ -660,7 +682,7 @@ void setup() {
   bootLine("TUNING GHOST FREQUENCIES...");
   bootLine("JACKING INTO THE GRID...");
   tft.setTextColor(coreReady?C_FG:C_WHITE,C_BG);
-  tft.drawCentreString(coreReady?"SYSTEM ONLINE":"SYSTEM / RF OFFLINE",160,216,2);
+  tft.drawCentreString(coreReady?"SYSTEM ONLINE":"SYSTEM / RF OFFLINE",160,224,1);
   delay(1500);
   renderFrame();
   renderChanged();
