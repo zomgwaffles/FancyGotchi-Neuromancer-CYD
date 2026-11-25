@@ -332,6 +332,12 @@ static void renderSettings() {
   wasSettings=true;
 }
 
+// Shared SD status for all HUD readouts; PCAP need not be enabled.
+static const char* hudSDStatus(const FGStorageStats& capture,const FGAPDB::Status& db){
+  if(capture.errors>0 || db.ioErrors>0)return "ERR";
+  return (capture.present || db.mounted)?"OK":"--";
+}
+
 static void renderChanged() {
   if (FGKeyboard::active()) { FGKeyboard::draw(tft); return; }
   if (FGPlugins::inSettings()) { renderSettings(); return; }
@@ -419,7 +425,7 @@ static void renderChanged() {
         break;
       default:
         drawLayoutText(LT_rf_storage_name,"STORAGE");
-        drawLayoutFormat(LT_rf_storage_sd,"SD : %s",sd.present?"OK":"--");
+        drawLayoutFormat(LT_rf_storage_sd,"SD : %s",hudSDStatus(sd,db));
         drawLayoutFormat(LT_rf_storage_log,"LOG : %s",sd.enabled?"ON":"OFF");
         drawLayoutFormat(LT_rf_storage_saved,"SAVED : %lu",(unsigned long)sd.saved);
         drawLayoutFormat(LT_rf_storage_errors,"ERRORS : %lu",(unsigned long)sd.errors);
@@ -502,9 +508,8 @@ static void renderChanged() {
   // Independently positioned/hideable footer telemetry.
   const auto footerSD=FGStorage::snapshot();
   const auto footerDB=FGAPDB::status();
-  const bool sdFault=footerSD.errors>0 || footerDB.ioErrors>0;
   drawLayoutFormat(LT_footer_ch,"CH:%02u",(unsigned)state.channel);
-  drawLayoutFormat(LT_footer_sd,"SD:%s",sdFault?"ERR":((footerSD.present||footerDB.mounted)?"OK":"--"));
+  drawLayoutFormat(LT_footer_sd,"SD:%s",hudSDStatus(footerSD,footerDB));
   drawLayoutFormat(LT_footer_mem,"MEM:%luK",(unsigned long)(ESP.getFreeHeap()/1024UL));
 }
 
