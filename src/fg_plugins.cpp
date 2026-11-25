@@ -13,8 +13,8 @@
 
 namespace {
 constexpr uint8_t PIN_BL = 21;
-constexpr uint8_t PAGE_COUNT = 10;
-constexpr uint8_t SETTINGS_COUNT = 10;
+constexpr uint8_t PAGE_COUNT = 5;
+constexpr uint8_t SETTINGS_COUNT = 3;
 constexpr uint8_t BRIGHTNESS_COUNT = 3;
 uint8_t activeHop = 0;
 bool useMoods = true;
@@ -49,7 +49,7 @@ namespace FGPlugins {
 void begin() {
   if (prefs.begin("fg-neuro", false)) {
     const uint8_t savedPage=prefs.getUChar("page", 0);
-    activePage = savedPage==10 ? 9 : (savedPage==9 ? 0 : savedPage % PAGE_COUNT);
+    activePage = savedPage < PAGE_COUNT ? savedPage : 0;
     activeBrightness = prefs.getUChar("bright", 0) % BRIGHTNESS_COUNT;
     activeHop = prefs.getUChar("hop", 0) % 3;
     useMoods = prefs.getBool("moods", true);
@@ -81,39 +81,42 @@ void cycleBrightness() {
   save();
   Serial.printf("[PLUGIN] brightness=%u%%\n", brightnessPercent());
 }
+// SYSTEM category pages: RADIO, CAPTURE, DISPLAY, WEB, DECK.
+static uint8_t optionCount() {
+  switch(activePage) {case 0:return 1;case 1:return 2;case 2:return 3;case 3:return 1;default:return 2;}
+}
 void settingsNext() {
-  // Ten entries 0..9 (9 = EXIT).
-  selected = (uint8_t)((selected + 1) % SETTINGS_COUNT);
-  Serial.printf("[SETTINGS] selected=%u/%u (exit=9)\n",
-                (unsigned)selected, (unsigned)(SETTINGS_COUNT - 1));
+  selected=(selected+1)%optionCount();
 }
 void closeSettings() {
-  if (!settingsOpen) return;
-  settingsOpen = false;
-  selected = 0;
-  Serial.println("[SETTINGS] close (long hold or EXIT)");
+  settingsOpen=false;selected=0;
+  Serial.println("[SETTINGS] return to category");
 }
 bool settingsHold() {
-  switch (selected) {
-    case 0: activeBrightness = (activeBrightness + 1) % BRIGHTNESS_COUNT; setBrightness(); break;
-    case 1: activeHop = (activeHop + 1) % 3; FGCore::setHopInterval(HOP_LEVELS[activeHop]); break;
-    case 2: useMoods = !useMoods; break;
-    case 3: useLed = !useLed; break;
-    case 4: useLogging = !useLogging; FGStorage::setEnabled(useLogging); break;
-    case 5: useWeb = !FGWeb::active();
-            if (useWeb && !FGWeb::start()) useWeb = false;
-            if (!useWeb) FGWeb::stop();
-            break;
-    case 6: FGIntrusion::setEnabled(!FGIntrusion::enabled()); break;
-    case 7: keyboardRequested = true; break; // DECK
-    case 8: keyboardRequested = true; break; // OPERATOR
-    case 9: closeSettings(); return true;
+  switch(activePage) {
+    case 0: activeHop=(activeHop+1)%3;FGCore::setHopInterval(HOP_LEVELS[activeHop]);break;
+    case 1:
+      if(selected==0){useLogging=!useLogging;FGStorage::setEnabled(useLogging);}
+      else FGIntrusion::setEnabled(!FGIntrusion::enabled());
+      break;
+    case 2:
+      if(selected==0){activeBrightness=(activeBrightness+1)%BRIGHTNESS_COUNT;setBrightness();}
+      else if(selected==1)useMoods=!useMoods;
+      else useLed=!useLed;
+      break;
+    case 3:
+      useWeb=!FGWeb::active();
+      if(useWeb&&!FGWeb::start())useWeb=false;
+      if(!useWeb)FGWeb::stop();
+      break;
+    case 4: keyboardRequested=true;break;
   }
-  save(); Serial.printf("[SETTINGS] updated=%u\n", selected); return false;
+  save();
+  return false;
 }
 bool consumeKeyboardRequest() { bool requested=keyboardRequested; keyboardRequested=false; return requested; }
 bool inSettings() { return settingsOpen; }
-void openSettings() { settingsOpen = true; selected = 0; Serial.println("[SETTINGS] open items=10 (0..9)"); }
+void openSettings() { settingsOpen = true; selected = 0; Serial.printf("[SETTINGS] category=%u options=%u\\n",(unsigned)activePage,(unsigned)optionCount()); }
 uint8_t settingsSelection() { return selected; }
 uint16_t hopMs() { return HOP_LEVELS[activeHop]; }
 bool moodsEnabled() { return useMoods; }
@@ -122,119 +125,39 @@ bool loggingEnabled() { return useLogging; }
 uint8_t page() { return activePage; }
 uint8_t brightnessPercent() { return (uint16_t)LEVELS[activeBrightness] * 100 / 255; }
 FGPluginView render(const FGSnapshot& s) {
+  (void)s;
   FGPluginView view{};
-  switch (activePage) {
+  switch(activePage) {
     case 0:
-      snprintf(view.title, sizeof(view.title), "SIGNAL");
-      snprintf(view.line1, sizeof(view.line1), "ACTIVE : %u  CH : %02u",
-               (unsigned)s.activeStations, (unsigned)s.channel);
-      snprintf(view.line2, sizeof(view.line2), "PROCESSED : %lu", (unsigned long)s.frames);
-      snprintf(view.line3, sizeof(view.line3), "DOMINATE : %.9s",
-               s.strongestSSID[0] ? s.strongestSSID : "(hidden)");
+      snprintf(view.title,sizeof(view.title),"RADIO");
+      snprintf(view.line1,sizeof(view.line1),"HOP : %ums",(unsigned)hopMs());
+      snprintf(view.line2,sizeof(view.line2),"CHANNEL : AUTO");
+      snprintf(view.line3,sizeof(view.line3),"HOLD : CONFIGURE");
       break;
     case 1:
-      snprintf(view.title, sizeof(view.title), "TRAFFIC");
-      snprintf(view.line1, sizeof(view.line1), "FRAMES : %lu", (unsigned long)s.dataFrames);
-      snprintf(view.line2, sizeof(view.line2), "BEACON : %lu", (unsigned long)s.beacons);
-      snprintf(view.line3, sizeof(view.line3), "UNIQUE TOT : %u",
-               (unsigned)s.uniqueStations);
+      snprintf(view.title,sizeof(view.title),"CAPTURE");
+      snprintf(view.line1,sizeof(view.line1),"PCAP : %s",useLogging?"ON":"OFF");
+      snprintf(view.line2,sizeof(view.line2),"ICE : %s",FGIntrusion::enabled()?"ON":"OFF");
+      snprintf(view.line3,sizeof(view.line3),"HOLD : CONFIGURE");
       break;
-    case 2: {
-      const auto wd=FGWardrive::status();
-      snprintf(view.title, sizeof(view.title), "DECK");
-      if (FGDeck::temperatureAvailable())
-        snprintf(view.line1,sizeof(view.line1),"CHIP : %.1f C",(double)FGDeck::temperatureC());
-      else snprintf(view.line1,sizeof(view.line1),"CHIP : N/A");
-      if(wd.validFix){
-        snprintf(view.line2,sizeof(view.line2),"LAT : %.6f",wd.latitude);
-        snprintf(view.line3,sizeof(view.line3),"LON : %.6f",wd.longitude);
-      } else {
-        snprintf(view.line2,sizeof(view.line2),"LAT : NO FIX");
-        snprintf(view.line3,sizeof(view.line3),"LON : NO FIX");
-      }
+    case 2:
+      snprintf(view.title,sizeof(view.title),"DISPLAY");
+      snprintf(view.line1,sizeof(view.line1),"BRIGHT : %u%%",(unsigned)brightnessPercent());
+      snprintf(view.line2,sizeof(view.line2),"MOODS : %s",useMoods?"ON":"OFF");
+      snprintf(view.line3,sizeof(view.line3),"LED : %s",useLed?"ON":"OFF");
       break;
-    }
-    case 3: {
-      const FGStorageStats st=FGStorage::snapshot();
-      snprintf(view.title, sizeof(view.title), "PACKETS");
-      snprintf(view.line1, sizeof(view.line1), "EAPOL : %lu", (unsigned long)s.eapolObserved);
-      const auto hs=FGHandshake::status();
-      snprintf(view.line2,sizeof(view.line2),"PCAP:%lu  4WAY:%lu",
-               (unsigned long)st.saved,(unsigned long)hs.complete);
-      snprintf(view.line3,sizeof(view.line3),"PART:%lu SD:%s LOG:%s",
-               (unsigned long)hs.partial, st.present?"OK":"--", st.enabled?"ON":"OFF");
+    case 3:
+      snprintf(view.title,sizeof(view.title),"WEB");
+      snprintf(view.line1,sizeof(view.line1),"DASHBOARD : %s",FGWeb::active()?"ON":"OFF");
+      snprintf(view.line2,sizeof(view.line2),"IP : %.22s",FGWeb::active()?FGWeb::address():"--");
+      snprintf(view.line3,sizeof(view.line3),"HOLD : CONFIGURE");
       break;
-    }
-    case 4:
-      snprintf(view.title, sizeof(view.title), "WEB");
-      snprintf(view.line1, sizeof(view.line1), "WEB : %s", FGWeb::active() ? "ON" : "OFF");
-      snprintf(view.line2, sizeof(view.line2), "IP : %s", FGWeb::active() ? FGWeb::address() : "--");
-      snprintf(view.line3, sizeof(view.line3), "HOLD : SETTINGS");
+    default:
+      snprintf(view.title,sizeof(view.title),"DECK");
+      snprintf(view.line1,sizeof(view.line1),"NAME : %.22s",FGDeck::name());
+      snprintf(view.line2,sizeof(view.line2),"USER : %.22s",FGDeck::operatorName());
+      snprintf(view.line3,sizeof(view.line3),"HOLD : CONFIGURE");
       break;
-    case 5:
-      snprintf(view.title, sizeof(view.title), "SETTINGS");
-      snprintf(view.line1, sizeof(view.line1), "HOLD : OPEN SETTINGS");
-      snprintf(view.line2, sizeof(view.line2), "HOP : %ums", (unsigned)hopMs());
-      snprintf(view.line3, sizeof(view.line3), "TAP : NEXT PAGE");
-      break;
-    case 6: {
-      const auto apdb=FGAPDB::status();
-      snprintf(view.title, sizeof(view.title), "DATABASE");
-      snprintf(view.line1, sizeof(view.line1), "SD UNIQUE : %lu", (unsigned long)apdb.uniqueCommitted);
-      snprintf(view.line2, sizeof(view.line2), "AP CACHE : %u", (unsigned)s.uniqueAPs);
-      snprintf(view.line3, sizeof(view.line3), "SD ERR:%lu DROP:%lu",(unsigned long)apdb.ioErrors,(unsigned long)apdb.queueDrops);
-      break;
-    }
-    case 7: {
-      FGAccessPoint aps[16] = {};
-      size_t count=FGCore::copyAccessPoints(aps,16,true);
-      snprintf(view.title,sizeof(view.title),"INTEL");
-      if (!count) {
-        snprintf(view.line1,sizeof(view.line1),"NO ACTIVE AP");
-        snprintf(view.line2,sizeof(view.line2),"WAIT FOR BEACONS");
-        snprintf(view.line3,sizeof(view.line3),"HOLD : NEXT AP");
-      } else {
-        const FGAccessPoint &ap=aps[intelIndex%count];
-        snprintf(view.line1,sizeof(view.line1),"%.18s",ap.ssid[0]?ap.ssid:"(hidden)");
-        snprintf(view.line2,sizeof(view.line2),"CH:%02u  RSSI:%d",(unsigned)ap.channel,(int)ap.rssi);
-        snprintf(view.line3,sizeof(view.line3),"%02X:%02X:%02X:%02X:%02X:%02X",
-          ap.bssid[0],ap.bssid[1],ap.bssid[2],ap.bssid[3],ap.bssid[4],ap.bssid[5]);
-      }
-      break;
-    }
-    case 8: {
-      // AP distribution, NOT airtime occupancy or channel utilization.
-      static FGAccessPoint aps[128];
-      size_t count=FGCore::copyAccessPoints(aps,128,true);
-      uint16_t ch[11]={};
-      for(size_t i=0;i<count;i++) if(aps[i].channel>=1 && aps[i].channel<=11) ch[aps[i].channel-1]++;
-      snprintf(view.title,sizeof(view.title),"SCANNER");
-      snprintf(view.line1,sizeof(view.line1),"CH01-04:%u %u %u %u",ch[0],ch[1],ch[2],ch[3]);
-      snprintf(view.line2,sizeof(view.line2),"CH05-08:%u %u %u %u",ch[4],ch[5],ch[6],ch[7]);
-      snprintf(view.line3,sizeof(view.line3),"09:%u 10:%u 11:%u",ch[8],ch[9],ch[10]);
-      break;
-    }
-    case 9: {
-      const auto fs=FGFiles::snapshot();
-      snprintf(view.title,sizeof(view.title),"FILES");
-      if (!fs.present) {
-        snprintf(view.line1,sizeof(view.line1),"SD : NOT READY");
-        snprintf(view.line2,sizeof(view.line2),"LOGS : UNAVAILABLE");
-        snprintf(view.line3,sizeof(view.line3),"LONG HOLD : RETRY");
-      } else if (!fs.count) {
-        snprintf(view.line1,sizeof(view.line1),"NO PCAP/CSV FILES");
-        snprintf(view.line2,sizeof(view.line2),"SD FREE:%llu MB",(unsigned long long)((fs.cardBytes>=fs.usedBytes?(fs.cardBytes-fs.usedBytes):0)/1048576ULL));
-        snprintf(view.line3,sizeof(view.line3),"LONG HOLD : RESCAN");
-      } else {
-        FGFiles::Entry e{};
-        if(FGFiles::selected(e)) {
-          snprintf(view.line1,sizeof(view.line1),"%.22s",e.name);
-          snprintf(view.line2,sizeof(view.line2),"DATA : %lu KB",(unsigned long)((e.bytes+1023UL)/1024UL));
-          snprintf(view.line3,sizeof(view.line3),"%u/%u FREE:%lluMB",(unsigned)(fs.selected+1),(unsigned)fs.count,(unsigned long long)((fs.cardBytes>=fs.usedBytes?(fs.cardBytes-fs.usedBytes):0)/1048576ULL));
-        }
-      }
-      break;
-    }
   }
   return view;
 }
