@@ -119,6 +119,8 @@ bool commit(File& db,File& idx,const FGAccessPoint& ap) {
   if(!writeAt(idx,0,&h,sizeof(h)))return false;
   idx.flush();
   entries=newHead;
+  ++st.newThisBoot;
+  if(ap.openNetwork) ++st.openNewThisBoot;
   st.uniqueCommitted=entries;st.recordsCommitted=entries;
   if(entries==1 || entries%100==0)
     Serial.printf("[APDB] committed unique=%lu\n",(unsigned long)entries);
