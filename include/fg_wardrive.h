@@ -13,6 +13,7 @@ struct Status {
  uint32_t realObservations=0;
  uint32_t newAPs=0;
  uint32_t lifetimeRuns=0;
+ uint64_t lifetimeCAP=0;
  uint64_t lifetimeElapsedMs=0;
  uint32_t elapsedMs=0; // elapsed wall time of current/most recent real run
  uint32_t errors=0;
