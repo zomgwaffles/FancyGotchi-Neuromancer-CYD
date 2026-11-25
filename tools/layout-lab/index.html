@@ -21,6 +21,14 @@ label{display:block;margin:11px 0 4px;color:#9bd9e2}input,select,button{box-sizi
 <div><label for="color">Text color</label><input id="color" type="color"></div></div>
 <label for="align">Text anchor</label><select id="align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select>
 <label for="portrait">Firmware portrait</label><select id="portrait"></select><label for="page">Plugin sample</label><select id="page"><option>SYSTEM</option><option>RADIO</option><option>TRAFFIC</option><option>CAPTURES</option><option>WEB</option><option>SETTINGS</option><option>SESSION</option><option>NETWORK INTEL</option><option>CHANNEL APs</option><option>CAPTURE FILES</option></select>
+<hr><strong>PLUGIN WORDING EDITOR</strong>
+<p class="tiny">Edit each plugin independently. Switching pages saves your wording automatically. One JSON export includes all ten pages. Your existing layout JSON remains import-compatible.</p>
+<label for="pluginname">Plugin header text</label><input id="pluginname" spellcheck="false" maxlength="128">
+<label for="pluginline1">Plugin row 1</label><input id="pluginline1" spellcheck="false" maxlength="128">
+<label for="pluginline2">Plugin row 2</label><input id="pluginline2" spellcheck="false" maxlength="128">
+<label for="pluginline3">Plugin row 3</label><input id="pluginline3" spellcheck="false" maxlength="128">
+<button id="restorepage">Restore this plugin's wording</button>
+<p class="tiny">These are editable display samples. Firmware telemetry and actual runtime formatting are unchanged until implementation.</p>
 <label for="runstate">Run state</label><select id="runstate"><option value="idle">Stopped</option><option value="running">Running</option></select>
 <label for="gps">GPS status</label><select id="gps"><option value="fix">Fix</option><option value="search">Searching</option><option value="offline">Offline</option></select>
 <p id="warning" class="tiny"></p><p class="tiny">Dynamic sample values are illustrative, not live readings. Label editing does not change underlying firmware data.</p></section></main>
@@ -91,7 +99,7 @@ function sync(){const e=sel();if(!e)return;$('element').value=selected;$('text')
 $('boxsel').onchange=e=>{frameSelected=e.target.value;syncFrame()};
 for(const [key,id] of [['x','bx'],['y','by'],['w','bw'],['h','bh']])$(id).addEventListener('input',()=>{const f=fs(),v=Number($(id).value);if(!Number.isInteger(v))return;f[key]=Math.max(key==='w'||key==='h'?1:0,Math.min(v,key==='x'?319:key==='y'?239:key==='w'?320-f.x:240-f.y));syncFrame()});
 $('element').onchange=e=>{selected=e.target.value;sync()};
-for(const key of ['text','x','y','size','color','align'])$(key).addEventListener('input',()=>{const e=sel();if(!e)return;e.text=$('text').value;e.x=Number($('x').value);e.y=Number($('y').value);e.size=Number($('size').value);e.color=$('color').value;e.align=$('align').value;draw()});
+for(const key of ['text','x','y','size','color','align'])$(key).addEventListener('input',()=>{const e=sel();if(!e)return;e.text=$('text').value;e.x=Number($('x').value);e.y=Number($('y').value);e.size=Number($('size').value);e.color=$('color').value;e.align=$('align').value;if(pluginIds.includes(e.id)){capturePlugin();syncPluginEditor()}draw()});
 const samples={
 'SYSTEM':['CHIP : 42.1 C','LAT : 39.257104','LON : -76.519822'],
 'RADIO':['STA : 4  CH : 06','PK : 156782','TOP : (hidden)'],
@@ -104,8 +112,29 @@ const samples={
 'CHANNEL APs':['CH01-04:4 2 0 3','CH05-08:0 7 0 1','09:0 10:0 11:5'],
 'CAPTURE FILES':['NEURO0001.CSV','SIZE : 72 KB','1/2 FREE:120MB']};
 const aliases={'NETWORK INTEL':'INTEL','CHANNEL APs':'CHANNEL','CAPTURE FILES':'FILES'};
+const pluginIds=['mods.name','mods.line1','mods.line2','mods.line3'];
+const defaultPluginWords=()=>Object.fromEntries(Object.keys(samples).map(name=>[name,[aliases[name]||name,...samples[name]]]));
+let pluginWords=defaultPluginWords();
+function capturePlugin(){
+ if(!pluginWords[plugin])return;
+ pluginWords[plugin]=pluginIds.map(id=>elements.find(e=>e.id===id).text);
+}
+function applyPlugin(name){
+ const words=pluginWords[name]||defaultPluginWords()[name];
+ pluginIds.forEach((id,i)=>{elements.find(e=>e.id===id).text=words[i]});
+ syncPluginEditor();sync();
+}
+function syncPluginEditor(){
+ const words=pluginWords[plugin]||defaultPluginWords()[plugin];
+ ['pluginname','pluginline1','pluginline2','pluginline3'].forEach((id,i)=>$(id).value=words[i]);
+}
+for(const [i,id] of ['pluginname','pluginline1','pluginline2','pluginline3'].entries()){
+ $(id).addEventListener('input',()=>{pluginWords[plugin][i]=$(id).value;elements.find(e=>e.id===pluginIds[i]).text=$(id).value;sync()});
+}
+$('restorepage').onclick=()=>{if(!confirm('Restore wording for '+plugin+' only?'))return;pluginWords[plugin]=defaultPluginWords()[plugin];applyPlugin(plugin)};
+
 const portraitPicker=$('portrait');for(const name of Object.keys(window.NEURO_ART_PREVIEW||{})){const option=document.createElement('option');option.value=name;option.textContent=name;portraitPicker.append(option)}portraitPicker.value=portraitName;portraitPicker.onchange=()=>{portraitName=portraitPicker.value;draw()};
-$('page').onchange=()=>{plugin=$('page').value;const get=id=>elements.find(e=>e.id===id);get('mods.name').text=aliases[plugin]||plugin;['line1','line2','line3'].forEach((id,i)=>get('mods.'+id).text=samples[plugin][i]);sync()};
+$('page').onchange=()=>{capturePlugin();plugin=$('page').value;applyPlugin(plugin)};
 $('runstate').onchange=()=>{run=$('runstate').value;elements.find(e=>e.id==='operator.button').text=run==='running'?'END RUN':'RUN THE GRID';sync()};
 $('gps').onchange=()=>{gps=$('gps').value;draw()};
 function point(ev){const r=canvas.getBoundingClientRect();return {x:Math.round((ev.clientX-r.left)*W/r.width),y:Math.round((ev.clientY-r.top)*H/r.height)}}
@@ -115,9 +144,21 @@ canvas.onpointerup=()=>drag=null;canvas.onpointercancel=()=>drag=null;
 document.addEventListener('keydown',ev=>{if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(ev.key)||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName))return;ev.preventDefault();const e=sel(),n=ev.shiftKey?5:1;e.x=Math.max(0,Math.min(319,e.x+(ev.key==='ArrowRight'?n:ev.key==='ArrowLeft'?-n:0)));e.y=Math.max(0,Math.min(239,e.y+(ev.key==='ArrowDown'?n:ev.key==='ArrowUp'?-n:0)));sync()});
 function download(name,data,type){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 $('png').onclick=()=>{const a=document.createElement('a');a.href=canvas.toDataURL('image/png');a.download='neuromancer-layout-preview.png';a.click()};
-$('json').onclick=()=>download('neuromancer-layout.json',JSON.stringify({schema:'neuromancer-layout-lab-v0.1',width:320,height:240,elements,frames,plugin,run,gps,portraitName},null,2),'application/json');
+$('json').onclick=()=>{capturePlugin();download('neuromancer-layout.json',JSON.stringify({schema:'neuromancer-layout-lab-v0.1',width:320,height:240,elements,frames,plugin,pluginWords,run,gps,portraitName},null,2),'application/json')};
 $('load').onclick=()=>$('file').click();
-$('file').onchange=async ev=>{try{const d=JSON.parse(await ev.target.files[0].text());if(d.schema!=='neuromancer-layout-lab-v0.1'||!Array.isArray(d.elements)||d.width!==320||d.height!==240)throw Error('Unsupported layout JSON');const expected=baseline.map(e=>e.id).sort().join('|');if(d.elements.map(e=>e.id).sort().join('|')!==expected)throw Error('Element IDs differ from baseline');for(const e of d.elements){if(typeof e.text!=='string'||e.text.length>128||!Number.isInteger(e.x)||!Number.isInteger(e.y)||e.x<0||e.x>319||e.y<0||e.y>239||![1,2,3,4].includes(e.size)||!/^#[0-9a-f]{6}$/i.test(e.color)||!['left','right','center'].includes(e.align))throw Error('Invalid element '+e.id)}if(d.frames!==undefined){if(!Array.isArray(d.frames)||d.frames.map(f=>f.id).sort().join('|')!==baseFrames.map(f=>f.id).sort().join('|'))throw Error('Frame IDs differ from baseline');for(const f of d.frames){if(!['x','y','w','h'].every(k=>Number.isInteger(f[k]))||f.x<0||f.y<0||f.w<1||f.h<1||f.x+f.w>320||f.y+f.h>240||!/^#[0-9a-f]{6}$/i.test(f.color))throw Error('Invalid frame '+f.id)}frames=d.frames}else frames=structuredClone(baseFrames);frameSelected='operator.frame';elements=d.elements;plugin=d.plugin||'SYSTEM';run=d.run||'idle';gps=d.gps||'fix';portraitName=window.NEURO_ART_PREVIEW?.[d.portraitName]?d.portraitName:'awake';$('portrait').value=portraitName;$('page').value=plugin;$('runstate').value=run;$('gps').value=gps;selected='operator.title';refresh()}catch(err){alert('Import failed: '+err.message)}ev.target.value=''};
-$('reset').onclick=()=>{if(!confirm('Reset all edits to firmware-derived baseline?'))return;elements=structuredClone(baseline);frames=structuredClone(baseFrames);frameSelected='operator.frame';plugin='SYSTEM';run='idle';gps='fix';portraitName='awake';$('portrait').value=portraitName;$('page').value=plugin;$('runstate').value=run;$('gps').value=gps;selected='operator.title';refresh()};
-refresh();
+$('file').onchange=async ev=>{try{const d=JSON.parse(await ev.target.files[0].text());if(d.schema!=='neuromancer-layout-lab-v0.1'||!Array.isArray(d.elements)||d.width!==320||d.height!==240)throw Error('Unsupported layout JSON');const expected=baseline.map(e=>e.id).sort().join('|');if(d.elements.map(e=>e.id).sort().join('|')!==expected)throw Error('Element IDs differ from baseline');for(const e of d.elements){if(typeof e.text!=='string'||e.text.length>128||!Number.isInteger(e.x)||!Number.isInteger(e.y)||e.x<0||e.x>319||e.y<0||e.y>239||![1,2,3,4].includes(e.size)||!/^#[0-9a-f]{6}$/i.test(e.color)||!['left','right','center'].includes(e.align))throw Error('Invalid element '+e.id)}if(d.frames!==undefined){if(!Array.isArray(d.frames)||d.frames.map(f=>f.id).sort().join('|')!==baseFrames.map(f=>f.id).sort().join('|'))throw Error('Frame IDs differ from baseline');for(const f of d.frames){if(!['x','y','w','h'].every(k=>Number.isInteger(f[k]))||f.x<0||f.y<0||f.w<1||f.h<1||f.x+f.w>320||f.y+f.h>240||!/^#[0-9a-f]{6}$/i.test(f.color))throw Error('Invalid frame '+f.id)}frames=d.frames}else frames=structuredClone(baseFrames);frameSelected='operator.frame';elements=d.elements;plugin=d.plugin||'SYSTEM';
+ if(!samples[plugin])throw Error('Unknown plugin '+plugin);
+ if(d.pluginWords!==undefined){
+  if(!d.pluginWords||typeof d.pluginWords!=='object'||Array.isArray(d.pluginWords))throw Error('Invalid plugin wording map');
+  for(const [name,words] of Object.entries(d.pluginWords)){
+   if(!samples[name]||!Array.isArray(words)||words.length!==4||words.some(w=>typeof w!=='string'||w.length>128))throw Error('Invalid plugin wording '+name);
+  }
+  pluginWords={...defaultPluginWords(),...d.pluginWords};
+ }else{
+  pluginWords=defaultPluginWords();
+  pluginWords[plugin]=pluginIds.map(id=>elements.find(e=>e.id===id).text);
+ }
+ run=d.run||'idle';gps=d.gps||'fix';portraitName=window.NEURO_ART_PREVIEW?.[d.portraitName]?d.portraitName:'awake';$('portrait').value=portraitName;$('page').value=plugin;$('runstate').value=run;$('gps').value=gps;selected='operator.title';refresh();syncPluginEditor()}catch(err){alert('Import failed: '+err.message)}ev.target.value=''};
+$('reset').onclick=()=>{if(!confirm('Reset all edits to firmware-derived baseline?'))return;elements=structuredClone(baseline);frames=structuredClone(baseFrames);frameSelected='operator.frame';plugin='SYSTEM';pluginWords=defaultPluginWords();run='idle';gps='fix';portraitName='awake';$('portrait').value=portraitName;$('page').value=plugin;$('runstate').value=run;$('gps').value=gps;selected='operator.title';refresh();syncPluginEditor()};
+refresh();syncPluginEditor();
 </script></body></html>
