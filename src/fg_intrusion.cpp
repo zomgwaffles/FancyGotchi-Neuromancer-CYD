@@ -25,8 +25,8 @@ uint32_t selectionCount[4] = {};
 constexpr uint16_t CYAN = TFT_CYAN;
 constexpr uint16_t DIM = 0x4A69;
 constexpr uint32_t FRAME_MS = 70;
-constexpr uint32_t WARNING_MS = 650;
-constexpr int WINDOW_X=12, WINDOW_Y=12, WINDOW_W=296, WINDOW_H=216;
+constexpr uint32_t WARNING_MS = 1200;
+constexpr int WINDOW_X=36, WINDOW_Y=32, WINDOW_W=248, WINDOW_H=176;
 constexpr uint8_t FRAME_COUNT = 4;
 constexpr uint32_t INTRUSION_HOLD_MS = 12000;
 constexpr uint32_t ICE_HOLD_MS = 1400; // Short success reveal; dissolve follows
@@ -113,16 +113,21 @@ void drawFull(TFT_eSPI& tft) {
   if(portrait>=0) {
     const auto& p=FG_INTRUSION_PORTRAITS[portrait];
     // Clip oversized art to its dedicated portrait region.
-    tft.setViewport(WINDOW_X+7,WINDOW_Y+39,91,140,true);
-    bitmap(tft,p.bits,p.w,p.h,0,0,CYAN);
+    tft.setViewport(WINDOW_X+7,WINDOW_Y+32,76,116,true);
+    const float scale=min(76.0f/p.w,116.0f/p.h);
+    const int dw=max(1,(int)(p.w*scale)), dh=max(1,(int)(p.h*scale));
+    for(int y=0;y<dh;++y) for(int x=0;x<dw;++x){
+      const int pos=(y*p.h/dh)*p.w+x*p.w/dw;
+      if(pgm_read_byte(p.bits+pos/8)&(0x80>>(pos%8)))tft.drawPixel((76-dw)/2+x,(116-dh)/2+y,CYAN);
+    }
     tft.resetViewport();
   }
-  tft.drawFastVLine(WINDOW_X+105,WINDOW_Y+37,147,DIM);
+  tft.drawFastVLine(WINDOW_X+88,WINDOW_Y+32,117,DIM);
   tft.setTextColor(TFT_WHITE,TFT_BLACK);
-  const int x=WINDOW_X+115,maxW=WINDOW_W-128,lineHeight=20;
+  const int x=WINDOW_X+96,maxW=WINDOW_W-104,lineHeight=12;
   char copy[sizeof(line)];
   strncpy(copy,line,sizeof(copy)-1);copy[sizeof(copy)-1]=0;
-  int y=WINDOW_Y+49;char* ptr=copy;
+  int y=WINDOW_Y+35;char* ptr=copy;
   while(*ptr && y<WINDOW_Y+WINDOW_H-35) {
     while(*ptr==' ')++ptr;
     if(!*ptr)break;
@@ -130,13 +135,13 @@ void drawFull(TFT_eSPI& tft) {
     while(ptr[len]){
       if(ptr[len]==' ')lastSpace=len;
       const char old=ptr[len+1];ptr[len+1]=0;
-      const int w=tft.textWidth(ptr,2);ptr[len+1]=old;
+      const int w=tft.textWidth(ptr,1);ptr[len+1]=old;
       if(w>maxW)break;
       ++len;
     }
     if(ptr[len]&&lastSpace>0)len=lastSpace;
     if(len<1)len=1;
-    char saved=ptr[len];ptr[len]=0;tft.drawString(ptr,x,y,2);
+    char saved=ptr[len];ptr[len]=0;tft.drawString(ptr,x,y,1);
     ptr[len]=saved;ptr+=len;y+=lineHeight;
   }
   tft.drawFastHLine(WINDOW_X+8,WINDOW_Y+WINDOW_H-27,WINDOW_W-16,DIM);
@@ -144,12 +149,22 @@ void drawFull(TFT_eSPI& tft) {
   tft.drawString("EXTERNAL COMMS // NEUROMANCER",WINDOW_X+9,WINDOW_Y+WINDOW_H-19,1);
 }
 void drawWarning(TFT_eSPI& tft, bool red) {
-  // A single brief red alert phase, no full-screen strobe loop.
-  tft.fillRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,red?TFT_RED:TFT_BLACK);
+  (void)red;
+  constexpr uint16_t darkRed=0x3004;
+  tft.fillRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,darkRed);
   tft.drawRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,TFT_RED);
-  tft.setTextColor(red?TFT_BLACK:TFT_RED,red?TFT_RED:TFT_BLACK);
-  tft.drawCentreString("!! INTRUSION DETECTED !!",160,103,2);
-  tft.drawCentreString("UNAUTHORIZED TRANSMISSION",160,126,1);
+  tft.drawRect(WINDOW_X+3,WINDOW_Y+3,WINDOW_W-6,WINDOW_H-6,TFT_RED);
+  tft.fillRect(WINDOW_X+5,WINDOW_Y+5,WINDOW_W-10,23,TFT_RED);
+  tft.setTextColor(TFT_BLACK,TFT_RED);
+  tft.drawString("SECURITY // ALERT",WINDOW_X+10,WINDOW_Y+10,2);
+  tft.drawTriangle(160,76,140,112,180,112,TFT_RED);
+  tft.drawFastVLine(160,87,12,TFT_RED);
+  tft.fillRect(159,103,3,3,TFT_RED);
+  tft.setTextColor(TFT_RED,darkRed);
+  tft.drawCentreString("INTRUSION",160,123,4);
+  tft.setTextColor(TFT_WHITE,darkRed);
+  tft.drawCentreString("UNAUTHORIZED TRANSMISSION",160,155,1);
+  tft.drawFastHLine(WINDOW_X+10,WINDOW_Y+WINDOW_H-20,WINDOW_W-20,TFT_RED);
 }
 void drawHappy(TFT_eSPI& tft) {
   tft.fillScreen(TFT_BLACK);
