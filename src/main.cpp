@@ -167,7 +167,7 @@ static void renderFrame() {
   tft.drawRect(DATA_X, 35, DATA_W, 62, C_DIM);
   tft.drawFastHLine(DATA_X + 1, 52, DATA_W - 2, C_MAGENTA);
   tft.setTextColor(C_FG, C_BG);
-  tft.drawString("WIFI // PASSIVE", DATA_X + 8, 40, 1);
+  tft.drawString("RF // SAT", DATA_X + 8, 40, 1);
   tft.fillRect(DATA_X+DATA_W-8,42,3,3,C_GREEN);
   tft.drawRect(DATA_X, 102, DATA_W, 98, C_DIM);
   tft.drawFastHLine(DATA_X + 1, 125, DATA_W - 2, C_MAGENTA);
