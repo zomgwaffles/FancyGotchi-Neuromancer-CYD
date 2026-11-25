@@ -51,7 +51,7 @@
     {
       "id": "rf.name",
       "text": "OVERVIEW",
-      "x": 211,
+      "x": 191,
       "y": 36,
       "size": 2,
       "color": "#2dffff",
@@ -373,7 +373,7 @@
     },
     "footer.hops": {
       "type": "dynamic",
-      "source": "radio.cycles"
+      "source": "system.footerTelemetry"
     },
     "rf.name": {
       "type": "dynamic",
@@ -398,13 +398,13 @@
       "4WAY : 0"
     ],
     "GPS": [
-      "GPS",
+      "SAT LINK",
       "FIX : YES  SAT : 7",
       "LAT : 39.257104",
       "LON : -76.519822"
     ],
     "RADIO": [
-      "RADIO",
+      "SCANNER",
       "CH : 06  STA : 4",
       "FRAMES : 156782",
       "DROP : 0"
@@ -430,23 +430,22 @@
       "MOODS : ON",
       "LED : ON"
     ],
-    "RADIO CTRL": [
-      "RADIO",
-      "HOP : 250ms",
-      "CAPTURE : ON",
-      "HOLD : CONFIGURE"
-    ],
     "WEB": [
       "WEB",
       "WEB : ON",
       "IP : 192.168.4.1",
       "HOLD : SETTINGS"
-    ],
-    "CAPTURE CTRL": [
-      "CAPTURE",
-      "LOG : ON",
-      "SD : OK",
-      "HOLD : CONFIGURE"
     ]
+  },
+  "footerTelemetry": {
+    "enabled": true,
+    "intervalMs": 3000,
+    "fields": [
+      "H",
+      "CH",
+      "SD",
+      "MEM"
+    ],
+    "alertOverride": true
   }
 }
