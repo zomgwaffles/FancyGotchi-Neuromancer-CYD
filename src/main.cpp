@@ -138,6 +138,8 @@ static char displayedLine2[32] = {};
 static char displayedLine3[32] = {};
 static bool coreReady = false;
 static bool wasSettings = false;
+static uint32_t categoryOpenedAt=0;
+static uint32_t lastCategoryPaint=0;
 static uint8_t lastSettingsSelection = 255;
 static uint8_t lastSettingsSignature = 255;
 static bool lastWebActive = false;
@@ -209,6 +211,8 @@ static void drawPluginRow(int y,const char *value,uint16_t color) {
 }
 
 static void renderSettings() {
+  if(wasSettings && (uint32_t)(millis()-lastCategoryPaint)<250UL)return;
+  lastCategoryPaint=millis();
   const uint8_t category=FGPlugins::page();
   const uint8_t sel=FGPlugins::settingsSelection();
   // Category-specific full-screen editor. No central settings list.
@@ -606,7 +610,7 @@ void loop() {
       const uint8_t selected=FGPlugins::settingsSelection();
       FGPlugins::settingsHold();
       if(FGPlugins::consumeKeyboardRequest())FGKeyboard::open(category==4 && selected==1);
-    }else if(action==FGTouch::Action::LongHold)FGPlugins::closeSettings();
+    }else if(action==FGTouch::Action::LongHold && (uint32_t)(millis()-categoryOpenedAt)>2000UL)FGPlugins::closeSettings();
   } else if(action==FGTouch::Action::Tap) {
     int16_t tx=0,ty=0;
     if(FGTouch::screenPoint(tx,ty)) {
@@ -620,7 +624,7 @@ void loop() {
   } else if(action==FGTouch::Action::Hold) {
     int16_t tx=0,ty=0;
     if(FGTouch::screenPoint(tx,ty)&&tx>=L_MODS.x&&tx<L_MODS.x+L_MODS.w&&ty>=L_MODS.y&&ty<L_MODS.y+L_MODS.h)
-      FGPlugins::openSettings();
+      { FGPlugins::openSettings(); categoryOpenedAt=millis(); }
   }
   if (!FGIntrusion::active()) renderChanged();
   delay(20);
