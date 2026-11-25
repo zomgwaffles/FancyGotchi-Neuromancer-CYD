@@ -152,6 +152,20 @@ static bool lastWebActive = false;
 static char lastSettingsName[21] = {};
 static char lastSettingsOperator[21] = {};
 static uint32_t handshakeLedUntil = 0;
+static uint32_t redTestUntil = 0;
+static bool redOutputOn = false;
+static void updateRedLED(uint32_t now){
+  const bool diagnostic=redTestUntil && (int32_t)(redTestUntil-now)>0;
+  const bool fault=FGIntrusion::faultRedLED();
+  const bool grin=!FGIntrusion::active() && FGBehavior::grinBlinkInverse();
+  const bool lit=FGPlugins::ledEnabled() && (diagnostic || fault || grin);
+  if(lit!=redOutputOn){
+    pinMode(CYD_LED_RED,OUTPUT);
+    Serial.printf("[LED] RED GPIO=%u %s diagnostic=%u fault=%u grin=%u\n",(unsigned)CYD_LED_RED,lit?"ON":"OFF",(unsigned)diagnostic,(unsigned)fault,(unsigned)grin);
+    redOutputOn=lit;
+  }
+  digitalWrite(CYD_LED_RED,lit?LOW:HIGH);
+}
 static uint32_t previousHandshakeComplete = 0;
 // Both real saved-capture events and the diagnostic use this same notification path.
 static void notifyCompletedCapture(bool diagnostic, const char* ap) {
@@ -584,7 +598,7 @@ static void pollCore() {
       handshakeLedUntil && (int32_t)(handshakeLedUntil - now) > 0;
   digitalWrite(CYD_LED_GREEN, captureFlash ? LOW : HIGH);
   // Red LED tracks the same inverse phase as the portrait; never remains latched on.
-  digitalWrite(CYD_LED_RED,(FGPlugins::ledEnabled() && FGIntrusion::faultRedLED()) || (!FGIntrusion::active() && FGBehavior::grinBlinkInverse())?LOW:HIGH);
+  updateRedLED(now);
   FGBehavior::update(state, !FGIntrusion::active());
   if ((uint32_t)(now-lastFaceVariantAt)>=30000UL) {
     faceVariant=!faceVariant; lastFaceVariantAt=now;
@@ -838,13 +852,18 @@ static void tickUiTest(){
   else {stopUiTest();Serial.println("[UI TEST] sequence complete");}
 }
 static void uiTestCommand(const char* cmd){
-  if(!strcmp(cmd,"test help")){Serial.println("test moods | dialogue | incursion | incursions | molly | dixie | wintermute | neuromancer | ice | dissolve | blackice | storage | green | all | stop");return;}
-  if(!strcmp(cmd,"test stop")){stopUiTest();return;}
+  if(!strcmp(cmd,"test help")){Serial.println("test moods | dialogue | incursion | incursions | molly | dixie | wintermute | neuromancer | ice | dissolve | blackice | storage | green | red | all | stop");return;}
+  if(!strcmp(cmd,"test stop")){redTestUntil=0;handshakeLedUntil=0;stopUiTest();updateRedLED(millis());return;}
   if(strncmp(cmd,"test ",5))return;
   if(FGWardrive::status().logging || FGPlugins::inSettings() || FGKeyboard::active() || FGIntrusion::active() || testSteps){
     Serial.println("[UI TEST] busy: end run, close settings or stop current test first");return;
   }
   const char* name=cmd+5;
+  if(!strcmp(name,"red")){
+    Serial.printf("[LED TEST] RED GPIO=%u enabled=%s (2s)\n",(unsigned)CYD_LED_RED,FGPlugins::ledEnabled()?"YES":"NO");
+    if(FGPlugins::ledEnabled()){redTestUntil=millis()+2000UL;pinMode(CYD_LED_RED,OUTPUT);updateRedLED(millis());}
+    return;
+  }
   if(!strcmp(name,"green")){
     Serial.printf("[LED TEST] GREEN GPIO=%u enabled=%s (2s)\n",(unsigned)CYD_LED_GREEN,FGPlugins::ledEnabled()?"YES":"NO");
     if(FGPlugins::ledEnabled()){pinMode(CYD_LED_GREEN,OUTPUT);handshakeLedUntil=millis()+2000UL;digitalWrite(CYD_LED_GREEN,LOW);}
@@ -933,6 +952,7 @@ void loop() {
 #endif
   );
   if (FGIntrusion::tick(tft)) {
+    updateRedLED(millis());
     if(FGIntrusion::takeIceShattered()){
       Serial.printf("[ICEBREAKER] shatter LED GPIO=%u enabled=%s pulse=500ms\n",(unsigned)CYD_LED_GREEN,FGPlugins::ledEnabled()?"YES":"NO");
       if(FGPlugins::ledEnabled()){
