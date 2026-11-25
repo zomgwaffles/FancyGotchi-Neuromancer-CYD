@@ -9,7 +9,8 @@ struct Status {
  double latitude=0, longitude=0;
  uint8_t satellites=0;
  float speedKph=0;
- uint32_t observations=0;
+ uint32_t observations=0; // successfully written WiGLE AP rows for this run
+ uint32_t elapsedMs=0; // elapsed wall time of current/most recent real run
  uint32_t errors=0;
 };
 void begin();
