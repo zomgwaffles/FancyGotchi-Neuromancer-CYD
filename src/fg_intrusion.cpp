@@ -16,6 +16,7 @@ bool ice = false;
 bool simulated = false;
 bool justClosed = false;
 bool verifiedIceFinished=false;
+bool iceShattered=false;
 char target[25] = {};
 char who[25] = {};
 char line[160] = {};
@@ -30,7 +31,7 @@ constexpr uint32_t WARNING_MS = 1200;
 constexpr int WINDOW_X=36, WINDOW_Y=32, WINDOW_W=248, WINDOW_H=176;
 constexpr uint8_t FRAME_COUNT = 4;
 constexpr uint32_t INTRUSION_HOLD_MS = 12000;
-constexpr uint32_t ICE_HOLD_MS = 1400; // Short success reveal; dissolve follows
+constexpr uint32_t ICE_HOLD_MS = 500; // Short success reveal; dissolve follows
 
 void schedule(uint32_t now) { nextAt = now + 120000UL + (esp_random() % 480001UL); }
 
@@ -184,110 +185,109 @@ void drawHappy(TFT_eSPI& tft) {
 
 // ICE uses a separate, centered 164x164 modal instead of the comms takeover.
 // The surrounding HUD is left alone until the existing main-loop repaint on exit.
-constexpr int ICE_X = 78, ICE_Y = 38, ICE_SIZE = 164;
-constexpr int ICE_CX = ICE_X + ICE_SIZE / 2;
-constexpr int ICE_CY = ICE_Y + 78;
-constexpr uint16_t ICE_BLUE = 0x04FF;
-constexpr uint16_t ICE_DARK = 0x0210;
-
-void iceBox(TFT_eSPI& tft, int size) {
-  // Do not clear any pixels outside the final square. The popup grows in place.
-  tft.fillRect(ICE_X, ICE_Y, ICE_SIZE, ICE_SIZE, TFT_BLACK);
-  const int x = ICE_CX - size/2, y = ICE_Y + (ICE_SIZE-size)/2;
-  tft.fillRect(x, y, size, size, ICE_DARK);
-  tft.drawRect(x, y, size, size, TFT_CYAN);
-  if (size >= 120) {
-    tft.drawRect(x+3,y+3,size-6,size-6,TFT_WHITE);
-    tft.setTextColor(TFT_CYAN, ICE_DARK);
-    tft.drawCentreString("ICE // SECURITY",ICE_CX,y+8,1);
-    tft.drawFastHLine(x+12,y+25,size-24,TFT_CYAN);
-  }
+// ICEBREAKER is a presentation-only terminal, not a network attack.
+constexpr int ICE_X=WINDOW_X, ICE_Y=WINDOW_Y, ICE_W=WINDOW_W, ICE_H=WINDOW_H;
+constexpr int ICE_CX=160, ICE_CY=120;
+constexpr uint16_t ICE_BG=0x0845, ICE_EDGE=0x9FFF, ICE_DEEP=0x1370;
+constexpr uint16_t ICE_MID=0x4DFF, ICE_PALE=0xCFFF, ICE_AMBER=0xFD20;
+struct IcePoint {int16_t x,y;};
+// Facets tessellate a single tapered shield; each becomes a separate shard.
+constexpr IcePoint icePoints[]={{0,-49},{-43,-35},{43,-35},{-37,12},{37,12},{-21,35},{21,35},{0,49},{-15,-13},{18,-7},{0,17}};
+struct IceFacet {uint8_t a,b,c;uint16_t color;int8_t vx,vy;};
+constexpr IceFacet facets[]={
+ {0,1,8,ICE_PALE,-3,-4},{0,8,9,ICE_MID,0,-5},{0,9,2,ICE_EDGE,4,-4},
+ {1,3,8,ICE_MID,-5,-1},{2,9,4,ICE_DEEP,5,-1},{8,3,10,ICE_DEEP,-4,1},
+ {8,10,9,ICE_PALE,0,-2},{9,10,4,ICE_MID,4,1},{3,5,10,ICE_EDGE,-4,3},
+ {4,10,6,ICE_PALE,4,3},{5,7,10,ICE_MID,-2,4},{6,10,7,ICE_EDGE,2,4}};
+void iceWindow(TFT_eSPI& tft){
+ tft.fillRect(ICE_X,ICE_Y,ICE_W,ICE_H,ICE_BG);
+ tft.drawRect(ICE_X,ICE_Y,ICE_W,ICE_H,TFT_CYAN);
+ tft.drawRect(ICE_X+2,ICE_Y+2,ICE_W-4,ICE_H-4,ICE_DEEP);
+ tft.fillRect(ICE_X+3,ICE_Y+3,ICE_W-6,25,ICE_DEEP);
+ tft.setTextColor(TFT_WHITE,ICE_DEEP);
+ tft.drawString("CASE // ICEBREAKER",ICE_X+10,ICE_Y+8,2);
+ tft.fillRect(ICE_X+ICE_W-18,ICE_Y+12,6,6,ICE_AMBER);
+ tft.drawFastHLine(ICE_X+8,ICE_Y+ICE_H-27,ICE_W-16,ICE_DEEP);
+ for(int y=ICE_Y+33;y<ICE_Y+ICE_H-30;y+=9)
+   for(int x=ICE_X+12;x<ICE_X+ICE_W-10;x+=12)tft.drawPixel(x,y,ICE_DEEP);
 }
-
-void shard(TFT_eSPI& tft,int ox,int oy,int dx,int dy,uint16_t color) {
-  const int x=ICE_CX+ox+dx, y=ICE_CY+oy+dy;
-  tft.fillTriangle(x-11,y-11,x+10,y-7,x+3,y+10,color);
-  tft.drawLine(x-11,y-11,x+3,y+10,TFT_WHITE);
+void iceBox(TFT_eSPI& tft,int step){
+ if(step==3){iceWindow(tft);return;}
+ tft.fillRect(ICE_X,ICE_Y,ICE_W,ICE_H,TFT_BLACK);
+ const int w=56+step*64,h=40+step*45;
+ tft.drawRect((320-w)/2,(240-h)/2,w,h,TFT_CYAN);
+ tft.drawFastHLine((320-w)/2+3,(240-h)/2+9,w-6,ICE_DEEP);
 }
-
-void iceSequence(TFT_eSPI& tft, uint8_t stage) {
-  // Every fracture frame is rebuilt inside the square; no whole-screen flash.
-  iceBox(tft, ICE_SIZE);
-  const int cx=ICE_CX, cy=ICE_CY;
-  tft.drawRect(cx-45,cy-45,90,90,TFT_CYAN);
-  if(stage<=3) {
-    tft.fillRect(cx-40,cy-40,80,80,ICE_BLUE);
-    tft.drawRect(cx-40,cy-40,80,80,TFT_WHITE);
-    // Inner shield/circuit glyph reads as a security barrier, not a generic box.
-    tft.drawLine(cx,cy-28,cx+25,cy-16,TFT_BLACK);
-    tft.drawLine(cx+25,cy-16,cx+20,cy+20,TFT_BLACK);
-    tft.drawLine(cx+20,cy+20,cx,cy+32,TFT_BLACK);
-    tft.drawLine(cx,cy+32,cx-20,cy+20,TFT_BLACK);
-    tft.drawLine(cx-20,cy+20,cx-25,cy-16,TFT_BLACK);
-    tft.drawLine(cx-25,cy-16,cx,cy-28,TFT_BLACK);
-    if(stage>=1) {
-      tft.drawLine(cx-40,cy-29,cx-8,cy-8,TFT_BLACK);
-      tft.drawLine(cx-8,cy-8,cx+13,cy+9,TFT_WHITE);
-    }
-    if(stage>=2) {
-      tft.drawLine(cx+37,cy-40,cx+8,cy-9,TFT_BLACK);
-      tft.drawLine(cx+8,cy-9,cx-16,cy+35,TFT_BLACK);
-      tft.drawLine(cx-39,cy+23,cx+13,cy+9,TFT_WHITE);
-    }
-    if(stage>=3) {
-      tft.drawLine(cx+35,cy+40,cx-13,cy-10,TFT_BLACK);
-      tft.drawLine(cx-14,cy-40,cx+13,cy+9,TFT_WHITE);
-      tft.drawFastHLine(cx-40,cy+1,80,TFT_BLACK);
-    }
-  } else {
-    // Separation occurs across five frames; individual pieces move outward.
-    const int d=(stage-3)*6;
-    shard(tft,-25,-25,-d,-d,ICE_BLUE);
-    shard(tft,24,-26,d,-d,ICE_BLUE);
-    shard(tft,-25,23,-d,d,ICE_BLUE);
-    shard(tft,23,24,d,d,ICE_BLUE);
-    shard(tft,0,-2,0,-d/2,TFT_WHITE);
-    if(stage>=6) {
-      tft.drawFastHLine(cx-40,cy,80,TFT_WHITE);
-      tft.drawFastVLine(cx,cy-40,80,TFT_WHITE);
-    }
-  }
-  if(stage>=5) {
-    tft.setTextColor(TFT_WHITE,ICE_DARK);
-    tft.drawCentreString("ICE BROKEN",cx,ICE_Y+132,2);
-  } else {
-    tft.setTextColor(TFT_CYAN,ICE_DARK);
-    tft.drawCentreString("BREACH IN PROGRESS",cx,ICE_Y+139,1);
-  }
-  if(simulated) {
-    tft.setTextColor(TFT_WHITE,ICE_DARK);
-    tft.drawCentreString("SIMULATION / NO CAPTURE",cx,ICE_Y+153,1);
-  }
+void facet(TFT_eSPI& tft,const IceFacet& f,int dx,int dy,bool separated){
+ const auto a=icePoints[f.a],b=icePoints[f.b],c=icePoints[f.c];
+ const int ax=ICE_CX+a.x+dx,ay=ICE_CY+a.y+dy;
+ const int bx=ICE_CX+b.x+dx,by=ICE_CY+b.y+dy;
+ const int cx=ICE_CX+c.x+dx,cy=ICE_CY+c.y+dy;
+ tft.fillTriangle(ax,ay,bx,by,cx,cy,f.color);
+ tft.drawTriangle(ax,ay,bx,by,cx,cy,separated?ICE_PALE:ICE_EDGE);
+ // Small frost glints wholly inside each triangular facet.
+ for(int i=1;i<=4;++i){
+   const int x=(ax*(5-i)+bx*i)/5,y=(ay*(5-i)+by*i)/5;
+   tft.drawPixel((x*3+cx)/4,(y*3+cy)/4,TFT_WHITE);
+ }
 }
-
-// Scatter-wipe the finished ICE display in place. Every tile is erased once,
-// in a scrambled but stable order. No full-screen clear or window expansion.
-// The normal HUD is fully rebuilt after the last tile disappears.
-constexpr uint8_t ICE_DISSOLVE_FRAMES = 9;
-constexpr uint32_t ICE_DISSOLVE_FRAME_MS = 75;
-constexpr int ICE_TILE = 12;
-constexpr int ICE_TILES = (ICE_SIZE + ICE_TILE - 1) / ICE_TILE;
-void dissolveIce(TFT_eSPI& tft, uint8_t step) {
-  // Each tile is assigned a pseudo-random removal phase 0..7.
-  // Drawing only newly removed tiles avoids flicker.
-  for (int ty=0; ty<ICE_TILES; ++ty) {
-    for (int tx=0; tx<ICE_TILES; ++tx) {
-      const uint8_t phase = (uint8_t)(((tx * 29) ^ (ty * 43) ^ (tx * ty * 7)) & 7);
-      if (phase != step && step < 8) continue;
-      if (step == 8 && phase < 8) continue; // terminal clear handled by caller
-      const int x = ICE_X + tx * ICE_TILE;
-      const int y = ICE_Y + ty * ICE_TILE;
-      const int w = ((x + ICE_TILE) > (ICE_X + ICE_SIZE)) ? (ICE_X + ICE_SIZE - x) : ICE_TILE;
-      const int h = ((y + ICE_TILE) > (ICE_Y + ICE_SIZE)) ? (ICE_Y + ICE_SIZE - y) : ICE_TILE;
-      if (w>0 && h>0) tft.fillRect(x,y,w,h,TFT_BLACK);
-    }
-  }
-  if (step == 8) tft.fillRect(ICE_X,ICE_Y,ICE_SIZE,ICE_SIZE,TFT_BLACK);
+void crack(TFT_eSPI& tft,int ax,int ay,int bx,int by){
+ tft.drawLine(ICE_CX+ax,ICE_CY+ay,ICE_CX+bx,ICE_CY+by,ICE_BG);
+ tft.drawLine(ICE_CX+ax+1,ICE_CY+ay,ICE_CX+bx+1,ICE_CY+by,TFT_WHITE);
+}
+void iceSequence(TFT_eSPI& tft,uint8_t stage){
+ // Only redraw the working area; terminal chrome stays steady.
+ tft.fillRect(ICE_X+4,ICE_Y+29,ICE_W-8,ICE_H-58,ICE_BG);
+ tft.setViewport(ICE_X+4,ICE_Y+29,ICE_W-8,ICE_H-58,false);
+ for(int y=ICE_Y+33;y<ICE_Y+ICE_H-30;y+=9)
+   for(int x=ICE_X+12;x<ICE_X+ICE_W-10;x+=12)tft.drawPixel(x,y,ICE_DEEP);
+ if(stage<10){
+   for(const auto& f:facets)facet(tft,f,0,0,false);
+   const uint8_t outline[]={0,1,3,5,7,6,4,2,0};
+   for(unsigned i=1;i<sizeof(outline);++i){
+     const auto a=icePoints[outline[i-1]],b=icePoints[outline[i]];
+     tft.drawLine(ICE_CX+a.x,ICE_CY+a.y,ICE_CX+b.x,ICE_CY+b.y,TFT_WHITE);
+   }
+   // Icebreaker scan beam crosses the crystalline shield.
+   if(stage<5){
+     const int y=ICE_CY-43+stage*20;
+     tft.drawFastHLine(ICE_CX-64,y,128,ICE_AMBER);
+     tft.drawFastHLine(ICE_CX-70,y-3,7,ICE_AMBER);
+     tft.drawFastHLine(ICE_CX+63,y-3,7,ICE_AMBER);
+   }else{
+     crack(tft,-43,-35,-19,-18);crack(tft,-19,-18,-6,-4);crack(tft,-6,-4,0,0);
+     if(stage>=6){crack(tft,0,0,18,-7);crack(tft,18,-7,43,-35);}
+     if(stage>=7){crack(tft,0,0,-12,18);crack(tft,-12,18,-21,35);}
+     if(stage>=8){crack(tft,0,0,16,12);crack(tft,16,12,37,12);crack(tft,16,12,21,35);}
+     if(stage>=9){crack(tft,-6,-4,0,-49);crack(tft,0,0,0,49);}
+     tft.drawCircle(ICE_CX,ICE_CY,2+(stage-5),TFT_WHITE);
+   }
+ }else{
+   const int d=stage-9;
+   for(const auto& f:facets)facet(tft,f,f.vx*d*2,f.vy*d*2+d*d/3,true);
+   for(int i=0;i<26;++i){
+     const int vx=(i*37%19)-9,vy=(i*23%13)-6;
+     const int x=ICE_CX+vx*(d+3),y=ICE_CY+vy*(d+3)+d*d/2;
+     tft.fillRect(x,y,(i%3)+1,(i%3)+1,i%2?ICE_EDGE:TFT_WHITE);
+   }
+   if(stage==10){tft.drawFastHLine(ICE_CX-18,ICE_CY,37,TFT_WHITE);tft.drawFastVLine(ICE_CX,ICE_CY-18,37,TFT_WHITE);}
+ }
+ tft.resetViewport();
+ tft.fillRect(ICE_X+5,ICE_Y+ICE_H-25,ICE_W-10,20,ICE_BG);
+ tft.setTextColor(stage>=10?TFT_WHITE:TFT_CYAN,ICE_BG);
+ tft.drawCentreString(stage>=10?"ICE SHATTERED":"ICEBREAKER ACTIVE",ICE_CX,ICE_Y+ICE_H-23,2);
+ if(simulated){tft.setTextColor(ICE_AMBER,ICE_BG);tft.drawString("SIM",ICE_X+9,ICE_Y+ICE_H-13,1);}
+}
+constexpr uint8_t ICE_DISSOLVE_FRAMES=9;
+constexpr uint32_t ICE_DISSOLVE_FRAME_MS=75;
+constexpr int ICE_TILE=12;
+void dissolveIce(TFT_eSPI& tft,uint8_t step){
+ if(step==8){tft.fillRect(ICE_X,ICE_Y,ICE_W,ICE_H,TFT_BLACK);return;}
+ for(int y=0;y<ICE_H;y+=ICE_TILE)for(int x=0;x<ICE_W;x+=ICE_TILE){
+   const int tx=x/ICE_TILE,ty=y/ICE_TILE;
+   if(((tx*29^ty*43^tx*ty*7)&7)!=step)continue;
+   tft.fillRect(ICE_X+x,ICE_Y+y,min(ICE_TILE,ICE_W-x),min(ICE_TILE,ICE_H-y),TFT_BLACK);
+ }
 }
 
 void drawTransition(TFT_eSPI& tft, uint8_t step, bool opening) {
@@ -324,6 +324,7 @@ void previewCharacter(uint8_t index){if(index<4)start(false,true,nullptr,index);
 void cancelPreview(){if(simulated && mode!=Mode::IDLE){mode=Mode::IDLE;justClosed=true;schedule(millis());}}
 void previewIce(){start(true,true,"SIMULATION");}
 void verifiedCapture(const char* ssid){start(true,false,ssid);}
+bool takeIceShattered(){bool v=iceShattered;iceShattered=false;return v;}
 bool takeVerifiedIceFinished(){bool v=verifiedIceFinished;verifiedIceFinished=false;return v;}
 bool takeoverComplete(){if(justClosed){justClosed=false;return true;}return false;}
 bool tick(TFT_eSPI& tft) {
@@ -341,8 +342,8 @@ bool tick(TFT_eSPI& tft) {
   if(mode==Mode::ICE_POP) {
     if(transitionAt && (uint32_t)(now-transitionAt)<70UL) return true;
     transitionAt=now;
-    // 4 steps: tiny centered square -> full 164px popup.
-    iceBox(tft, 24+frame*46);
+    // Open the same rectangular terminal used by character intrusions.
+    iceBox(tft,frame);
     if(++frame>=4) {mode=Mode::ICE_CRACK;frame=0;transitionAt=0;}
     return true;
   }
@@ -350,7 +351,8 @@ bool tick(TFT_eSPI& tft) {
     if(transitionAt && (uint32_t)(now-transitionAt)<115UL) return true;
     transitionAt=now;
     iceSequence(tft,frame);
-    if(++frame>=9) { mode=Mode::ICE_HOLD; holdUntil=now+ICE_HOLD_MS; }
+    if(frame==10)iceShattered=true;
+    if(++frame>=16) { mode=Mode::ICE_HOLD; holdUntil=now+ICE_HOLD_MS; }
     return true;
   }
   if(mode==Mode::ICE_HOLD) {
