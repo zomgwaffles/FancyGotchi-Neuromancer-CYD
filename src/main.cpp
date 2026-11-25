@@ -2,6 +2,8 @@
 #include <WiFi.h>
 #include <TFT_eSPI.h>
 #include <esp_timer.h>
+#include <stdarg.h>
+#include "fg_layout_generated.h"
 #include "neuromancer_art.h"
 
 // FancyGotchi Neuromancer Edition V0.11 - GPS parser and real logging + event-driven behaviors.
@@ -60,12 +62,7 @@ static constexpr int DATA_W = 180;
 
 // Layout Lab export: neuromancer-layout(2).json, 320x240.
 // Coordinates are authoritative; text values remain bound to live firmware data.
-struct LayoutBox {int x,y,w,h; uint16_t color; uint8_t thickness;};
-static constexpr LayoutBox L_OPERATOR={10,34,112,167,0x530D,1};
-static constexpr LayoutBox L_RF={128,34,181,80,0x530D,1};
-static constexpr LayoutBox L_MODS={128,121,181,80,0x530D,1};
-static constexpr LayoutBox L_BUTTON={28,158,77,18,C_GREEN,1};
-static constexpr LayoutBox L_PORTRAIT={30,65,73,89,0x530D,1};
+// Frame geometry is generated from the same JSON as Layout Lab.
 static void drawLayoutBox(const LayoutBox &b,uint16_t color=0) {
   const uint16_t c=color?color:b.color;
   for(int i=0;i<b.thickness;++i)
@@ -74,20 +71,22 @@ static void drawLayoutBox(const LayoutBox &b,uint16_t color=0) {
 static void drawLayoutChrome(){
   tft.fillScreen(C_BG);
   tft.drawRect(3,3,314,234,C_FG);
-  tft.drawFastHLine(4,27,312,C_MAGENTA);
-  tft.drawFastHLine(4,210,312,C_DIM);
+  tft.drawFastHLine(4,LD_header_magenta,312,C_MAGENTA);
+  tft.drawFastHLine(4,LD_footer,312,C_DIM);
   drawLayoutBox(L_OPERATOR);drawLayoutBox(L_RF);drawLayoutBox(L_MODS);
   drawLayoutBox(L_PORTRAIT);
-  tft.drawFastHLine(11,52,110,C_MAGENTA);
-  tft.drawFastHLine(11,180,110,C_DIM);
-  tft.drawFastHLine(129,53,179,C_MAGENTA);
-  tft.drawFastHLine(129,141,179,C_MAGENTA);
+  if(L_OPERATOR.w>2){
+    tft.drawFastHLine(L_OPERATOR.x+1,LD_operator_magenta,L_OPERATOR.w-2,C_MAGENTA);
+    tft.drawFastHLine(L_OPERATOR.x+1,LD_operator_bottom,L_OPERATOR.w-2,C_DIM);
+  }
+  if(L_RF.w>2)tft.drawFastHLine(L_RF.x+1,LD_rf_magenta,L_RF.w-2,C_MAGENTA);
+  if(L_MODS.w>2)tft.drawFastHLine(L_MODS.x+1,LD_mods_magenta,L_MODS.w-2,C_MAGENTA);
 }
 
 static void drawFace(const NeuromancerArt &a, bool redInverse=false) {
   // Native 1:1 rendering; anchored near the upper left of the comms window.
-  const int x0 = 30;
-  const int y0 = 65;
+  const int x0 = L_PORTRAIT.x;
+  const int y0 = L_PORTRAIT.y;
   const uint32_t bits = (uint32_t)a.w * a.h;
   if(redInverse) tft.fillRect(x0,y0,a.w,a.h,C_RED);
   for (uint32_t y = 0; y < a.h; ++y) {
@@ -130,7 +129,7 @@ static char displayedTransmission[48] = {};
 static uint32_t displayedFrames = UINT32_MAX;
 static uint32_t lastPluginPaint = 0;
 static uint8_t displayedPage = 255;
-static uint8_t gridPage = 0; // OVERVIEW, HANDSHAKES, SAT LINK, SCANNER, STORAGE
+static uint8_t gridPage = 0; // RUN, OVERALL, HANDSHAKES, SAT LINK, SCANNER, STORAGE
 static uint8_t displayedGridPage = 255;
 static uint32_t lastGridPaint = 0;
 static char displayedLine1[32] = {};
@@ -163,51 +162,74 @@ static char displayedDeck[21] = {};
 static char displayedOperator[21] = {};
 static uint32_t lastFaceVariantAt = 0;
 
-// The CYD has no battery-backed wall clock. Show monotonic running time instead.
-// esp_timer_get_time() is 64-bit, avoiding the 49-day millis() wrap.
+// Individual text elements are compiled directly from the editable layout JSON.
+struct LayoutPaintCache {
+  char value[129];
+  int16_t x,y,w,h;
+  bool drawn;
+};
+static LayoutPaintCache layoutPaint[LT_COUNT]={};
+static void clearLayoutText(LayoutTextId id){
+  auto& p=layoutPaint[id];
+  if(p.drawn && p.w>0 && p.h>0)tft.fillRect(p.x,p.y,p.w,p.h,C_BG);
+  p.drawn=false;p.value[0]=0;
+}
+static void resetLayoutText(){memset(layoutPaint,0,sizeof(layoutPaint));}
+static void drawLayoutText(LayoutTextId id,const char* value=nullptr,int maxWidth=0){
+  const auto& s=L_TEXT[id];auto& p=layoutPaint[id];
+  if(s.hide){clearLayoutText(id);return;}
+  if(!value)value=s.text;
+  char text[129];snprintf(text,sizeof(text),"%s",value);
+  const uint8_t font=s.size==2?2:1;
+  const uint8_t scale=s.size<=2?1:s.size-1;
+  tft.setTextSize(scale);
+  int available=s.align==0?317-s.x:s.align==2?s.x-3:2*min(s.x-3,317-s.x);
+  if(maxWidth>0 && maxWidth<available)available=maxWidth;
+  if(available<=0){clearLayoutText(id);tft.setTextSize(1);return;}
+  while(text[0] && tft.textWidth(text,font)>available)text[strlen(text)-1]=0;
+  if(p.drawn && strcmp(p.value,text)==0){tft.setTextSize(1);return;}
+  clearLayoutText(id);
+  if(!text[0]){tft.setTextSize(1);return;}
+  const int w=tft.textWidth(text,font),h=tft.fontHeight(font);
+  const int x=s.x-(s.align==2?w:s.align==1?w/2:0);
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextColor(s.color,C_BG);
+  tft.drawString(text,x,s.y,font);
+  p.x=x;p.y=s.y;p.w=w;p.h=h;p.drawn=true;
+  snprintf(p.value,sizeof(p.value),"%s",text);
+  tft.setTextSize(1);
+}
+static void drawLayoutFormat(LayoutTextId id,const char* format,...){
+  char value[129];va_list args;va_start(args,format);
+  vsnprintf(value,sizeof(value),format,args);va_end(args);
+  drawLayoutText(id,value);
+}
+static void drawLayoutTime(LayoutTextId id,const char* prefix,uint64_t ms){
+  const uint64_t sec=ms/1000ULL;
+  drawLayoutFormat(id,"%s%02llu:%02u:%02u",prefix,(unsigned long long)(sec/3600ULL),
+    (unsigned)((sec/60ULL)%60ULL),(unsigned)(sec%60ULL));
+}
+
+// The CYD has no battery-backed wall clock. Show monotonic running time.
 static uint64_t lastUptimeSecond=UINT64_MAX;
 static void drawUptime(bool force=false) {
   const uint64_t seconds=(uint64_t)esp_timer_get_time()/1000000ULL;
   if(!force && lastUptimeSecond==seconds)return;
   lastUptimeSecond=seconds;
-  const unsigned long long hours=(unsigned long long)(seconds/3600ULL);
-  const unsigned minutes=(unsigned)((seconds/60ULL)%60ULL);
-  const unsigned secs=(unsigned)(seconds%60ULL);
-  char value[24];
-  snprintf(value,sizeof(value),"%02llu:%02u:%02u",hours,minutes,secs);
-  // Update only the top-right inset; don't erase the surrounding header.
-  tft.fillRect(231,5,79,21,C_BG);
-  tft.setTextColor(C_MAGENTA,C_BG);
-  tft.drawRightString("UP-TIME",307,7,1);
-  tft.setTextColor(C_GREEN,C_BG);
-  tft.drawRightString(value,307,17,1);
+  drawLayoutText(LT_header_uptime_label);
+  drawLayoutTime(LT_header_uptime_value,"",seconds*1000ULL);
 }
 static void renderFrame() {
   drawLayoutChrome();
-  tft.setTextColor(C_FG,C_BG);
+  resetLayoutText();
   char identity[48];
   snprintf(identity,sizeof(identity),"%s // %s",FGDeck::operatorName(),FGDeck::name());
-  uint8_t titleFont=tft.textWidth(identity,2)<=215?2:1;
-  while(strlen(identity)>3 && tft.textWidth(identity,titleFont)>215)
-    identity[strlen(identity)-1]=0;
-  tft.drawString(identity,10,titleFont==2?7:10,titleFont);
+  drawLayoutText(LT_main_title,identity,215);
   drawUptime(true);
-  tft.setTextColor(C_FG,C_BG);
-  tft.drawString("UPLINK // ONLINE",18,40,1);
-  tft.drawString("GRID //",137,36,2);
+  drawLayoutText(LT_operator_title);
+  drawLayoutText(LT_rf_title);
   displayedGridPage=255;
-  tft.drawString("SYSTEM //",136,124,2);
-}
-
-static void drawWifiRow(int y,const char *value,uint16_t color=C_GREEN) {
-  tft.fillRect(136,y,171,16,C_BG);
-  tft.setTextColor(color,C_BG);
-  tft.drawString(value,136,y,2);
-}
-static void drawPluginRow(int y,const char *value,uint16_t color) {
-  tft.fillRect(136,y,171,16,C_BG);
-  tft.setTextColor(color,C_BG);
-  tft.drawString(value,136,y,2);
+  drawLayoutText(LT_mods_heading);
 }
 
 static void renderSettings() {
@@ -337,55 +359,72 @@ static void renderChanged() {
     // Preserve the reserved lower COMMS area as clean negative space.
     // Clear the entire artwork footprint, not just the narrower layout frame.
     // The red inverse previously left pixels at the right/bottom edges.
-    tft.fillRect(30,65,77,89,C_BG);
+    tft.fillRect(L_PORTRAIT.x,L_PORTRAIT.y,max(77,L_PORTRAIT.w),max(89,L_PORTRAIT.h),C_BG);
     drawFace(NEURO_ART[wantsVariant ? (size_t)faceByName("awake_2") : currentFace],grinInverse);
     displayedFace = currentFace;
     displayedFaceVariant = wantsVariant;
     displayedGrinInverse = grinInverse;
   }
   char buf[48];
-  // Independent top GRID pages; refresh once per second, or immediately on tap.
+  // Page-specific live values; each statistic has an independent layout ID.
   if(displayedGridPage!=gridPage || (uint32_t)(millis()-lastGridPaint)>=1000UL) {
-    static const char* const names[]={"OVERVIEW","HANDSHAKES","SAT LINK","SCANNER","STORAGE"};
-    const FGHandshake::Status hs=FGHandshake::status();
-    const FGStorageStats sd=FGStorage::snapshot();
-    const FGNmea::Fix gps=FGGps::snapshot();
-    char a[40]={},b[40]={},c[40]={};
+    if(displayedGridPage!=gridPage){
+      for(unsigned i=0;i<LT_COUNT;++i)if(L_TEXT[i].page>=0)clearLayoutText((LayoutTextId)i);
+    }
+    const auto hs=FGHandshake::status();
+    const auto sd=FGStorage::snapshot();
+    const auto gps=FGGps::snapshot();
+    const auto run=FGWardrive::status();
+    const auto db=FGAPDB::status();
     switch(gridPage) {
       case 0:
-        snprintf(a,sizeof(a),"AP : %d  TOTAL : %lu",nearby,(unsigned long)totalUnique);
-        snprintf(b,sizeof(b),"NEW : %lu  RSSI : %d",(unsigned long)newLast,strongest);
-        snprintf(c,sizeof(c),"CAP : %lu",(unsigned long)FGWardrive::status().observations);
+        drawLayoutText(LT_rf_run_name,"RUN");
+        drawLayoutFormat(LT_rf_run_ap,"AP : %d",nearby);
+        drawLayoutFormat(LT_rf_run_rssi,"RSSI : %d",strongest);
+        drawLayoutFormat(LT_rf_run_new,"NEW : %lu",(unsigned long)run.newAPs);
+        drawLayoutFormat(LT_rf_run_logged,"LOGGED : %lu",(unsigned long)run.realObservations);
+        drawLayoutTime(LT_rf_run_time,"TIME : ",run.elapsedMs);
         break;
       case 1:
-        snprintf(a,sizeof(a),"EAPOL : %lu",(unsigned long)hs.eapolKey);
-        snprintf(b,sizeof(b),"PARTIAL : %lu",(unsigned long)hs.partial);
-        snprintf(c,sizeof(c),"4WAY : %lu",(unsigned long)hs.complete);
+        drawLayoutText(LT_rf_overall_name,"OVERALL");
+        if(db.mounted || db.uniqueCommitted)
+          drawLayoutFormat(LT_rf_overall_total,"TOTAL AP : %lu",(unsigned long)db.uniqueCommitted);
+        else drawLayoutText(LT_rf_overall_total,"TOTAL AP : --");
+        drawLayoutFormat(LT_rf_overall_runs,"RUNS : %lu",(unsigned long)run.lifetimeRuns);
+        drawLayoutTime(LT_rf_overall_time,"TIME : ",run.lifetimeElapsedMs);
         break;
       case 2:
-        snprintf(a,sizeof(a),"FIX : %s SAT : %u",FGGps::hasFreshFix()?"YES":"NO",(unsigned)gps.satellites);
-        if(FGGps::hasFreshFix()){
-          snprintf(b,sizeof(b),"LAT : %.6f",gps.latitude);
-          snprintf(c,sizeof(c),"LON : %.6f",gps.longitude);
-        }else{strcpy(b,"LAT : --");strcpy(c,"LON : --");}
+        drawLayoutText(LT_rf_handshakes_name,"HANDSHAKES");
+        drawLayoutFormat(LT_rf_handshakes_eapol,"EAPOL : %lu",(unsigned long)hs.eapolKey);
+        drawLayoutFormat(LT_rf_handshakes_partial,"PARTIAL : %lu",(unsigned long)hs.partial);
+        drawLayoutFormat(LT_rf_handshakes_complete,"4WAY : %lu",(unsigned long)hs.complete);
         break;
       case 3:
-        snprintf(a,sizeof(a),"CH : %02u STA : %u",(unsigned)state.channel,(unsigned)state.activeStations);
-        snprintf(b,sizeof(b),"FRAMES : %lu",(unsigned long)state.frames);
-        snprintf(c,sizeof(c),"DROP : %lu",(unsigned long)state.dropped);
+        drawLayoutText(LT_rf_gps_name,"SAT LINK");
+        drawLayoutFormat(LT_rf_gps_fix,"FIX : %s",FGGps::hasFreshFix()?"YES":"NO");
+        drawLayoutFormat(LT_rf_gps_sat,"SAT : %u",(unsigned)gps.satellites);
+        if(FGGps::hasFreshFix()){
+          drawLayoutFormat(LT_rf_gps_lat,"LAT : %.6f",gps.latitude);
+          drawLayoutFormat(LT_rf_gps_lon,"LON : %.6f",gps.longitude);
+        }else{
+          drawLayoutText(LT_rf_gps_lat,"LAT : --");drawLayoutText(LT_rf_gps_lon,"LON : --");
+        }
+        break;
+      case 4:
+        drawLayoutText(LT_rf_radio_name,"SCANNER");
+        drawLayoutFormat(LT_rf_radio_ch,"CH : %02u",(unsigned)state.channel);
+        drawLayoutFormat(LT_rf_radio_sta,"STA : %u",(unsigned)state.activeStations);
+        drawLayoutFormat(LT_rf_radio_frames,"FRAMES : %lu",(unsigned long)state.frames);
+        drawLayoutFormat(LT_rf_radio_drop,"DROP : %lu",(unsigned long)state.dropped);
         break;
       default:
-        snprintf(a,sizeof(a),"SD : %s LOG : %s",sd.present?"OK":"--",sd.enabled?"ON":"OFF");
-        snprintf(b,sizeof(b),"SAVED : %lu",(unsigned long)sd.saved);
-        snprintf(c,sizeof(c),"ERRORS : %lu",(unsigned long)sd.errors);
+        drawLayoutText(LT_rf_storage_name,"STORAGE");
+        drawLayoutFormat(LT_rf_storage_sd,"SD : %s",sd.present?"OK":"--");
+        drawLayoutFormat(LT_rf_storage_log,"LOG : %s",sd.enabled?"ON":"OFF");
+        drawLayoutFormat(LT_rf_storage_saved,"SAVED : %lu",(unsigned long)sd.saved);
+        drawLayoutFormat(LT_rf_storage_errors,"ERRORS : %lu",(unsigned long)sd.errors);
         break;
     }
-    tft.fillRect(190,35,96,17,C_BG); // title; preserve GPS icon at x288
-    tft.setTextColor(C_FG,C_BG);
-    tft.drawString(names[gridPage],191,gridPage==1?39:36,gridPage==1?1:2);
-    drawWifiRow(57,a);
-    drawWifiRow(76,b);
-    drawWifiRow(95,c,C_AMBER);
     displayedGridPage=gridPage;lastGridPaint=millis();
   }
   // Home-screen GPS indicator, independent of the selected plugin.
@@ -408,7 +447,7 @@ static void renderChanged() {
       "...#..#...........",
       "....##............"
     };
-    const int sx=288, sy=37;
+    const int sx=L_GPS_X, sy=L_GPS_Y;
     const uint16_t color=gpsState==2?C_GREEN:(gpsState==1?C_AMBER:C_RED);
     tft.fillRect(sx,sy,18,13,C_BG);
     for(int y=0;y<13;++y)
@@ -416,74 +455,36 @@ static void renderChanged() {
         if(sat[y][x]=='#')tft.drawPixel(sx+x,sy+y,color);
     displayedGpsState = gpsState;
   }
-  // The portrait footer doubles as a touchable wardriving control.
-  const int wdState = FGWardrive::status().logging ? 1 : 0;
-  if (displayedWardriveState != wdState) {
-    const uint16_t accent=wdState?C_AMBER:C_GREEN;
+  // The button keeps its live touch action even if its text is hidden.
+  const auto run=FGWardrive::status();
+  const int wdState=run.logging?1:0;
+  if(displayedWardriveState!=wdState){
+    clearLayoutText(LT_operator_button);
     tft.fillRect(L_BUTTON.x,L_BUTTON.y,L_BUTTON.w,L_BUTTON.h,C_BG);
-    drawLayoutBox(L_BUTTON,accent);
-    tft.setTextColor(accent,C_BG);
-    tft.drawCentreString(wdState?"END RUN":"RUN THE GRID",67,163,1);
-    displayedWardriveState = wdState;
+    drawLayoutBox(L_BUTTON,wdState?C_AMBER:L_BUTTON.color);
+    displayedWardriveState=wdState;
   }
-  const FGWardrive::Status run=FGWardrive::status();
-  const uint32_t runSecond=run.elapsedMs/1000UL;
-  if(displayedRunSecond!=runSecond || displayedRunAPs!=run.observations || displayedScanning!=(run.logging?1:0)){
-    const uint32_t hh=runSecond/3600UL,mm=(runSecond/60UL)%60UL,ss=runSecond%60UL;
-    char runLine[32];
-    snprintf(runLine,sizeof(runLine),"%02lu:%02lu:%02lu",(unsigned long)hh,(unsigned long)mm,(unsigned long)ss);
-    tft.fillRect(34,182,85,17,C_BG);
-    tft.setTextColor(run.logging?C_AMBER:C_GREEN,C_BG);
-    tft.drawString(runLine,39,182,2);
-    displayedRunSecond=runSecond;displayedRunAPs=run.observations;
-    displayedScanning=run.logging?1:0;
-  }
-  // Footer is a live event-queued message, not a Layout Lab sample literal.
+  drawLayoutText(LT_operator_button,wdState?"END RUN":"RUN THE GRID");
+  drawLayoutTime(LT_session_timer,"",run.elapsedMs);
   const char* transmission=FGBehavior::message();
-  if(strcmp(displayedTransmission,transmission)!=0){
-    tft.fillRect(FOOTER_MESSAGE_X,213,FOOTER_MESSAGE_MAX_PX,21,C_BG);
-    tft.setTextColor(C_WHITE,C_BG);
-    char clippedMessage[48];
-    snprintf(clippedMessage,sizeof(clippedMessage),"%s",transmission);
-    while(clippedMessage[0] && tft.textWidth(clippedMessage,1)>FOOTER_MESSAGE_MAX_PX)
-      clippedMessage[strlen(clippedMessage)-1]=0;
-    tft.drawString(clippedMessage,FOOTER_MESSAGE_X,FOOTER_MESSAGE_Y,1);
-    snprintf(displayedTransmission,sizeof(displayedTransmission),"%s",transmission);
+  int messageLimit=0;
+  const auto& msg=L_TEXT[LT_footer_message];
+  if(msg.align==0){
+    for(LayoutTextId id:{LT_footer_ch,LT_footer_sd,LT_footer_mem}){
+      const auto& s=L_TEXT[id];
+      if(!s.hide && abs(s.y-msg.y)<8 && s.x>msg.x && s.align==0){
+        int gap=s.x-msg.x-4;if(gap>0 && (!messageLimit||gap<messageLimit))messageLimit=gap;
+      }
+    }
   }
-  // Enlarged 180x98 plugin pane; only changed rows are redrawn.
-  if (displayedPage != FGPlugins::page() ||
-      (uint32_t)(millis() - lastPluginPaint) >= 1000) {
-    FGPluginView view = FGPlugins::render(state);
-    const bool newPage = displayedPage != FGPlugins::page();
-    if (newPage) {
-      tft.fillRect(136,123,171,17,C_BG);
-      tft.setTextColor(C_FG, C_BG);
-      // Equal-sized header labels. Short display aliases prevent overlap
-      // within the 180px pane; the module's underlying name is unchanged.
-      const char* moduleTitle=view.title;
-      if(strcmp(moduleTitle,"NETWORK INTEL")==0) moduleTitle="INTEL";
-      else if(strcmp(moduleTitle,"CAPTURE FILES")==0) moduleTitle="FILES";
-      else if(strcmp(moduleTitle,"CHANNEL APs")==0) moduleTitle="SCANNER";
-      tft.drawString("SYSTEM //",136,124,2);
-      tft.drawString(moduleTitle,211,124,2);
-    }
-    if (newPage || strcmp(view.line1, displayedLine1) != 0) {
-      drawPluginRow(145, view.line1, (FGPlugins::page()==3 || FGPlugins::page()==9)?C_WHITE:C_GREEN);
-      strncpy(displayedLine1, view.line1, sizeof(displayedLine1) - 1);
-      displayedLine1[sizeof(displayedLine1) - 1] = 0;
-    }
-    if (newPage || strcmp(view.line2, displayedLine2) != 0) {
-      drawPluginRow(164, view.line2, (FGPlugins::page()==3 && FGHandshake::status().partial && !FGHandshake::status().complete)?C_AMBER:C_WHITE);
-      strncpy(displayedLine2, view.line2, sizeof(displayedLine2) - 1);
-      displayedLine2[sizeof(displayedLine2) - 1] = 0;
-    }
-    if (newPage || strcmp(view.line3, displayedLine3) != 0) {
-      drawPluginRow(183, view.line3, (FGPlugins::page()==3 && FGHandshake::status().complete)?C_GREEN:((FGPlugins::page()==9)?C_WHITE:C_FG));
-      strncpy(displayedLine3, view.line3, sizeof(displayedLine3) - 1);
-      displayedLine3[sizeof(displayedLine3) - 1] = 0;
-    }
-    displayedPage = FGPlugins::page();
-    lastPluginPaint = millis();
+  drawLayoutText(LT_footer_message,transmission,messageLimit);
+  if(displayedPage!=FGPlugins::page() || (uint32_t)(millis()-lastPluginPaint)>=1000UL){
+    const FGPluginView view=FGPlugins::render(state);
+    drawLayoutText(LT_mods_name,view.title);
+    drawLayoutText(LT_mods_line1,view.line1);
+    drawLayoutText(LT_mods_line2,view.line2);
+    drawLayoutText(LT_mods_line3,view.line3);
+    displayedPage=FGPlugins::page();lastPluginPaint=millis();
   }
   if(strcmp(displayedDeck,FGDeck::name())!=0 || strcmp(displayedOperator,FGDeck::operatorName())!=0){
     snprintf(displayedDeck,sizeof(displayedDeck),"%s",FGDeck::name());
@@ -498,30 +499,13 @@ static void renderChanged() {
     displayedLine1[0]=displayedLine2[0]=displayedLine3[0]=0;
     return;
   }
-  // Three simultaneous, independently refreshed footer fields.
-  // Keep the runner-message region independent; no rotating display.
-  const FGStorageStats footerSD=FGStorage::snapshot();
+  // Independently positioned/hideable footer telemetry.
+  const auto footerSD=FGStorage::snapshot();
   const auto footerDB=FGAPDB::status();
   const bool sdFault=footerSD.errors>0 || footerDB.ioErrors>0;
-  char footer[64];
-  snprintf(footer,sizeof(footer),"CH:%02u|SD:%s|MEM:%luK",
-    (unsigned)state.channel,
-    sdFault?"ERR":((footerSD.present || footerDB.mounted)?"OK":"--"),
-    (unsigned long)(ESP.getFreeHeap()/1024UL));
-  if(strcmp(displayedFooterTelemetry,footer)!=0) {
-    tft.fillRect(FOOTER_CH_X,213,311-FOOTER_CH_X,21,C_BG);
-    char value[24];
-    tft.setTextColor(C_WHITE,C_BG);
-    snprintf(value,sizeof(value),"CH:%02u",(unsigned)state.channel);
-    tft.drawString(value,FOOTER_CH_X,FOOTER_TELEMETRY_Y,1);
-    snprintf(value,sizeof(value),"SD:%s",sdFault?"ERR":((footerSD.present || footerDB.mounted)?"OK":"--"));
-    tft.setTextColor(sdFault?C_AMBER:C_WHITE,C_BG);
-    tft.drawString(value,FOOTER_SD_X,FOOTER_TELEMETRY_Y,1);
-    snprintf(value,sizeof(value),"MEM:%luK",(unsigned long)(ESP.getFreeHeap()/1024UL));
-    tft.setTextColor(C_WHITE,C_BG);
-    tft.drawRightString(value,FOOTER_MEM_RIGHT,FOOTER_TELEMETRY_Y,1);
-    snprintf(displayedFooterTelemetry,sizeof(displayedFooterTelemetry),"%s",footer);
-  }
+  drawLayoutFormat(LT_footer_ch,"CH:%02u",(unsigned)state.channel);
+  drawLayoutFormat(LT_footer_sd,"SD:%s",sdFault?"ERR":((footerSD.present||footerDB.mounted)?"OK":"--"));
+  drawLayoutFormat(LT_footer_mem,"MEM:%luK",(unsigned long)(ESP.getFreeHeap()/1024UL));
 }
 
 static uint32_t lastAPDBReport = 0;
@@ -742,7 +726,7 @@ void loop() {
       if(tx>=L_BUTTON.x&&tx<L_BUTTON.x+L_BUTTON.w&&ty>=L_BUTTON.y&&ty<L_BUTTON.y+L_BUTTON.h)
         FGWardrive::toggleRealSession();
       else if(tx>=L_RF.x&&tx<L_RF.x+L_RF.w&&ty>=L_RF.y&&ty<L_RF.y+L_RF.h){
-        gridPage=(gridPage+1)%5;displayedGridPage=255;
+        gridPage=(gridPage+1)%6;displayedGridPage=255;
       }else if(tx>=L_MODS.x&&tx<L_MODS.x+L_MODS.w&&ty>=L_MODS.y&&ty<L_MODS.y+L_MODS.h)
         FGPlugins::next();
     }
