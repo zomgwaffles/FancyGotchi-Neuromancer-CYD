@@ -20,7 +20,7 @@ static constexpr uint16_t C_RED = 0xF9A6;
 // Standard ESP32-2432S028R CYD RGB LED: active-low red GPIO4, green GPIO16.
 static constexpr uint8_t CYD_LED_RED = 4;
 static constexpr uint8_t CYD_LED_GREEN = 16;
-static constexpr uint8_t CYD_LED_ALT = 17;
+static constexpr uint8_t CYD_LED_BLUE = 17;
 static constexpr uint16_t C_DIM = 0x31AB; // muted purple-gray outlines on black
 #include "fg_core.h"
 #include "fg_touch.h"
@@ -154,12 +154,12 @@ static char lastSettingsName[21] = {};
 static char lastSettingsOperator[21] = {};
 static uint32_t handshakeLedUntil = 0;
 static uint32_t redTestUntil = 0;
-static uint32_t altTestUntil = 0;
-static void updateAltLED(uint32_t now){
-  if(!altTestUntil)return;
-  if(!FGPlugins::ledEnabled() || (int32_t)(altTestUntil-now)<=0){
-    digitalWrite(CYD_LED_ALT,HIGH);altTestUntil=0;
-    Serial.println("[LED TEST] GPIO17 OFF");
+static uint32_t blueLedUntil = 0;
+static void updateBlueLED(uint32_t now){
+  if(!blueLedUntil)return;
+  if(!FGPlugins::ledEnabled() || (int32_t)(blueLedUntil-now)<=0){
+    digitalWrite(CYD_LED_BLUE,HIGH);blueLedUntil=0;
+    Serial.println("[LED] BLUE GPIO17 OFF");
   }
 }
 static bool redOutputOn = false;
@@ -608,7 +608,7 @@ static void pollCore() {
   digitalWrite(CYD_LED_GREEN, captureFlash ? LOW : HIGH);
   // Red LED tracks the same inverse phase as the portrait; never remains latched on.
   updateRedLED(now);
-  updateAltLED(now);
+  updateBlueLED(now);
   FGBehavior::update(state, !FGIntrusion::active());
   if ((uint32_t)(now-lastFaceVariantAt)>=30000UL) {
     faceVariant=!faceVariant; lastFaceVariantAt=now;
@@ -647,6 +647,8 @@ void setup() {
   pinMode(CYD_LED_RED,OUTPUT);
   digitalWrite(CYD_LED_GREEN,HIGH);
   pinMode(CYD_LED_GREEN,OUTPUT);
+  digitalWrite(CYD_LED_BLUE,HIGH);
+  pinMode(CYD_LED_BLUE,OUTPUT);
   tft.init();
   tft.setRotation(1);
   tft.invertDisplay(false); // ACCEPTED CYD ILI9341 hardware result
@@ -862,19 +864,19 @@ static void tickUiTest(){
   else {stopUiTest();Serial.println("[UI TEST] sequence complete");}
 }
 static void uiTestCommand(const char* cmd){
-  if(!strcmp(cmd,"test help")){Serial.println("test moods | dialogue | incursion | incursions | molly | dixie | wintermute | neuromancer | ice | dissolve | blackice | storage | green | red | gpio17 | all | stop");return;}
-  if(!strcmp(cmd,"test stop")){redTestUntil=0;handshakeLedUntil=0;if(altTestUntil){digitalWrite(CYD_LED_ALT,HIGH);altTestUntil=0;}stopUiTest();updateRedLED(millis());return;}
+  if(!strcmp(cmd,"test help")){Serial.println("test moods | dialogue | incursion | incursions | molly | dixie | wintermute | neuromancer | ice | dissolve | blackice | storage | green | red | blue | gpio17 | all | stop");return;}
+  if(!strcmp(cmd,"test stop")){redTestUntil=0;handshakeLedUntil=0;if(blueLedUntil){digitalWrite(CYD_LED_BLUE,HIGH);blueLedUntil=0;}stopUiTest();updateRedLED(millis());return;}
   if(strncmp(cmd,"test ",5))return;
   if(FGWardrive::status().logging || FGPlugins::inSettings() || FGKeyboard::active() || FGIntrusion::active() || testSteps){
     Serial.println("[UI TEST] busy: end run, close settings or stop current test first");return;
   }
   const char* name=cmd+5;
-  if(!strcmp(name,"gpio17")){
+  if(!strcmp(name,"gpio17") || !strcmp(name,"blue")){
     Serial.printf("[LED TEST] GPIO17 enabled=%s (3s)\n",FGPlugins::ledEnabled()?"YES":"NO");
     if(FGPlugins::ledEnabled()){
       redTestUntil=0;handshakeLedUntil=0;updateRedLED(millis());digitalWrite(CYD_LED_GREEN,HIGH);
-      digitalWrite(CYD_LED_ALT,HIGH);pinMode(CYD_LED_ALT,OUTPUT);
-      altTestUntil=millis()+3000UL;digitalWrite(CYD_LED_ALT,LOW);
+      digitalWrite(CYD_LED_BLUE,HIGH);pinMode(CYD_LED_BLUE,OUTPUT);
+      blueLedUntil=millis()+3000UL;digitalWrite(CYD_LED_BLUE,LOW);
       Serial.println("[LED TEST] GPIO17 ON");
     }
     return;
@@ -974,11 +976,11 @@ void loop() {
   if (FGIntrusion::tick(tft)) {
     updateRedLED(millis());
     if(FGIntrusion::takeIceShattered()){
-      Serial.printf("[ICEBREAKER] shatter LED GPIO=%u enabled=%s pulse=500ms\n",(unsigned)CYD_LED_GREEN,FGPlugins::ledEnabled()?"YES":"NO");
+      Serial.printf("[ICEBREAKER] shatter BLUE LED GPIO=%u enabled=%s pulse=500ms\n",(unsigned)CYD_LED_BLUE,FGPlugins::ledEnabled()?"YES":"NO");
       if(FGPlugins::ledEnabled()){
-        pinMode(CYD_LED_GREEN,OUTPUT);
-        handshakeLedUntil=millis()+500UL;
-        digitalWrite(CYD_LED_GREEN,LOW);
+        pinMode(CYD_LED_BLUE,OUTPUT);
+        blueLedUntil=millis()+500UL;
+        digitalWrite(CYD_LED_BLUE,LOW);
       }
     }
     if (FGIntrusion::takeoverComplete()) {
