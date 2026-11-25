@@ -214,7 +214,7 @@ function useShippedLayout(){
  topPage=shippedLayout.topPage;controlWords=structuredClone(controlDefaults);plugin=shippedLayout.controlPage;
  run=shippedLayout.run;gps=shippedLayout.gps;portraitName=shippedLayout.portraitName;frameSelected='operator.frame';selected='operator.title';
  $('topPage').value=topPage;$('page').value=plugin;$('runstate').value=run;$('gps').value=gps;$('portrait').value=portraitName;
- syncDivider();syncGpsIcon();refresh();syncPluginEditor();syncTopEditor();showFooterField('H');
+ syncDivider();syncGpsIcon();refresh();syncPluginEditor();syncTopEditor();
 }
 $('reset').onclick=()=>{if(confirm('Restore shipped layout and both page editors?'))useShippedLayout()};
 
