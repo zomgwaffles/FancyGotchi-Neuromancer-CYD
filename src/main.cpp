@@ -211,24 +211,30 @@ static void drawPluginRow(int y,const char *value,uint16_t color) {
 }
 
 static void renderSettings() {
-  if(wasSettings && (uint32_t)(millis()-lastCategoryPaint)<250UL)return;
-  lastCategoryPaint=millis();
   const uint8_t category=FGPlugins::page();
   const uint8_t sel=FGPlugins::settingsSelection();
-  // Category-specific full-screen editor. No central settings list.
-  tft.fillScreen(C_BG);
-  tft.drawRect(3,3,314,234,C_FG);
-  tft.drawFastHLine(4,28,312,C_MAGENTA);
+  // Draw static chrome once; repaint rows only when their values or selection change.
+  static uint8_t previousCategory=255, previousSelection=255;
+  static char previousRows[3][48]={{0}};
+  const bool initial=!wasSettings || previousCategory!=category;
+  if(initial){
+    tft.fillScreen(C_BG);
+    tft.drawRect(3,3,314,234,C_FG);
+    tft.drawFastHLine(4,28,312,C_MAGENTA);
+    tft.drawRect(281,5,29,21,C_MAGENTA);
+    tft.setTextColor(C_WHITE,C_BG);
+    tft.drawCentreString("X",295,8,2);
+    previousSelection=255;
+    for(auto &previousRow:previousRows)previousRow[0]=0;
+  }
   static const char* names[]={"RADIO","CAPTURE","DISPLAY","WEB","DECK"};
   char heading[40];
   snprintf(heading,sizeof(heading),"SYSTEM // %s",names[category]);
-  tft.setTextColor(C_FG,C_BG);tft.drawString(heading,10,9,2);
+  if(initial){tft.setTextColor(C_FG,C_BG);tft.drawString(heading,10,9,2);}
   char row[48];
   const uint8_t count=category==0||category==3?1:category==1||category==4?2:3;
   for(uint8_t i=0;i<count;++i) {
     const int y=54+i*42;
-    if(i==sel)tft.drawRect(9,y-4,302,34,C_FG);
-    tft.setTextColor(i==sel?C_GREEN:C_WHITE,C_BG);
     row[0]=0;
     switch(category) {
       case 0: snprintf(row,sizeof(row),"HOP INTERVAL : %ums",(unsigned)FGPlugins::hopMs());break;
@@ -244,10 +250,20 @@ static void renderSettings() {
       case 3: snprintf(row,sizeof(row),"WEB DASHBOARD : %s",FGWeb::active()?"ON":"OFF");break;
       default: snprintf(row,sizeof(row),"%s : %.22s",i==0?"DECK NAME":"OPERATOR",i==0?FGDeck::name():FGDeck::operatorName());break;
     }
-    tft.drawString(row,19,y,2);
+    if(initial || strcmp(previousRows[i],row)!=0 || previousSelection!=sel){
+      tft.fillRect(10,y-3,300,32,C_BG);
+      if(i==sel)tft.drawRect(9,y-4,302,34,C_FG);
+      tft.setTextColor(i==sel?C_GREEN:C_WHITE,C_BG);
+      tft.drawString(row,19,y,2);
+      snprintf(previousRows[i],sizeof(previousRows[i]),"%s",row);
+    }
   }
-  tft.setTextColor(C_DIM,C_BG);
-  tft.drawString("TAP:NEXT  HOLD:CHANGE  LONG:BACK",11,219,1);
+  if(initial){
+    tft.setTextColor(C_DIM,C_BG);
+    tft.drawString("TAP:NEXT  HOLD:CHANGE  X:CLOSE",11,219,1);
+  }
+  previousCategory=category;
+  previousSelection=sel;
   wasSettings=true;
 }
 
@@ -604,13 +620,18 @@ void loop() {
       displayedDeck[0]=0;
     }
   } else if (FGPlugins::inSettings()) {
-    if(action==FGTouch::Action::Tap)FGPlugins::settingsNext();
+    if(action==FGTouch::Action::Tap){
+      int16_t tx=0,ty=0;
+      if(FGTouch::screenPoint(tx,ty) && tx>=277 && ty<=30)
+        FGPlugins::closeSettings();
+      else FGPlugins::settingsNext();
+    }
     else if(action==FGTouch::Action::Hold){
       const uint8_t category=FGPlugins::page();
       const uint8_t selected=FGPlugins::settingsSelection();
       FGPlugins::settingsHold();
       if(FGPlugins::consumeKeyboardRequest())FGKeyboard::open(category==4 && selected==1);
-    }else if(action==FGTouch::Action::LongHold && (uint32_t)(millis()-categoryOpenedAt)>2000UL)FGPlugins::closeSettings();
+    } // Exit only with the upper-right X; long holds do not change navigation.
   } else if(action==FGTouch::Action::Tap) {
     int16_t tx=0,ty=0;
     if(FGTouch::screenPoint(tx,ty)) {
