@@ -205,7 +205,7 @@ void iceWindow(TFT_eSPI& tft){
  tft.drawRect(ICE_X+2,ICE_Y+2,ICE_W-4,ICE_H-4,ICE_DEEP);
  tft.fillRect(ICE_X+3,ICE_Y+3,ICE_W-6,25,ICE_DEEP);
  tft.setTextColor(TFT_WHITE,ICE_DEEP);
- tft.drawString("CASE // ICEBREAKER",ICE_X+10,ICE_Y+8,2);
+ tft.drawString("GRID RUNNER // ICEBREAKER",ICE_X+10,ICE_Y+8,2);
  tft.fillRect(ICE_X+ICE_W-18,ICE_Y+12,6,6,ICE_AMBER);
  tft.drawFastHLine(ICE_X+8,ICE_Y+ICE_H-27,ICE_W-16,ICE_DEEP);
  for(int y=ICE_Y+33;y<ICE_Y+ICE_H-30;y+=9)
