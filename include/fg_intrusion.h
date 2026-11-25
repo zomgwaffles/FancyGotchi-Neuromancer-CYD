@@ -12,6 +12,9 @@ namespace FGIntrusion {
   void previewIce();  // Long hold on CAPTURES plugin: clearly marked simulation
   // Returns true while taking over the screen or when closing finishes.
   bool tick(TFT_eSPI& tft);
+  bool startFault(bool storage,bool demo);
+  bool faultRedLED();
+  uint8_t takeFaultFinished();
   bool takeIceShattered(); // real or simulated shatter, for synchronized LED
   bool takeVerifiedIceFinished();
   bool takeoverComplete(); // true once after close, for base UI repaint
