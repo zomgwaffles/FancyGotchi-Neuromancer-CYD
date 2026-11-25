@@ -25,7 +25,9 @@ bool useWeb = false;
 bool settingsOpen = false;
 uint8_t selected = 0;
 bool keyboardRequested = false;
-constexpr uint16_t HOP_LEVELS[] = {250,500,100};
+constexpr uint16_t HOP_LEVELS[] = {250,500,100,150,1000}; // preserve existing saved indices
+constexpr const char* HOP_NAMES[] = {"NOMINAL","DAEMON","SURGE","OVERCLOCK","BREACH"};
+constexpr uint8_t HOP_COUNT = sizeof(HOP_LEVELS)/sizeof(HOP_LEVELS[0]);
 constexpr uint8_t LEVELS[BRIGHTNESS_COUNT] = {255, 175, 90};
 Preferences prefs;
 uint8_t activePage = 0;
@@ -53,7 +55,7 @@ void begin() {
     const uint8_t savedPage=prefs.getUChar("page", 0);
     activePage = savedPage < PAGE_COUNT ? savedPage : 0;
     activeBrightness = prefs.getUChar("bright", 0) % BRIGHTNESS_COUNT;
-    activeHop = prefs.getUChar("hop", 0) % 3;
+    activeHop = prefs.getUChar("hop", 0) % HOP_COUNT;
     selectedChannels=prefs.getUShort("channels",0x07FF)&0x07FF;
     if(!selectedChannels)selectedChannels=0x07FF;
     useMoods = prefs.getBool("moods", true);
@@ -100,7 +102,7 @@ void closeSettings() {
 bool settingsHold() {
   switch(activePage) {
     case 0:
-      if(selected==0){activeHop=(activeHop+1)%3;FGCore::setHopInterval(HOP_LEVELS[activeHop]);}
+      if(selected==0){nextHopInterval();}
       else {const uint16_t bit=(uint16_t)(1U<<(selected-1));const uint16_t next=(uint16_t)(selectedChannels^bit);
         if(next){selectedChannels=next;FGCore::setChannelMask(selectedChannels);}}
       break;
@@ -137,12 +139,13 @@ void toggleChannel(uint8_t channel){
   save();
 }
 void nextHopInterval(){
-  activeHop=(activeHop+1)%3;
+  activeHop=(activeHop+1)%HOP_COUNT;
   FGCore::setHopInterval(HOP_LEVELS[activeHop]);
   save();
 }
 bool channelEnabled(uint8_t channel){return channel>=1&&channel<=11&&(selectedChannels&(1U<<(channel-1)));}
 uint16_t hopMs() { return HOP_LEVELS[activeHop]; }
+const char* hopMode() { return HOP_NAMES[activeHop]; }
 bool moodsEnabled() { return useMoods; }
 bool ledEnabled() { return useLed; }
 bool loggingEnabled() { return useLogging; }
@@ -154,7 +157,7 @@ FGPluginView render(const FGSnapshot& s) {
   switch(activePage) {
     case 0:
       snprintf(view.title,sizeof(view.title),"RADIO");
-      snprintf(view.line1,sizeof(view.line1),"HOP : %ums",(unsigned)hopMs());
+      snprintf(view.line1,sizeof(view.line1),"MODE : %s",hopMode());
       snprintf(view.line2,sizeof(view.line2),"CHANNELS : %u/11",(unsigned)__builtin_popcount((unsigned)selectedChannels));
       snprintf(view.line3,sizeof(view.line3),"HOLD : CONFIGURE");
       break;
@@ -174,7 +177,7 @@ FGPluginView render(const FGSnapshot& s) {
       snprintf(view.title,sizeof(view.title),"WEB");
       snprintf(view.line1,sizeof(view.line1),"DASHBOARD : %s",FGWeb::active()?"ON":"OFF");
       snprintf(view.line2,sizeof(view.line2),"IP : %.22s",FGWeb::active()?FGWeb::address():"--");
-      snprintf(view.line3,sizeof(view.line3),"HOLD : CONFIGURE");
+      snprintf(view.line3,sizeof(view.line3),"HOLD : TOGGLE");
       break;
     default:
       snprintf(view.title,sizeof(view.title),"DECK");
