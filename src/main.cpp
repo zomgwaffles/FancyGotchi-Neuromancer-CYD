@@ -294,7 +294,7 @@ static void renderSettings() {
     return;
   }
   char row[48];
-  const uint8_t count=category==0?4:category==3?1:category==1||category==4?2:3;
+  const uint8_t count=category==0?4:category==3||category==1?1:category==4?2:3;
   for(uint8_t i=0;i<count;++i) {
     const int y=category==0?40+i*39:54+i*42;
     const uint8_t option=category==0?(uint8_t)(windowStart+i):i;
@@ -305,8 +305,7 @@ static void renderSettings() {
         else snprintf(row,sizeof(row),"CHANNEL %02u : %s",(unsigned)option,FGPlugins::channelEnabled(option)?"ON":"OFF");
         break;
       case 1:
-        if(i==0)snprintf(row,sizeof(row),"PCAP LOGGING : %s",FGPlugins::loggingEnabled()?"ON":"OFF");
-        else snprintf(row,sizeof(row),"ICE NOTIFY : %s",FGIntrusion::enabled()?"ON":"OFF");
+        snprintf(row,sizeof(row),"PCAP LOGGING : %s",FGPlugins::loggingEnabled()?"ON":"OFF");
         break;
       case 2:
         if(i==0)snprintf(row,sizeof(row),"BRIGHTNESS : %u%%",(unsigned)FGPlugins::brightnessPercent());
@@ -377,7 +376,7 @@ static void renderChanged() {
   // Page-specific live values; each statistic has an independent layout ID.
   if(displayedGridPage!=gridPage || (uint32_t)(millis()-lastGridPaint)>=1000UL) {
     if(displayedGridPage!=gridPage){
-      for(unsigned i=0;i<LT_COUNT;++i)if(L_TEXT[i].page>=0)clearLayoutText((LayoutTextId)i);
+      for(unsigned i=0;i<LT_COUNT;++i)if(L_TEXT[i].page>=0 && L_TEXT[i].page<6)clearLayoutText((LayoutTextId)i);
     }
     const auto hs=FGHandshake::status();
     const auto sd=FGStorage::snapshot();
@@ -409,7 +408,7 @@ static void renderChanged() {
         drawLayoutTime(LT_rf_overall_time,"TIME : ",run.lifetimeElapsedMs);
         break;
       case 2:
-        drawLayoutText(LT_rf_handshakes_name,"HANDSHAKES");
+        drawLayoutText(LT_rf_handshakes_name,"CAPTURES");
         drawLayoutFormat(LT_rf_handshakes_eapol,"EAPOL : %lu",(unsigned long)hs.eapolKey);
         drawLayoutFormat(LT_rf_handshakes_partial,"PARTIAL : %lu",(unsigned long)hs.partial);
         drawLayoutFormat(LT_rf_handshakes_complete,"4WAY : %lu",(unsigned long)hs.complete);
@@ -495,10 +494,38 @@ static void renderChanged() {
   drawLayoutText(LT_footer_message,transmission,messageLimit);
   if(displayedPage!=FGPlugins::page() || (uint32_t)(millis()-lastPluginPaint)>=1000UL){
     const FGPluginView view=FGPlugins::render(state);
-    drawLayoutText(LT_mods_name,view.title);
-    drawLayoutText(LT_mods_line1,view.line1);
-    drawLayoutText(LT_mods_line2,view.line2);
-    drawLayoutText(LT_mods_line3,view.line3);
+    if(displayedPage!=FGPlugins::page())for(unsigned i=0;i<LT_COUNT;++i)if(L_TEXT[i].page>=6)clearLayoutText((LayoutTextId)i);
+    switch(FGPlugins::page()) {
+      case 0:
+        drawLayoutText(LT_mods_radio_name,view.title);
+        drawLayoutText(LT_mods_radio_mode,view.line1);
+        drawLayoutText(LT_mods_radio_channels,view.line2);
+        drawLayoutText(LT_mods_radio_hint,view.line3);
+        break;
+      case 1:
+        drawLayoutText(LT_mods_capture_name,view.title);
+        drawLayoutText(LT_mods_capture_pcap,view.line1);
+        drawLayoutText(LT_mods_capture_hint,view.line3);
+        break;
+      case 2:
+        drawLayoutText(LT_mods_display_name,view.title);
+        drawLayoutText(LT_mods_display_brightness,view.line1);
+        drawLayoutText(LT_mods_display_moods,view.line2);
+        drawLayoutText(LT_mods_display_led,view.line3);
+        break;
+      case 3:
+        drawLayoutText(LT_mods_web_name,view.title);
+        drawLayoutText(LT_mods_web_dashboard,view.line1);
+        drawLayoutText(LT_mods_web_ip,view.line2);
+        drawLayoutText(LT_mods_web_hint,view.line3);
+        break;
+      case 4:
+        drawLayoutText(LT_mods_deck_name,view.title);
+        drawLayoutText(LT_mods_deck_deck,view.line1);
+        drawLayoutText(LT_mods_deck_operator,view.line2);
+        drawLayoutText(LT_mods_deck_hint,view.line3);
+        break;
+    }
     displayedPage=FGPlugins::page();lastPluginPaint=millis();
   }
   if(strcmp(displayedDeck,FGDeck::name())!=0 || strcmp(displayedOperator,FGDeck::operatorName())!=0){
