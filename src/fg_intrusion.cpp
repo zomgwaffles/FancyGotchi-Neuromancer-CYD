@@ -33,7 +33,7 @@ constexpr uint32_t ICE_HOLD_MS = 1400; // Short success reveal; dissolve follows
 
 void schedule(uint32_t now) { nextAt = now + 120000UL + (esp_random() % 480001UL); }
 
-void chooseCharacter() {
+void chooseCharacter(int forced=-1) {
   constexpr uint8_t castSize = 4;
   const char* cast[castSize] = {"MOLLY", "DIXIE FLATLINE", "WINTERMUTE", "NEUROMANCER"};
   // Weighted, independent selection: Molly 50, Dixie 30, Wintermute 15,
@@ -50,6 +50,7 @@ void chooseCharacter() {
     if (ticket < weights[i]) { n = i; break; }
     ticket -= weights[i];
   }
+  if(forced>=0 && forced<castSize)n=forced;
   previousWho = n;
   ++selectionCount[n];
   strncpy(who, cast[n], sizeof(who) - 1); who[sizeof(who)-1] = 0;
@@ -79,7 +80,7 @@ void chooseCharacter() {
   if (portrait < 0 || words == 0)
     Serial.println("[NEURO] WARNING: character assets missing; rerun import_intrusions.py");
 }
-void start(bool showIce, bool demo, const char* ssid) {
+void start(bool showIce, bool demo, const char* ssid, int forced=-1) {
   if(mode!=Mode::IDLE) return;
   ice=showIce;
   simulated=demo;
@@ -87,7 +88,7 @@ void start(bool showIce, bool demo, const char* ssid) {
     strncpy(who,"ICE BROKEN",sizeof(who)-1);
     strncpy(line,demo?"ANIMATION TEST - NO VERIFIED CAPTURE":"CAPTURE VERIFIED",sizeof(line)-1);
     strncpy(target,ssid?ssid:"SIMULATION",sizeof(target)-1);
-  } else chooseCharacter();
+  } else chooseCharacter(forced);
   mode=ice?Mode::ICE_POP:Mode::WARNING; frame=0; transitionAt=0; justClosed=false;
   Serial.printf("[NEURO] %s %s\n",ice?"ICE":"INTRUSION",demo?"PREVIEW":"ACTIVE");
 }
@@ -318,12 +319,15 @@ void setEnabled(bool enabled) {
 }
 bool active(){return mode!=Mode::IDLE;}
 void preview(){start(false,true,nullptr);}
+void previewCharacter(uint8_t index){if(index<4)start(false,true,nullptr,index);}
+void cancelPreview(){if(simulated && mode!=Mode::IDLE){mode=Mode::IDLE;justClosed=true;schedule(millis());}}
 void previewIce(){start(true,true,"SIMULATION");}
 void verifiedCapture(const char* ssid){start(true,false,ssid);}
 bool takeoverComplete(){if(justClosed){justClosed=false;return true;}return false;}
 bool tick(TFT_eSPI& tft) {
   uint32_t now=millis();
   if(mode==Mode::IDLE) {
+    if(justClosed)return true;
     if(on && (int32_t)(now-nextAt)>=0) start(false,false,nullptr);
     if(mode==Mode::IDLE) return false;
   }
