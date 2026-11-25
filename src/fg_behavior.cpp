@@ -45,6 +45,7 @@ bool initialized=false;
 bool priorRunning=false;
 bool priorGridRunning=false;
 uint32_t grinUntil=0;
+uint32_t grinBlinkStart=0;
 uint32_t smileUntil=0;
 uint32_t nextLookAt=0;
 uint32_t lookUntil=0;
@@ -144,6 +145,7 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   // Grid running is a real logging session, not passive scanner activity.
   const bool gridRunning=FGWardrive::status().logging;
   if(gridRunning && !priorGridRunning) {
+    grinBlinkStart=now;
     grinUntil=now+GRIN_BLINK_MS+GRIN_HOLD_MS;
     smileUntil=grinUntil+START_SMILE_MS;
     lookUntil=0;
@@ -191,5 +193,10 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   if(presentationAllowed) stepDisplay(now);
 }
 const char* face(){return portrait;}
+bool grinBlinkInverse(){
+  if(!priorGridRunning || !grinUntil) return false;
+  const uint32_t elapsed=(uint32_t)(millis()-grinBlinkStart);
+  return elapsed<GRIN_BLINK_MS && ((elapsed/500UL)%2UL==1UL);
+}
 const char* message(){return displayed[0] ? displayed : bootLines[0];}
 }
