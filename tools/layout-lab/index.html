@@ -99,7 +99,7 @@ function line(x,y,x2,y2,color){ctx.strokeStyle=color;ctx.lineWidth=1;ctx.beginPa
 function draw(){ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
 box(3,3,314,234,cyan);
 const dy=id=>dividers.find(d=>d.id===id).y;
-// No title underline on the main screen.
+line(4,dy('header.magenta'),315,dy('header.magenta'),magenta); // Adjustable pink title divider; cyan underline remains removed.
 line(4,dy('footer'),315,dy('footer'),dim);
 const op=frames[0],rf=frames[1],mods=frames[2],btn=frames[3],portrait=frames[4];
 for(const f of frames)box(f.x,f.y,f.w,f.h,f.id==='operator.button.frame'&&run==='running'?'#ffb000':f.color,f.thickness??1);
