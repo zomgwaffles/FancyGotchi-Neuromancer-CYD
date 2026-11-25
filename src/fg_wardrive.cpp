@@ -2,6 +2,7 @@
 #include "fg_gps.h"
 #include "fg_touch.h"
 #include "fg_apdb.h"
+#include "fg_runintel.h"
 #include <Preferences.h>
 #include <SD.h>
 #include <SPI.h>
@@ -31,12 +32,14 @@ void saveLifetime(){
   const LifetimeRecord r={st.lifetimeElapsedMs,st.lifetimeRuns,1};
   if(!p.begin("fg-run-stats",false)){Serial.println("[WARDRIVE] lifetime NVS open failed");return;}
   if(p.putBytes("stats",&r,sizeof(r))!=sizeof(r))Serial.println("[WARDRIVE] lifetime NVS write failed");
+  if(p.putULong64("cap",st.lifetimeCAP)!=sizeof(uint64_t))Serial.println("[WARDRIVE] CAP checkpoint failed");
   p.end();
 }
 void loadLifetime(){
   Preferences p; LifetimeRecord r{};
   if(p.begin("fg-run-stats",true)){
     if(p.getBytesLength("stats")==sizeof(r) && p.getBytes("stats",&r,sizeof(r))==sizeof(r) && r.version==1){st.lifetimeElapsedMs=r.elapsedMs;st.lifetimeRuns=r.runs;}
+    st.lifetimeCAP=p.getULong64("cap",0);
     p.end();
   }
   lifetimeBaseMs=st.lifetimeElapsedMs;
@@ -148,6 +151,7 @@ bool realRows(const FGNmea::Fix &gps){
     if(!f.println(row)){allOk=false;error("real write");break;}
     ++st.observations;
     ++st.realObservations;
+    ++st.lifetimeCAP;
     if(ix<0){
       if(savedCount<128)ix=(int)savedCount++;
       else ix=(int)(st.observations%128); // ring replaces oldest registry slot
@@ -176,6 +180,7 @@ void toggleSimulation(){
 }
 void toggleRealSession(){
   if(st.logging){
+    FGRunIntel::stop();
     updateRun(millis(),false);
     st.logging=false;
     ++st.lifetimeRuns;
@@ -190,6 +195,7 @@ void toggleRealSession(){
     Serial.println("[WARDRIVE] REAL SESSION BLOCKED: SD unavailable or filename allocation failed");
     return;
   }
+  if(!FGRunIntel::start()){error("run registry init");return;}
   st.logging=true;started=millis();st.elapsedMs=0;lastRealWrite=0;st.observations=0;st.realObservations=0;st.newAPs=0;savedCount=0;
   runAPBase=FGAPDB::status().newThisBoot;
   lifetimeBaseMs=st.lifetimeElapsedMs;lastLifetimeCheckpoint=started;
