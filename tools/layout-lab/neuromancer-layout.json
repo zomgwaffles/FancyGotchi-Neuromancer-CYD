@@ -95,7 +95,7 @@
     },
     {
       "id": "mods.name",
-      "text": "SETTINGS",
+      "text": "RADIO",
       "x": 211,
       "y": 124,
       "size": 2,
@@ -104,7 +104,7 @@
     },
     {
       "id": "mods.line1",
-      "text": "HOLD : OPEN SETTINGS",
+      "text": "HOP : 250ms",
       "x": 136,
       "y": 145,
       "size": 2,
@@ -113,7 +113,7 @@
     },
     {
       "id": "mods.line2",
-      "text": "HOP : 250ms",
+      "text": "CHANNEL : AUTO",
       "x": 136,
       "y": 164,
       "size": 2,
@@ -122,7 +122,7 @@
     },
     {
       "id": "mods.line3",
-      "text": "TAP : NEXT PAGE",
+      "text": "HOLD : CONFIGURE",
       "x": 136,
       "y": 183,
       "size": 2,
@@ -261,7 +261,7 @@
     "x": 288,
     "y": 37
   },
-  "plugin": "SETTINGS",
+  "plugin": "RADIO",
   "pluginWords": {
     "SYSTEM": [
       "DECK",
@@ -442,25 +442,37 @@
       "FREE : 120 MB"
     ]
   },
-  "controlPage": "SETTINGS",
+  "controlPage": "RADIO",
   "controlWords": {
-    "SETTINGS": [
-      "SETTINGS",
-      "HOLD : OPEN SETTINGS",
+    "RADIO": [
+      "RADIO",
       "HOP : 250ms",
-      "TAP : NEXT PAGE"
+      "CHANNEL : AUTO",
+      "HOLD : CONFIGURE"
+    ],
+    "CAPTURE": [
+      "CAPTURE",
+      "PCAP : OFF",
+      "ICE : ON",
+      "HOLD : CONFIGURE"
     ],
     "DISPLAY": [
       "DISPLAY",
-      "BRIGHTNESS : 35%",
+      "BRIGHT : 100%",
       "MOODS : ON",
       "LED : ON"
     ],
     "WEB": [
       "WEB",
-      "WEB : ON",
-      "IP : 192.168.4.1",
-      "HOLD : SETTINGS"
+      "DASHBOARD : OFF",
+      "IP : --",
+      "HOLD : CONFIGURE"
+    ],
+    "DECK": [
+      "DECK",
+      "NAME : NEUROMANCER",
+      "USER : OPERATOR",
+      "HOLD : CONFIGURE"
     ]
   },
   "footerTelemetry": {
