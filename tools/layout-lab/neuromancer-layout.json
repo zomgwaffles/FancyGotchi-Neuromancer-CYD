@@ -10,7 +10,8 @@
       "y": 7,
       "size": 2,
       "color": "#2dffff",
-      "align": "left"
+      "align": "left",
+      "hide": false
     },
     {
       "id": "header.uptime.label",
@@ -19,7 +20,8 @@
       "y": 7,
       "size": 1,
       "color": "#e13fff",
-      "align": "right"
+      "align": "right",
+      "hide": false
     },
     {
       "id": "header.uptime.value",
@@ -28,7 +30,8 @@
       "y": 17,
       "size": 1,
       "color": "#39ff79",
-      "align": "right"
+      "align": "right",
+      "hide": false
     },
     {
       "id": "operator.title",
@@ -37,7 +40,8 @@
       "y": 40,
       "size": 1,
       "color": "#2dffff",
-      "align": "left"
+      "align": "left",
+      "hide": false
     },
     {
       "id": "rf.title",
@@ -46,43 +50,327 @@
       "y": 36,
       "size": 2,
       "color": "#2dffff",
-      "align": "left"
+      "align": "left",
+      "hide": false
     },
     {
-      "id": "rf.name",
-      "text": "OVERVIEW",
+      "id": "rf.run.name",
+      "text": "RUN",
       "x": 191,
       "y": 36,
       "size": 2,
       "color": "#2dffff",
-      "align": "left"
+      "align": "left",
+      "hide": false,
+      "page": "RUN"
     },
     {
-      "id": "rf.ap",
-      "text": "AP : 28  TOTAL : 426",
+      "id": "rf.run.ap",
+      "text": "AP : 57",
       "x": 136,
       "y": 57,
       "size": 2,
       "color": "#39ff79",
-      "align": "left"
+      "align": "left",
+      "hide": false,
+      "page": "RUN"
     },
     {
-      "id": "rf.new",
-      "text": "NEW : 8  RSSI : -53",
-      "x": 136,
-      "y": 76,
+      "id": "rf.run.rssi",
+      "text": "RSSI : -53",
+      "x": 222,
+      "y": 57,
       "size": 2,
       "color": "#39ff79",
-      "align": "left"
+      "align": "left",
+      "hide": false,
+      "page": "RUN"
     },
     {
-      "id": "rf.cap",
-      "text": "CAP : 164",
+      "id": "rf.run.new",
+      "text": "NEW : 842",
+      "x": 136,
+      "y": 76,
+      "size": 1,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "RUN"
+    },
+    {
+      "id": "rf.run.logged",
+      "text": "LOGGED : 1204",
+      "x": 221,
+      "y": 76,
+      "size": 1,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "RUN"
+    },
+    {
+      "id": "rf.run.time",
+      "text": "TIME : 00:24:16",
       "x": 136,
       "y": 95,
       "size": 2,
       "color": "#ffb000",
-      "align": "left"
+      "align": "left",
+      "hide": false,
+      "page": "RUN"
+    },
+    {
+      "id": "rf.overall.name",
+      "text": "OVERALL",
+      "x": 191,
+      "y": 36,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "OVERALL"
+    },
+    {
+      "id": "rf.overall.total",
+      "text": "TOTAL AP : 48621",
+      "x": 136,
+      "y": 57,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "OVERALL"
+    },
+    {
+      "id": "rf.overall.runs",
+      "text": "RUNS : 27",
+      "x": 136,
+      "y": 76,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "OVERALL"
+    },
+    {
+      "id": "rf.overall.time",
+      "text": "TIME : 18:42:09",
+      "x": 136,
+      "y": 95,
+      "size": 2,
+      "color": "#ffb000",
+      "align": "left",
+      "hide": false,
+      "page": "OVERALL"
+    },
+    {
+      "id": "rf.handshakes.name",
+      "text": "HANDSHAKES",
+      "x": 191,
+      "y": 39,
+      "size": 1,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "HANDSHAKES"
+    },
+    {
+      "id": "rf.handshakes.eapol",
+      "text": "EAPOL : 12",
+      "x": 136,
+      "y": 57,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "HANDSHAKES"
+    },
+    {
+      "id": "rf.handshakes.partial",
+      "text": "PARTIAL : 1",
+      "x": 136,
+      "y": 76,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "HANDSHAKES"
+    },
+    {
+      "id": "rf.handshakes.complete",
+      "text": "4WAY : 0",
+      "x": 136,
+      "y": 95,
+      "size": 2,
+      "color": "#ffb000",
+      "align": "left",
+      "hide": false,
+      "page": "HANDSHAKES"
+    },
+    {
+      "id": "rf.gps.name",
+      "text": "SAT LINK",
+      "x": 191,
+      "y": 36,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "GPS"
+    },
+    {
+      "id": "rf.gps.fix",
+      "text": "FIX : YES",
+      "x": 136,
+      "y": 57,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "GPS"
+    },
+    {
+      "id": "rf.gps.sat",
+      "text": "SAT : 7",
+      "x": 226,
+      "y": 57,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "GPS"
+    },
+    {
+      "id": "rf.gps.lat",
+      "text": "LAT : 39.257104",
+      "x": 136,
+      "y": 76,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "GPS"
+    },
+    {
+      "id": "rf.gps.lon",
+      "text": "LON : -76.519822",
+      "x": 136,
+      "y": 95,
+      "size": 2,
+      "color": "#ffb000",
+      "align": "left",
+      "hide": false,
+      "page": "GPS"
+    },
+    {
+      "id": "rf.radio.name",
+      "text": "SCANNER",
+      "x": 191,
+      "y": 36,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "RADIO"
+    },
+    {
+      "id": "rf.radio.ch",
+      "text": "CH : 06",
+      "x": 136,
+      "y": 57,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "RADIO"
+    },
+    {
+      "id": "rf.radio.sta",
+      "text": "STA : 4",
+      "x": 222,
+      "y": 57,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "RADIO"
+    },
+    {
+      "id": "rf.radio.frames",
+      "text": "FRAMES : 156782",
+      "x": 136,
+      "y": 76,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "RADIO"
+    },
+    {
+      "id": "rf.radio.drop",
+      "text": "DROP : 0",
+      "x": 136,
+      "y": 95,
+      "size": 2,
+      "color": "#ffb000",
+      "align": "left",
+      "hide": false,
+      "page": "RADIO"
+    },
+    {
+      "id": "rf.storage.name",
+      "text": "STORAGE",
+      "x": 191,
+      "y": 36,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "STORAGE"
+    },
+    {
+      "id": "rf.storage.sd",
+      "text": "SD : OK",
+      "x": 136,
+      "y": 57,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "STORAGE"
+    },
+    {
+      "id": "rf.storage.log",
+      "text": "LOG : ON",
+      "x": 222,
+      "y": 57,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "STORAGE"
+    },
+    {
+      "id": "rf.storage.saved",
+      "text": "SAVED : 164",
+      "x": 136,
+      "y": 76,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "STORAGE"
+    },
+    {
+      "id": "rf.storage.errors",
+      "text": "ERRORS : 0",
+      "x": 136,
+      "y": 95,
+      "size": 2,
+      "color": "#ffb000",
+      "align": "left",
+      "hide": false,
+      "page": "STORAGE"
     },
     {
       "id": "mods.heading",
@@ -91,7 +379,8 @@
       "y": 124,
       "size": 2,
       "color": "#2dffff",
-      "align": "left"
+      "align": "left",
+      "hide": false
     },
     {
       "id": "mods.name",
@@ -100,25 +389,28 @@
       "y": 124,
       "size": 2,
       "color": "#2dffff",
-      "align": "left"
+      "align": "left",
+      "hide": false
     },
     {
       "id": "mods.line1",
-      "text": "HOP : 250ms",
+      "text": "MODE : NOMINAL",
       "x": 136,
       "y": 145,
       "size": 2,
       "color": "#39ff79",
-      "align": "left"
+      "align": "left",
+      "hide": false
     },
     {
       "id": "mods.line2",
-      "text": "CHANNEL : AUTO",
+      "text": "CHANNELS : 11/11",
       "x": 136,
       "y": 164,
       "size": 2,
       "color": "#e9f7fa",
-      "align": "left"
+      "align": "left",
+      "hide": false
     },
     {
       "id": "mods.line3",
@@ -127,7 +419,8 @@
       "y": 183,
       "size": 2,
       "color": "#2dffff",
-      "align": "left"
+      "align": "left",
+      "hide": false
     },
     {
       "id": "session.timer",
@@ -136,7 +429,8 @@
       "y": 182,
       "size": 2,
       "color": "#39ff79",
-      "align": "left"
+      "align": "left",
+      "hide": false
     },
     {
       "id": "operator.button",
@@ -145,7 +439,8 @@
       "y": 163,
       "size": 1,
       "color": "#39ff79",
-      "align": "center"
+      "align": "center",
+      "hide": false
     },
     {
       "id": "footer.message",
@@ -154,7 +449,8 @@
       "y": 219,
       "size": 1,
       "color": "#e9f7fa",
-      "align": "left"
+      "align": "left",
+      "hide": false
     },
     {
       "id": "footer.ch",
@@ -163,7 +459,8 @@
       "y": 219,
       "size": 1,
       "color": "#e9f7fa",
-      "align": "left"
+      "align": "left",
+      "hide": false
     },
     {
       "id": "footer.sd",
@@ -172,7 +469,8 @@
       "y": 219,
       "size": 1,
       "color": "#e9f7fa",
-      "align": "left"
+      "align": "left",
+      "hide": false
     },
     {
       "id": "footer.mem",
@@ -181,7 +479,8 @@
       "y": 219,
       "size": 1,
       "color": "#e9f7fa",
-      "align": "right"
+      "align": "right",
+      "hide": false
     }
   ],
   "frames": [
@@ -345,18 +644,6 @@
       "type": "static",
       "source": null
     },
-    "rf.ap": {
-      "type": "dynamic",
-      "source": "topPage.line1"
-    },
-    "rf.new": {
-      "type": "dynamic",
-      "source": "topPage.line2"
-    },
-    "rf.cap": {
-      "type": "dynamic",
-      "source": "topPage.line3"
-    },
     "mods.heading": {
       "type": "static",
       "source": null
@@ -389,10 +676,6 @@
       "type": "dynamic",
       "source": "runner.message"
     },
-    "rf.name": {
-      "type": "dynamic",
-      "source": "topPage.title"
-    },
     "footer.ch": {
       "type": "dynamic",
       "source": "system.channel"
@@ -404,18 +687,142 @@
     "footer.mem": {
       "type": "dynamic",
       "source": "system.freeHeap"
+    },
+    "rf.run.name": {
+      "type": "dynamic",
+      "source": "topPage.title"
+    },
+    "rf.run.ap": {
+      "type": "dynamic",
+      "source": "radio.activeAPs"
+    },
+    "rf.run.rssi": {
+      "type": "dynamic",
+      "source": "radio.strongestRSSI"
+    },
+    "rf.run.new": {
+      "type": "dynamic",
+      "source": "wardrive.newAPs"
+    },
+    "rf.run.logged": {
+      "type": "dynamic",
+      "source": "wardrive.observations"
+    },
+    "rf.run.time": {
+      "type": "dynamic",
+      "source": "wardrive.elapsed"
+    },
+    "rf.overall.name": {
+      "type": "dynamic",
+      "source": "topPage.title"
+    },
+    "rf.overall.total": {
+      "type": "dynamic",
+      "source": "apdb.uniqueCommitted"
+    },
+    "rf.overall.runs": {
+      "type": "dynamic",
+      "source": "wardrive.lifetimeRuns"
+    },
+    "rf.overall.time": {
+      "type": "dynamic",
+      "source": "wardrive.lifetimeElapsed"
+    },
+    "rf.handshakes.name": {
+      "type": "dynamic",
+      "source": "topPage.title"
+    },
+    "rf.handshakes.eapol": {
+      "type": "dynamic",
+      "source": "handshake.eapolKey"
+    },
+    "rf.handshakes.partial": {
+      "type": "dynamic",
+      "source": "handshake.partial"
+    },
+    "rf.handshakes.complete": {
+      "type": "dynamic",
+      "source": "handshake.complete"
+    },
+    "rf.gps.name": {
+      "type": "dynamic",
+      "source": "topPage.title"
+    },
+    "rf.gps.fix": {
+      "type": "dynamic",
+      "source": "gps.fix"
+    },
+    "rf.gps.sat": {
+      "type": "dynamic",
+      "source": "gps.satellites"
+    },
+    "rf.gps.lat": {
+      "type": "dynamic",
+      "source": "gps.latitude"
+    },
+    "rf.gps.lon": {
+      "type": "dynamic",
+      "source": "gps.longitude"
+    },
+    "rf.radio.name": {
+      "type": "dynamic",
+      "source": "topPage.title"
+    },
+    "rf.radio.ch": {
+      "type": "dynamic",
+      "source": "radio.channel"
+    },
+    "rf.radio.sta": {
+      "type": "dynamic",
+      "source": "radio.activeStations"
+    },
+    "rf.radio.frames": {
+      "type": "dynamic",
+      "source": "radio.frames"
+    },
+    "rf.radio.drop": {
+      "type": "dynamic",
+      "source": "radio.dropped"
+    },
+    "rf.storage.name": {
+      "type": "dynamic",
+      "source": "topPage.title"
+    },
+    "rf.storage.sd": {
+      "type": "dynamic",
+      "source": "storage.present"
+    },
+    "rf.storage.log": {
+      "type": "dynamic",
+      "source": "storage.enabled"
+    },
+    "rf.storage.saved": {
+      "type": "dynamic",
+      "source": "storage.saved"
+    },
+    "rf.storage.errors": {
+      "type": "dynamic",
+      "source": "storage.errors"
     }
   },
   "run": "idle",
   "gps": "fix",
   "portraitName": "awake",
-  "topPage": "OVERVIEW",
+  "topPage": "RUN",
   "topWords": {
-    "OVERVIEW": [
-      "OVERVIEW",
-      "AP : 28  TOTAL : 426",
-      "NEW : 8  RSSI : -53",
-      "CAP : 164"
+    "RUN": [
+      "RUN",
+      "AP : 57",
+      "RSSI : -53",
+      "NEW : 842",
+      "LOGGED : 1204",
+      "TIME : 00:24:16"
+    ],
+    "OVERALL": [
+      "OVERALL",
+      "TOTAL AP : 48621",
+      "RUNS : 27",
+      "TIME : 18:42:09"
     ],
     "HANDSHAKES": [
       "HANDSHAKES",
@@ -425,29 +832,32 @@
     ],
     "GPS": [
       "SAT LINK",
-      "FIX : YES  SAT : 7",
+      "FIX : YES",
+      "SAT : 7",
       "LAT : 39.257104",
       "LON : -76.519822"
     ],
     "RADIO": [
       "SCANNER",
-      "CH : 06  STA : 4",
+      "CH : 06",
+      "STA : 4",
       "FRAMES : 156782",
       "DROP : 0"
     ],
     "STORAGE": [
       "STORAGE",
-      "SD : OK  LOG : ON",
-      "PCAP : 2",
-      "FREE : 120 MB"
+      "SD : OK",
+      "LOG : ON",
+      "SAVED : 164",
+      "ERRORS : 0"
     ]
   },
   "controlPage": "RADIO",
   "controlWords": {
     "RADIO": [
       "RADIO",
-      "HOP : 250ms",
-      "CHANNEL : AUTO",
+      "MODE : NOMINAL",
+      "CHANNELS : 11/11",
       "HOLD : CONFIGURE"
     ],
     "CAPTURE": [
@@ -466,7 +876,7 @@
       "WEB",
       "DASHBOARD : OFF",
       "IP : --",
-      "HOLD : CONFIGURE"
+      "HOLD : TOGGLE"
     ],
     "DECK": [
       "DECK",
