@@ -125,23 +125,23 @@ FGPluginView render(const FGSnapshot& s) {
   FGPluginView view{};
   switch (activePage) {
     case 0:
-      snprintf(view.title, sizeof(view.title), "RADIO");
-      snprintf(view.line1, sizeof(view.line1), "STA : %u  CH : %02u",
+      snprintf(view.title, sizeof(view.title), "SIGNAL");
+      snprintf(view.line1, sizeof(view.line1), "ACTIVE : %u  CH : %02u",
                (unsigned)s.activeStations, (unsigned)s.channel);
-      snprintf(view.line2, sizeof(view.line2), "PK : %lu", (unsigned long)s.frames);
-      snprintf(view.line3, sizeof(view.line3), "TOP : %.18s",
+      snprintf(view.line2, sizeof(view.line2), "PROCESSED : %lu", (unsigned long)s.frames);
+      snprintf(view.line3, sizeof(view.line3), "DOMINATE : %.18s",
                s.strongestSSID[0] ? s.strongestSSID : "(hidden)");
       break;
     case 1:
       snprintf(view.title, sizeof(view.title), "TRAFFIC");
-      snprintf(view.line1, sizeof(view.line1), "DATA : %lu", (unsigned long)s.dataFrames);
-      snprintf(view.line2, sizeof(view.line2), "BCN : %lu", (unsigned long)s.beacons);
-      snprintf(view.line3, sizeof(view.line3), "UNIQUE STA : %u",
+      snprintf(view.line1, sizeof(view.line1), "FRAMES : %lu", (unsigned long)s.dataFrames);
+      snprintf(view.line2, sizeof(view.line2), "BEACON : %lu", (unsigned long)s.beacons);
+      snprintf(view.line3, sizeof(view.line3), "UNIQUE TOT : %u",
                (unsigned)s.uniqueStations);
       break;
     case 2: {
       const auto wd=FGWardrive::status();
-      snprintf(view.title, sizeof(view.title), "SYSTEM");
+      snprintf(view.title, sizeof(view.title), "DECK");
       if (FGDeck::temperatureAvailable())
         snprintf(view.line1,sizeof(view.line1),"CHIP : %.1f C",(double)FGDeck::temperatureC());
       else snprintf(view.line1,sizeof(view.line1),"CHIP : N/A");
@@ -156,7 +156,7 @@ FGPluginView render(const FGSnapshot& s) {
     }
     case 3: {
       const FGStorageStats st=FGStorage::snapshot();
-      snprintf(view.title, sizeof(view.title), "CAPTURES");
+      snprintf(view.title, sizeof(view.title), "PACKETS");
       snprintf(view.line1, sizeof(view.line1), "EAPOL : %lu", (unsigned long)s.eapolObserved);
       const auto hs=FGHandshake::status();
       snprintf(view.line2,sizeof(view.line2),"PCAP:%lu  4WAY:%lu",
@@ -179,7 +179,7 @@ FGPluginView render(const FGSnapshot& s) {
       break;
     case 6: {
       const auto apdb=FGAPDB::status();
-      snprintf(view.title, sizeof(view.title), "SESSION");
+      snprintf(view.title, sizeof(view.title), "DATABASE");
       snprintf(view.line1, sizeof(view.line1), "SD UNIQUE : %lu", (unsigned long)apdb.uniqueCommitted);
       snprintf(view.line2, sizeof(view.line2), "AP CACHE : %u", (unsigned)s.uniqueAPs);
       snprintf(view.line3, sizeof(view.line3), "SD ERR:%lu DROP:%lu",(unsigned long)apdb.ioErrors,(unsigned long)apdb.queueDrops);
@@ -188,7 +188,7 @@ FGPluginView render(const FGSnapshot& s) {
     case 7: {
       FGAccessPoint aps[16] = {};
       size_t count=FGCore::copyAccessPoints(aps,16,true);
-      snprintf(view.title,sizeof(view.title),"NETWORK INTEL");
+      snprintf(view.title,sizeof(view.title),"INTEL");
       if (!count) {
         snprintf(view.line1,sizeof(view.line1),"NO ACTIVE AP");
         snprintf(view.line2,sizeof(view.line2),"WAIT FOR BEACONS");
@@ -208,7 +208,7 @@ FGPluginView render(const FGSnapshot& s) {
       size_t count=FGCore::copyAccessPoints(aps,128,true);
       uint16_t ch[11]={};
       for(size_t i=0;i<count;i++) if(aps[i].channel>=1 && aps[i].channel<=11) ch[aps[i].channel-1]++;
-      snprintf(view.title,sizeof(view.title),"CHANNEL APs");
+      snprintf(view.title,sizeof(view.title),"SCANNER");
       snprintf(view.line1,sizeof(view.line1),"CH01-04:%u %u %u %u",ch[0],ch[1],ch[2],ch[3]);
       snprintf(view.line2,sizeof(view.line2),"CH05-08:%u %u %u %u",ch[4],ch[5],ch[6],ch[7]);
       snprintf(view.line3,sizeof(view.line3),"09:%u 10:%u 11:%u",ch[8],ch[9],ch[10]);
@@ -216,7 +216,7 @@ FGPluginView render(const FGSnapshot& s) {
     }
     case 9: {
       const auto fs=FGFiles::snapshot();
-      snprintf(view.title,sizeof(view.title),"CAPTURE FILES");
+      snprintf(view.title,sizeof(view.title),"FILES");
       if (!fs.present) {
         snprintf(view.line1,sizeof(view.line1),"SD : NOT READY");
         snprintf(view.line2,sizeof(view.line2),"LOGS : UNAVAILABLE");
@@ -229,7 +229,7 @@ FGPluginView render(const FGSnapshot& s) {
         FGFiles::Entry e{};
         if(FGFiles::selected(e)) {
           snprintf(view.line1,sizeof(view.line1),"%.22s",e.name);
-          snprintf(view.line2,sizeof(view.line2),"SIZE : %lu KB",(unsigned long)((e.bytes+1023UL)/1024UL));
+          snprintf(view.line2,sizeof(view.line2),"DATA : %lu KB",(unsigned long)((e.bytes+1023UL)/1024UL));
           snprintf(view.line3,sizeof(view.line3),"%u/%u FREE:%lluMB",(unsigned)(fs.selected+1),(unsigned)fs.count,(unsigned long long)((fs.cardBytes>=fs.usedBytes?(fs.cardBytes-fs.usedBytes):0)/1048576ULL));
         }
       }
