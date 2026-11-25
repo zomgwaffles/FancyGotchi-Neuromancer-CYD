@@ -2,6 +2,7 @@
 #include <WiFi.h>
 #include <TFT_eSPI.h>
 #include <esp_timer.h>
+#include <esp_system.h>
 #include <stdarg.h>
 #include "fg_layout_generated.h"
 #include "neuromancer_art.h"
@@ -392,8 +393,8 @@ static void renderChanged() {
         drawLayoutFormat(LT_rf_run_new,"NEW : %lu",(unsigned long)run.newAPs);
         drawLayoutFormat(LT_rf_run_total,"TOTAL : %lu",(unsigned long)intel.wifi);
         drawLayoutFormat(LT_rf_run_logged,"CAP : %lu",(unsigned long)run.realObservations);
-        if(intel.bleReady)drawLayoutFormat(LT_rf_run_ble,"BLE : %lu",(unsigned long)intel.ble);
-        else drawLayoutText(LT_rf_run_ble,"BLE : ERR");
+        if(intel.bleReady || !run.logging)drawLayoutFormat(LT_rf_run_ble,"BLE : %lu",(unsigned long)intel.ble);
+        else drawLayoutText(LT_rf_run_ble,"BLE : --");
         drawLayoutTime(LT_rf_run_time,"TIME : ",run.elapsedMs);
         break;
       case 1:
@@ -403,7 +404,8 @@ static void renderChanged() {
         else drawLayoutText(LT_rf_overall_total,"WIFI : --");
         drawLayoutFormat(LT_rf_overall_runs,"RUNS : %lu",(unsigned long)run.lifetimeRuns);
         drawLayoutFormat(LT_rf_overall_cap,"CAP : %llu",(unsigned long long)run.lifetimeCAP);
-        drawLayoutFormat(LT_rf_overall_ble,"BLE : %lu",(unsigned long)intel.lifetimeBLE);
+        if(intel.lifetimeKnown)drawLayoutFormat(LT_rf_overall_ble,"BLE : %lu",(unsigned long)intel.lifetimeBLE);
+        else drawLayoutText(LT_rf_overall_ble,"BLE : --");
         drawLayoutTime(LT_rf_overall_time,"TIME : ",run.lifetimeElapsedMs);
         break;
       case 2:
@@ -572,6 +574,8 @@ static void pollCore() {
 
 void setup() {
   Serial.begin(115200);
+  Serial.printf("[BOOT] reset_reason=%d free_heap=%u\n",(int)esp_reset_reason(),(unsigned)ESP.getFreeHeap());
+  Serial.flush();
   pinMode(21, OUTPUT);
   digitalWrite(21, HIGH);
   digitalWrite(CYD_LED_RED,HIGH);
