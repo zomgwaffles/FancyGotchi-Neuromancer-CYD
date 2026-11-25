@@ -129,7 +129,7 @@ FGPluginView render(const FGSnapshot& s) {
       snprintf(view.line1, sizeof(view.line1), "ACTIVE : %u  CH : %02u",
                (unsigned)s.activeStations, (unsigned)s.channel);
       snprintf(view.line2, sizeof(view.line2), "PROCESSED : %lu", (unsigned long)s.frames);
-      snprintf(view.line3, sizeof(view.line3), "DOMINATE : %.18s",
+      snprintf(view.line3, sizeof(view.line3), "DOMINATE : %.9s",
                s.strongestSSID[0] ? s.strongestSSID : "(hidden)");
       break;
     case 1:
