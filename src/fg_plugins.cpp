@@ -139,7 +139,9 @@ void toggleChannel(uint8_t channel){
   save();
 }
 void nextHopInterval(){
-  activeHop=(activeHop+1)%HOP_COUNT;
+  // Cycle slowest to fastest while preserving existing NVS indices.
+  constexpr uint8_t NEXT_HOP[HOP_COUNT] = {3,0,4,2,1};
+  activeHop=NEXT_HOP[activeHop];
   FGCore::setHopInterval(HOP_LEVELS[activeHop]);
   save();
 }
