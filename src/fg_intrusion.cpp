@@ -7,7 +7,7 @@
 #include <cstdio>
 
 namespace {
-enum class Mode : uint8_t { IDLE, OPEN, HOLD, HAPPY, CLOSE, ICE_POP, ICE_CRACK, ICE_HOLD, ICE_DISSOLVE };
+enum class Mode : uint8_t { IDLE, WARNING, OPEN, HOLD, HAPPY, CLOSE, ICE_POP, ICE_CRACK, ICE_HOLD, ICE_DISSOLVE };
 Mode mode = Mode::IDLE;
 uint32_t nextAt = 0, transitionAt = 0, holdUntil = 0;
 uint8_t frame = 0;
@@ -25,6 +25,8 @@ uint32_t selectionCount[4] = {};
 constexpr uint16_t CYAN = TFT_CYAN;
 constexpr uint16_t DIM = 0x4A69;
 constexpr uint32_t FRAME_MS = 70;
+constexpr uint32_t WARNING_MS = 650;
+constexpr int WINDOW_X=12, WINDOW_Y=12, WINDOW_W=296, WINDOW_H=216;
 constexpr uint8_t FRAME_COUNT = 4;
 constexpr uint32_t INTRUSION_HOLD_MS = 12000;
 constexpr uint32_t ICE_HOLD_MS = 1400; // Short success reveal; dissolve follows
@@ -86,7 +88,7 @@ void start(bool showIce, bool demo, const char* ssid) {
     strncpy(line,demo?"ANIMATION TEST - NO VERIFIED CAPTURE":"CAPTURE VERIFIED",sizeof(line)-1);
     strncpy(target,ssid?ssid:"SIMULATION",sizeof(target)-1);
   } else chooseCharacter();
-  mode=ice?Mode::ICE_POP:Mode::OPEN; frame=0; transitionAt=0; justClosed=false;
+  mode=ice?Mode::ICE_POP:Mode::WARNING; frame=0; transitionAt=0; justClosed=false;
   Serial.printf("[NEURO] %s %s\n",ice?"ICE":"INTRUSION",demo?"PREVIEW":"ACTIVE");
 }
 void bitmap(TFT_eSPI& tft,const uint8_t* bits,int w,int h,int x0,int y0,uint16_t color) {
@@ -100,52 +102,54 @@ void bitmap(TFT_eSPI& tft,const uint8_t* bits,int w,int h,int x0,int y0,uint16_t
   }
 }
 void drawFull(TFT_eSPI& tft) {
-  tft.fillScreen(TFT_BLACK);
-  uint16_t accent=ice?TFT_WHITE:CYAN;
-  tft.drawRect(3,3,314,234,accent);
-  tft.fillRect(4,4,312,24,accent);
-  tft.setTextColor(TFT_BLACK, accent);
-  tft.drawString(who,10,10,2);
-  tft.drawRightString(ice?"BREACH":"TRANSMISSION",309,13,1);
-  if(ice) {
-    const NeuromancerArt* art=nullptr;
-    for(size_t i=0;i<NEURO_ART_COUNT;++i) if(strcmp(NEURO_ART[i].name,"ice")==0) {art=&NEURO_ART[i];break;}
-    if(art) bitmap(tft, art->data,art->w,art->h,18,65,CYAN);
-  } else if(portrait>=0) {
+  // Modal overlays the desktop; the 12px outer rim is never cleared.
+  tft.fillRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,TFT_BLACK);
+  tft.drawRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,CYAN);
+  tft.drawRect(WINDOW_X+2,WINDOW_Y+2,WINDOW_W-4,WINDOW_H-4,DIM);
+  tft.fillRect(WINDOW_X+3,WINDOW_Y+3,WINDOW_W-6,25,CYAN);
+  tft.setTextColor(TFT_BLACK,CYAN);
+  tft.drawString(who,WINDOW_X+9,WINDOW_Y+8,2);
+  tft.drawRightString("TRANSMISSION",WINDOW_X+WINDOW_W-9,WINDOW_Y+11,1);
+  if(portrait>=0) {
     const auto& p=FG_INTRUSION_PORTRAITS[portrait];
-    bitmap(tft,p.bits,p.w,p.h,12,63,CYAN);
+    // Clip oversized art to its dedicated portrait region.
+    tft.setViewport(WINDOW_X+7,WINDOW_Y+39,91,140,true);
+    bitmap(tft,p.bits,p.w,p.h,0,0,CYAN);
+    tft.resetViewport();
   }
-  tft.drawFastVLine(113,44,146,DIM);
+  tft.drawFastVLine(WINDOW_X+105,WINDOW_Y+37,147,DIM);
   tft.setTextColor(TFT_WHITE,TFT_BLACK);
-  // Dynamic word-wrap; no separate pre-rendered card per sentence.
-  const int x=124, maxW=181, lineHeight=20;
+  const int x=WINDOW_X+115,maxW=WINDOW_W-128,lineHeight=20;
   char copy[sizeof(line)];
-  strncpy(copy,line,sizeof(copy)-1); copy[sizeof(copy)-1]=0;
-  int y=65;
-  char* ptr=copy;
-  while(*ptr && y<180) {
-    while(*ptr==' ') ++ptr;
-    if(!*ptr) break;
-    int len=0, lastSpace=-1;
-    while(ptr[len]) {
-      if(ptr[len]==' ') lastSpace=len;
-      const char old=ptr[len+1];
-      ptr[len+1]=0;
-      int width=tft.textWidth(ptr,2);
-      ptr[len+1]=old;
-      if(width>maxW) break;
+  strncpy(copy,line,sizeof(copy)-1);copy[sizeof(copy)-1]=0;
+  int y=WINDOW_Y+49;char* ptr=copy;
+  while(*ptr && y<WINDOW_Y+WINDOW_H-35) {
+    while(*ptr==' ')++ptr;
+    if(!*ptr)break;
+    int len=0,lastSpace=-1;
+    while(ptr[len]){
+      if(ptr[len]==' ')lastSpace=len;
+      const char old=ptr[len+1];ptr[len+1]=0;
+      const int w=tft.textWidth(ptr,2);ptr[len+1]=old;
+      if(w>maxW)break;
       ++len;
     }
-    if(ptr[len] && lastSpace>0) len=lastSpace;
-    if(len<1) len=1;
-    char saved=ptr[len];ptr[len]=0;
-    tft.drawString(ptr,x,y,2);
-    ptr[len]=saved;ptr+=len;
-    y+=lineHeight;
+    if(ptr[len]&&lastSpace>0)len=lastSpace;
+    if(len<1)len=1;
+    char saved=ptr[len];ptr[len]=0;tft.drawString(ptr,x,y,2);
+    ptr[len]=saved;ptr+=len;y+=lineHeight;
   }
+  tft.drawFastHLine(WINDOW_X+8,WINDOW_Y+WINDOW_H-27,WINDOW_W-16,DIM);
   tft.setTextColor(DIM,TFT_BLACK);
-  if (ice) tft.drawString(simulated?"SIMULATION ONLY / NO CAPTURE":target,10,213,1);
-  else tft.drawString("EXTERNAL COMMS // NEUROMANCER",10,213,1);
+  tft.drawString("EXTERNAL COMMS // NEUROMANCER",WINDOW_X+9,WINDOW_Y+WINDOW_H-19,1);
+}
+void drawWarning(TFT_eSPI& tft, bool red) {
+  // A single brief red alert phase, no full-screen strobe loop.
+  tft.fillRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,red?TFT_RED:TFT_BLACK);
+  tft.drawRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,TFT_RED);
+  tft.setTextColor(red?TFT_BLACK:TFT_RED,red?TFT_RED:TFT_BLACK);
+  tft.drawCentreString("!! INTRUSION DETECTED !!",160,103,2);
+  tft.drawCentreString("UNAUTHORIZED TRANSMISSION",160,126,1);
 }
 void drawHappy(TFT_eSPI& tft) {
   tft.fillScreen(TFT_BLACK);
@@ -270,17 +274,15 @@ void dissolveIce(TFT_eSPI& tft, uint8_t step) {
 }
 
 void drawTransition(TFT_eSPI& tft, uint8_t step, bool opening) {
-  // Four discrete hard-edged terminal-window expansion frames.
-  // A deliberate full frame clear is permitted ONLY during this transition.
-  tft.fillScreen(TFT_BLACK);
-  const uint8_t s=opening?step:FRAME_COUNT-1-step;
-  const int w=48 + (272*(int)s)/(FRAME_COUNT-1);
-  const int h=30 + (210*(int)s)/(FRAME_COUNT-1);
-  const int x=(320-w)/2, y=(240-h)/2;
-  const uint16_t color=ice?TFT_WHITE:CYAN;
-  tft.drawRect(x,y,w-1,h-1,color);
-  if(w>90) {tft.drawFastHLine(x+2,y+8,w-4,color);tft.drawFastVLine(x+9,y+2,h-4,DIM);}
-  if(w>175) {tft.setTextColor(color,TFT_BLACK);tft.drawString(ice?"ICE CONTACT":"INCOMING COMMS",x+18,y+14,1);}
+  // Confine animation to the modal; desktop remains visible at the edges.
+  tft.fillRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,TFT_BLACK);
+  const uint8_t n=opening?step:FRAME_COUNT-1-step;
+  const int w=48+((WINDOW_W-48)*(int)n)/(FRAME_COUNT-1);
+  const int h=30+((WINDOW_H-30)*(int)n)/(FRAME_COUNT-1);
+  const int x=(320-w)/2,y=(240-h)/2;
+  tft.drawRect(x,y,w,h,CYAN);
+  if(w>90){tft.drawFastHLine(x+2,y+8,w-4,CYAN);tft.drawFastVLine(x+9,y+2,h-4,DIM);}
+  if(w>175){tft.setTextColor(CYAN,TFT_BLACK);tft.drawString("INCOMING COMMS",x+18,y+14,1);}
 }
 }
 namespace FGIntrusion {
@@ -309,6 +311,11 @@ bool tick(TFT_eSPI& tft) {
   if(mode==Mode::IDLE) {
     if(on && (int32_t)(now-nextAt)>=0) start(false,false,nullptr);
     if(mode==Mode::IDLE) return false;
+  }
+  if(mode==Mode::WARNING) {
+    if(!transitionAt){transitionAt=now;drawWarning(tft,true);return true;}
+    if((uint32_t)(now-transitionAt)<WARNING_MS)return true;
+    mode=Mode::OPEN;frame=0;transitionAt=0;
   }
   if(mode==Mode::ICE_POP) {
     if(transitionAt && (uint32_t)(now-transitionAt)<70UL) return true;
