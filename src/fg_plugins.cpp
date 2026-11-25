@@ -128,6 +128,19 @@ bool inSettings() { return settingsOpen; }
 void openSettings() { settingsOpen = true; selected = 0; Serial.printf("[SETTINGS] category=%u options=%u\\n",(unsigned)activePage,(unsigned)optionCount()); }
 uint8_t settingsSelection() { return selected; }
 uint16_t channelsMask(){return selectedChannels;}
+void toggleChannel(uint8_t channel){
+  if(channel<1||channel>11)return;
+  const uint16_t next=(uint16_t)(selectedChannels^(1U<<(channel-1)));
+  if(!next)return;
+  selectedChannels=next;
+  FGCore::setChannelMask(selectedChannels);
+  save();
+}
+void nextHopInterval(){
+  activeHop=(activeHop+1)%3;
+  FGCore::setHopInterval(HOP_LEVELS[activeHop]);
+  save();
+}
 bool channelEnabled(uint8_t channel){return channel>=1&&channel<=11&&(selectedChannels&(1U<<(channel-1)));}
 uint16_t hopMs() { return HOP_LEVELS[activeHop]; }
 bool moodsEnabled() { return useMoods; }
