@@ -25,6 +25,8 @@ QueueHandle_t wq=nullptr,bq=nullptr;
 std::atomic<bool> active{false};
 std::atomic<uint32_t> drops{0};
 uint32_t lastTick=0,runEpoch=0;
+// Temporary UI-validation build: leave BLE controller and on-card BLE stores untouched.
+constexpr bool BLE_ENABLED=false;
 bool lifetimeLoaded=false;
 bool bleAttempted=false;
 constexpr uint32_t BLE_GUARD=0xB1E1A17UL;
@@ -102,6 +104,7 @@ void loadLifetimeCount(){
 }
 // Keep the BLE controller out of setup(). A failed attempt must not cause a boot loop.
 void startBLE(){
+  if(!BLE_ENABLED)return;
   if(bleQuarantined){Serial.println("[RUNINTEL] BLE quarantined after interrupted initialization; WiFi-only run");return;}
   if(!bq){++st.errors;return;}
   if(!scanner){
@@ -139,24 +142,25 @@ bool drain(QueueHandle_t q,Store& s,bool bluetooth,unsigned limit){
 }
 namespace FGRunIntel {
 void begin(){
-  wq=xQueueCreate(128,sizeof(Key));bq=xQueueCreate(96,sizeof(Key));
-  if(!wq||!bq)++st.errors;
+  wq=xQueueCreate(128,sizeof(Key));if(BLE_ENABLED)bq=xQueueCreate(96,sizeof(Key));
+  if(!wq||(BLE_ENABLED&&!bq))++st.errors;
   const auto reason=esp_reset_reason();
   bleQuarantined=(bleInitGuard==BLE_GUARD && reason!=ESP_RST_POWERON);
   if(bleQuarantined)Serial.println("[RUNINTEL] Previous BLE initialization interrupted; BLE quarantined until cold power cycle");
   else bleInitGuard=0;
-  heapReport("boot: BLE deferred");
+  heapReport(BLE_ENABLED?"boot: BLE deferred":"boot: BLE disabled for UI validation");
 }
 bool start(){
   if(!wq||!mount())return false;
   bool ok=init(wifi,true);
-  bool bleStoreOK=bq&&init(ble,true);
-  if(!bleStoreOK)++st.errors;
+  bool bleStoreOK=BLE_ENABLED&&bq&&init(ble,true);
+  if(BLE_ENABLED&&!bleStoreOK)++st.errors;
   unmount();
   if(!ok){++st.errors;return false;}
   xQueueReset(wq);if(bq)xQueueReset(bq);drops=0;st.wifi=st.ble=0;st.bleReady=false;
   if(++runEpoch==0)++runEpoch;active=true;
   if(bleStoreOK)startBLE();
+  if(!BLE_ENABLED)Serial.println("[RUNINTEL] BLE disabled for UI validation; WiFi-only run");
   return true;
 }
 uint32_t epoch(){return active.load()?runEpoch:0;}
