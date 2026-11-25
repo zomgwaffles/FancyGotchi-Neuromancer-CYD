@@ -21,6 +21,7 @@ namespace FGPlugins {
   bool inSettings();
   uint8_t settingsSelection();
   uint16_t hopMs();
+  const char* hopMode();
   uint16_t channelsMask();
   bool channelEnabled(uint8_t channel);
   void toggleChannel(uint8_t channel);
