@@ -8,7 +8,7 @@ canvas{width:960px;height:720px;max-width:none;image-rendering:pixelated;cursor:
 .controls{width:320px;max-width:100%;background:#111b22;padding:16px;border:1px solid #35515b}
 label{display:block;margin:11px 0 4px;color:#9bd9e2}input,select,button{box-sizing:border-box;background:#081116;color:#dcf8fc;border:1px solid #456a73;border-radius:3px;padding:8px;font:inherit}input,select{width:100%}input[type=number]{width:100%}button{cursor:pointer;margin:4px 4px 4px 0}button:hover{border-color:#40f3a6}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.tiny{font-size:12px;color:#93abb3}.warn{color:#ffb35c}.ok{color:#6dff9b}code{color:#8df4ff}
 </style></head><body><h1>NEUROMANCER // LAYOUT LAB <small>V0.1</small></h1>
-<p class="note">320×240 native coordinate canvas displayed at 3×. Baseline pane geometry and text locations are extracted from <code>src/main.cpp</code> on <code>dev/v0.15</code>. Drag labels to reposition, or edit values precisely. Portraits and TFT font 1/2 glyphs are imported from firmware/upstream bitmap arrays. Font scale 3/4 are previews, not native TFT font numbers. This tool never changes firmware. This tool never changes firmware.</p>
+<p class="note">320×240 native coordinate canvas displayed at 3×. Baseline pane geometry and text locations are extracted from <code>src/main.cpp</code> on <code>dev/v0.15</code>. Drag labels to reposition, or edit values precisely. Portraits and TFT font 1/2 glyphs are imported from firmware/upstream bitmap arrays. Font scale 3/4 are previews, not native TFT font numbers. This tool edits the GRID information pages and SYSTEM control pages independently. Export JSON for firmware integration; preview changes do not flash firmware.</p>
 <main><div><div class="screen"><canvas id="screen" width="320" height="240" aria-label="CYD screen preview"></canvas></div>
 <p class="tiny">Click text to select • Drag empty frame interiors to move boxes • Resize via bottom-right corner • Arrow keys move selected label by 1 px (Shift = 5 px)</p>
 <div><button id="png">Export PNG (320×240)</button><button id="json">Export layout JSON</button><button id="load">Import JSON</button><input id="file" type="file" accept=".json,application/json" hidden><button id="reset">Reset baseline</button></div>
@@ -21,15 +21,21 @@ label{display:block;margin:11px 0 4px;color:#9bd9e2}input,select,button{box-sizi
 <div class="two"><div><label for="size">Font scale</label><select id="size"><option value="1">Small (approx TFT 1)</option><option value="2">Medium (approx TFT 2)</option><option value="3">Large</option><option value="4">XL</option></select></div>
 <div><label for="color">Text color</label><input id="color" type="color"></div></div>
 <label for="align">Text anchor</label><select id="align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select>
-<label for="portrait">Firmware portrait</label><select id="portrait"></select><label for="page">Plugin sample</label><select id="page"><option>SYSTEM</option><option>RADIO</option><option>TRAFFIC</option><option>CAPTURES</option><option>WEB</option><option>SETTINGS</option><option>SESSION</option><option>NETWORK INTEL</option><option>CHANNEL APs</option><option>CAPTURE FILES</option></select>
-<hr><strong>PLUGIN WORDING EDITOR</strong>
-<p class="tiny">Edit each plugin independently. Switching pages saves your wording automatically. One JSON export includes all ten pages. Your existing layout JSON remains import-compatible.</p>
+<label for="portrait">Firmware portrait</label><select id="portrait"></select><label for="topPage">GRID // Information page</label><select id="topPage"><option>OVERVIEW</option><option>HANDSHAKES</option><option>GPS</option><option>RADIO</option><option>STORAGE</option></select>
+<strong>GRID READOUT EDITOR</strong><p class="tiny">Each information page has its own submenu title and three editable readout samples.</p>
+<label for="topname">Top submenu name</label><input id="topname" maxlength="128">
+<label for="topline1">Top readout 1</label><input id="topline1" maxlength="128">
+<label for="topline2">Top readout 2</label><input id="topline2" maxlength="128">
+<label for="topline3">Top readout 3</label><input id="topline3" maxlength="128">
+<hr><label for="page">SYSTEM // Control page</label><select id="page"><option>SETTINGS</option><option>DISPLAY</option><option>RADIO CTRL</option><option>WEB</option><option>CAPTURE CTRL</option></select>
+<hr><strong>SYSTEM CONTROL WORDING EDITOR</strong>
+<p class="tiny">Edit control-page wording independently. GRID information pages have their own editor above. Legacy JSON remains import-compatible.</p>
 <label for="pluginname">Plugin header text</label><input id="pluginname" spellcheck="false" maxlength="128">
 <label for="pluginline1">Plugin row 1</label><input id="pluginline1" spellcheck="false" maxlength="128">
 <label for="pluginline2">Plugin row 2</label><input id="pluginline2" spellcheck="false" maxlength="128">
 <label for="pluginline3">Plugin row 3</label><input id="pluginline3" spellcheck="false" maxlength="128">
 <button id="restorepage">Restore this plugin's wording</button>
-<p class="tiny">These are editable display samples. Firmware telemetry and actual runtime formatting are unchanged until implementation.</p>
+<p class="tiny">These are editable samples. Firmware telemetry and navigation remain unchanged until the exported layout is implemented.</p>
 <label for="runstate">Run state</label><select id="runstate"><option value="idle">Stopped</option><option value="running">Running</option></select>
 <hr><strong>GPS ICON POSITION</strong><div class="two"><div><label for="gpsx">X (px)</label><input id="gpsx" type="number" min="0" max="301"></div><div><label for="gpsy">Y (px)</label><input id="gpsy" type="number" min="0" max="227"></div></div><p class="tiny">Drag the GPS satellite icon on the preview, or set exact coordinates. Position is saved in JSON.</p><label for="gps">GPS status</label><select id="gps"><option value="fix">Fix</option><option value="search">Searching</option><option value="offline">Offline</option></select>
 <p id="warning" class="tiny"></p><p class="tiny">Dynamic sample values are illustrative, not live readings. Label editing does not change underlying firmware data.</p></section></main>
@@ -43,7 +49,8 @@ item('main.title','OPERATOR // NEUROMANCER',10,6,2),
 item('header.uptime.label','UP-TIME',307,4,1,magenta,'right'),
 item('header.uptime.value','00:12:48',307,15,1,green,'right'),
 item('operator.title','OPERATOR // ONLINE',16,48),
-item('rf.title','RF // SAT',138,40),
+item('rf.title','GRID //',137,36,2),
+item('rf.name','OVERVIEW',211,36,2),
 item('rf.ap','AP : 28  TOTAL : 426',139,59,1,green),
 item('rf.new','NEW : 8  RSSI : -53',139,76,1,green),
 item('rf.cap','CAP : 164',237,76,1,'#ffb000'),
@@ -60,9 +67,10 @@ item('footer.hops','H : 120',307,217,1,white,'right')];
 const bindingDefinitions={
  'main.title':['dynamic','Operator name + deck name','operator.name + " // " + deck.name'],
  'header.uptime.value':['dynamic','Device uptime','system.uptime'],
- 'rf.ap':['dynamic','Live nearby and total AP counts','radio.activeAPs + radio.uniqueAPs'],
- 'rf.new':['dynamic','New AP count and strongest RSSI','radio.newAPs + radio.strongestRSSI'],
- 'rf.cap':['dynamic','Live wardrive observation count','wardrive.observations'],
+ 'rf.ap':['dynamic','Selected GRID page first readout','topPage.line1'],
+ 'rf.new':['dynamic','Selected GRID page second readout','topPage.line2'],
+ 'rf.cap':['dynamic','Selected GRID page third readout','topPage.line3'],
+ 'rf.name':['dynamic','Selected GRID submenu title','topPage.title'],
  'mods.name':['dynamic','Selected plugin title','plugin.title'],
  'mods.line1':['dynamic','Selected plugin live row 1','plugin.line1'],
  'mods.line2':['dynamic','Selected plugin live row 2','plugin.line2'],
@@ -115,7 +123,7 @@ sat.forEach((s,y)=>[...s].forEach((c,x)=>{if(c==='#')ctx.fillRect(gpsIcon.x+x,gp
 for(const e of elements)drawText(e);
 const frame=fs();if(frame){ctx.strokeStyle='#ffce65';ctx.setLineDash([3,2]);ctx.strokeRect(frame.x-.5,frame.y-.5,frame.w+1,frame.h+1);ctx.setLineDash([]);ctx.fillStyle='#ffce65';ctx.fillRect(frame.x+frame.w-5,frame.y+frame.h-5,5,5)}
 const e=sel();if(e){const b=bounds(e);ctx.strokeStyle='#ffce65';ctx.setLineDash([2,2]);ctx.strokeRect(Math.round(b.x)-2,Math.round(b.y)-2,Math.ceil(b.w)+4,b.h+4);ctx.setLineDash([])}
-const issues=elements.filter(e=>{const b=bounds(e);return b.x<3||b.y<3||b.x+b.w>317||b.y+b.h>237||(['operator.title','operator.button'].includes(e.id)&&(b.x<11||b.x+b.w>121))||(['mods.heading','mods.name','mods.line1','mods.line2','mods.line3','rf.title','rf.ap','rf.new','rf.cap'].includes(e.id)&&(b.x<131||b.x+b.w>309))});
+const issues=elements.filter(e=>{const b=bounds(e);return b.x<3||b.y<3||b.x+b.w>317||b.y+b.h>237||(['operator.title','operator.button'].includes(e.id)&&(b.x<11||b.x+b.w>121))||(['mods.heading','mods.name','mods.line1','mods.line2','mods.line3','rf.title','rf.name','rf.ap','rf.new','rf.cap'].includes(e.id)&&(b.x<131||b.x+b.w>309))});
 const frameIssues=frames.filter(f=>f.x<3||f.y<3||f.x+f.w>317||f.y+f.h>237);const warning=$('warning');warning.textContent=frameIssues.length?'Frame outside screen: '+frameIssues.map(f=>f.id).join(', '):issues.length?'Potential clipping: '+issues.map(e=>e.id).join(', '):'No canvas-edge clipping detected (font approximation).';warning.className=issues.length?'tiny warn':'tiny ok';
 }
 function syncFrame(){const f=fs();if(!f)return;$('boxsel').value=frameSelected;for(const [k,id] of [['x','bx'],['y','by'],['w','bw'],['h','bh']])$(id).value=f[k];$('framecolor').value=f.color;$('framethickness').value=f.thickness??1;draw()}
@@ -131,7 +139,7 @@ $('framecolor').oninput=()=>{fs().color=$('framecolor').value;draw()};
 $('framethickness').oninput=()=>{const n=Number($('framethickness').value);if(Number.isInteger(n)&&n>=1&&n<=4){fs().thickness=n;draw()}};
 for(const [key,id] of [['x','bx'],['y','by'],['w','bw'],['h','bh']])$(id).addEventListener('input',()=>{const f=fs(),v=Number($(id).value);if(!Number.isInteger(v))return;f[key]=Math.max(key==='w'||key==='h'?1:0,Math.min(v,key==='x'?319:key==='y'?239:key==='w'?320-f.x:240-f.y));syncFrame()});
 $('element').onchange=e=>{selected=e.target.value;sync()};
-for(const key of ['text','x','y','size','color','align'])$(key).addEventListener('input',()=>{const e=sel();if(!e)return;e.text=$('text').value;e.x=Number($('x').value);e.y=Number($('y').value);e.size=Number($('size').value);e.color=$('color').value;e.align=$('align').value;if(pluginIds.includes(e.id)){capturePlugin();syncPluginEditor()}draw()});
+for(const key of ['text','x','y','size','color','align'])$(key).addEventListener('input',()=>{const e=sel();if(!e)return;e.text=$('text').value;e.x=Number($('x').value);e.y=Number($('y').value);e.size=Number($('size').value);e.color=$('color').value;e.align=$('align').value;if(pluginIds.includes(e.id)){capturePlugin();syncPluginEditor()}if(topIds.includes(e.id)){captureTop();syncTopEditor()}draw()});
 const samples={
 'SYSTEM':['CHIP : 42.1 C','LAT : 39.257104','LON : -76.519822'],
 'RADIO':['STA : 4  CH : 06','PK : 156782','TOP : (hidden)'],
@@ -147,23 +155,33 @@ const aliases={'NETWORK INTEL':'INTEL','CHANNEL APs':'CHANNEL','CAPTURE FILES':'
 const pluginIds=['mods.name','mods.line1','mods.line2','mods.line3'];
 const defaultPluginWords=()=>Object.fromEntries(Object.keys(samples).map(name=>[name,[aliases[name]||name,...samples[name]]]));
 let pluginWords=defaultPluginWords();
+const shippedLayout={"schema":"neuromancer-layout-lab-v0.1","width":320,"height":240,"elements":[{"id":"main.title","text":"OPERATOR // NEUROMANCER","x":10,"y":7,"size":2,"color":"#2dffff","align":"left"},{"id":"header.uptime.label","text":"UP-TIME","x":307,"y":7,"size":1,"color":"#e13fff","align":"right"},{"id":"header.uptime.value","text":"00:12:48","x":307,"y":17,"size":1,"color":"#39ff79","align":"right"},{"id":"operator.title","text":"UPLINK // ONLINE","x":18,"y":40,"size":1,"color":"#2dffff","align":"left"},{"id":"rf.title","text":"GRID //","x":137,"y":36,"size":2,"color":"#2dffff","align":"left"},{"id":"rf.name","text":"OVERVIEW","x":211,"y":36,"size":2,"color":"#2dffff","align":"left"},{"id":"rf.ap","text":"AP : 28  TOTAL : 426","x":136,"y":57,"size":2,"color":"#39ff79","align":"left"},{"id":"rf.new","text":"NEW : 8  RSSI : -53","x":136,"y":76,"size":2,"color":"#39ff79","align":"left"},{"id":"rf.cap","text":"CAP : 164","x":136,"y":95,"size":2,"color":"#ffb000","align":"left"},{"id":"mods.heading","text":"SYSTEM //","x":136,"y":124,"size":2,"color":"#2dffff","align":"left"},{"id":"mods.name","text":"SETTINGS","x":211,"y":124,"size":2,"color":"#2dffff","align":"left"},{"id":"mods.line1","text":"HOLD : OPEN SETTINGS","x":136,"y":145,"size":2,"color":"#39ff79","align":"left"},{"id":"mods.line2","text":"HOP : 250ms","x":136,"y":164,"size":2,"color":"#e9f7fa","align":"left"},{"id":"mods.line3","text":"TAP : NEXT PAGE","x":136,"y":183,"size":2,"color":"#2dffff","align":"left"},{"id":"session.timer","text":"00:12:48","x":39,"y":182,"size":2,"color":"#39ff79","align":"left"},{"id":"operator.button","text":"RUN THE GRID","x":67,"y":163,"size":1,"color":"#39ff79","align":"center"},{"id":"footer.message","text":"case online. jacking in","x":12,"y":219,"size":1,"color":"#e9f7fa","align":"left"},{"id":"footer.hops","text":"H : 120","x":307,"y":219,"size":1,"color":"#e9f7fa","align":"right"}],"frames":[{"id":"operator.frame","x":10,"y":34,"w":112,"h":167,"color":"#50626f","thickness":1},{"id":"rf.frame","x":128,"y":34,"w":181,"h":80,"color":"#50626f","thickness":1},{"id":"mods.frame","x":128,"y":121,"w":181,"h":80,"color":"#50626f","thickness":1},{"id":"operator.button.frame","x":28,"y":158,"w":77,"h":18,"color":"#39ff79","thickness":1},{"id":"operator.portrait.frame","x":30,"y":65,"w":73,"h":89,"color":"#50626f","thickness":1}],"dividers":[{"id":"header.magenta","y":27},{"id":"operator.magenta","y":52},{"id":"operator.bottom","y":180},{"id":"rf.magenta","y":53},{"id":"mods.magenta","y":141},{"id":"footer","y":210}],"gpsIcon":{"x":288,"y":37},"plugin":"SETTINGS","pluginWords":{"SYSTEM":["DECK","CHIP : 42.1 C","LAT : 39.257104","LON : -76.519822"],"RADIO":["SIGNAL","ACTIVE : 4  CH : 06","PROCESSED : 156782","DOMINATE : (hidden)"],"TRAFFIC":["TRAFFIC","FRAMES : 2458","BEACON : 932","UNIQUE TOT : 17"],"CAPTURES":["PACKETS","EAPOL : 12","PCAP:2  4WAY:0","PART:1 SD:OK LOG:ON"],"WEB":["WEB","WEB : ON","IP : 192.168.4.1","HOLD : SETTINGS"],"SETTINGS":["SETTINGS","HOLD : OPEN SETTINGS","HOP : 250ms","TAP : NEXT PAGE"],"SESSION":["DATABASE","SD UNIQUE : 138","AP CACHE : 128","SD ERR:0 DROP:0"],"NETWORK INTEL":["INTEL","COFFEE_SHOP_WIFI","CH:06  RSSI:-67","AA:BB:CC:DD:EE:FF"],"CHANNEL APs":["SCANNER","CH01-04:4 2 0 3","CH05-08:0 7 0 1","09:0 10:0 11:5"],"CAPTURE FILES":["FILES","NEURO0001.CSV","DATA : 72 KB","1/2 FREE:120MB"]},"bindings":{"main.title":{"type":"dynamic","source":"operator.name + \" // \" + deck.name"},"header.uptime.label":{"type":"static","source":null},"header.uptime.value":{"type":"dynamic","source":"system.uptime"},"operator.title":{"type":"static","source":null},"rf.title":{"type":"static","source":null},"rf.ap":{"type":"dynamic","source":"topPage.line1"},"rf.new":{"type":"dynamic","source":"topPage.line2"},"rf.cap":{"type":"dynamic","source":"topPage.line3"},"mods.heading":{"type":"static","source":null},"mods.name":{"type":"dynamic","source":"plugin.title"},"mods.line1":{"type":"dynamic","source":"plugin.line1"},"mods.line2":{"type":"dynamic","source":"plugin.line2"},"mods.line3":{"type":"dynamic","source":"plugin.line3"},"session.timer":{"type":"dynamic","source":"wardrive.elapsed"},"operator.button":{"type":"dynamic","source":"wardrive.logging"},"footer.message":{"type":"static","source":null},"footer.hops":{"type":"dynamic","source":"radio.cycles"},"rf.name":{"type":"dynamic","source":"topPage.title"}},"run":"idle","gps":"fix","portraitName":"awake","topPage":"OVERVIEW","topWords":{"OVERVIEW":["OVERVIEW","AP : 28  TOTAL : 426","NEW : 8  RSSI : -53","CAP : 164"],"HANDSHAKES":["HANDSHAKES","EAPOL : 12","PARTIAL : 1","4WAY : 0"],"GPS":["GPS","FIX : YES  SAT : 7","LAT : 39.257104","LON : -76.519822"],"RADIO":["RADIO","CH : 06  STA : 4","FRAMES : 156782","DROP : 0"],"STORAGE":["STORAGE","SD : OK  LOG : ON","PCAP : 2","FREE : 120 MB"]},"controlPage":"SETTINGS","controlWords":{"SETTINGS":["SETTINGS","HOLD : OPEN SETTINGS","HOP : 250ms","TAP : NEXT PAGE"],"DISPLAY":["DISPLAY","BRIGHTNESS : 35%","MOODS : ON","LED : ON"],"RADIO CTRL":["RADIO","HOP : 250ms","CAPTURE : ON","HOLD : CONFIGURE"],"WEB":["WEB","WEB : ON","IP : 192.168.4.1","HOLD : SETTINGS"],"CAPTURE CTRL":["CAPTURE","LOG : ON","SD : OK","HOLD : CONFIGURE"]}};
+const topIds=['rf.name','rf.ap','rf.new','rf.cap'];
+let topPage='OVERVIEW',topWords=structuredClone(shippedLayout.topWords);
+const controlDefaults=structuredClone(shippedLayout.controlWords);
+let controlWords=structuredClone(controlDefaults);
+function captureTop(){topWords[topPage]=topIds.map(id=>elements.find(e=>e.id===id).text)}
+function applyTop(name){topIds.forEach((id,i)=>elements.find(e=>e.id===id).text=topWords[name][i]);syncTopEditor();sync()}
+function syncTopEditor(){['topname','topline1','topline2','topline3'].forEach((id,i)=>$(id).value=topWords[topPage][i])}
+$('topPage').onchange=()=>{captureTop();topPage=$('topPage').value;applyTop(topPage)};
+['topname','topline1','topline2','topline3'].forEach((id,i)=>$(id).addEventListener('input',()=>{topWords[topPage][i]=$(id).value;elements.find(e=>e.id===topIds[i]).text=$(id).value;sync()}));
 function capturePlugin(){
- if(!pluginWords[plugin])return;
- pluginWords[plugin]=pluginIds.map(id=>elements.find(e=>e.id===id).text);
+ if(!controlWords[plugin])return;
+ controlWords[plugin]=pluginIds.map(id=>elements.find(e=>e.id===id).text);
 }
 function applyPlugin(name){
- const words=pluginWords[name]||defaultPluginWords()[name];
+ const words=controlWords[name]||controlDefaults[name];
  pluginIds.forEach((id,i)=>{elements.find(e=>e.id===id).text=words[i]});
  syncPluginEditor();sync();
 }
 function syncPluginEditor(){
- const words=pluginWords[plugin]||defaultPluginWords()[plugin];
+ const words=controlWords[plugin]||controlDefaults[plugin];
  ['pluginname','pluginline1','pluginline2','pluginline3'].forEach((id,i)=>$(id).value=words[i]);
 }
 for(const [i,id] of ['pluginname','pluginline1','pluginline2','pluginline3'].entries()){
- $(id).addEventListener('input',()=>{pluginWords[plugin][i]=$(id).value;elements.find(e=>e.id===pluginIds[i]).text=$(id).value;sync()});
+ $(id).addEventListener('input',()=>{controlWords[plugin][i]=$(id).value;elements.find(e=>e.id===pluginIds[i]).text=$(id).value;sync()});
 }
-$('restorepage').onclick=()=>{if(!confirm('Restore wording for '+plugin+' only?'))return;pluginWords[plugin]=defaultPluginWords()[plugin];applyPlugin(plugin)};
+$('restorepage').onclick=()=>{if(!confirm('Restore wording for '+plugin+' only?'))return;controlWords[plugin]=structuredClone(controlDefaults[plugin]);applyPlugin(plugin)};
 
 const portraitPicker=$('portrait');for(const name of Object.keys(window.NEURO_ART_PREVIEW||{})){const option=document.createElement('option');option.value=name;option.textContent=name;portraitPicker.append(option)}portraitPicker.value=portraitName;portraitPicker.onchange=()=>{portraitName=portraitPicker.value;draw()};
 $('page').onchange=()=>{capturePlugin();plugin=$('page').value;applyPlugin(plugin)};
@@ -187,12 +205,16 @@ $('dividersel').onchange=()=>{dividerSelected=$('dividersel').value;syncDivider(
 $('dividery').oninput=()=>{const y=Number($('dividery').value);if(Number.isInteger(y)&&y>=0&&y<=239){dividers.find(d=>d.id===dividerSelected).y=y;draw()}};
 function download(name,data,type){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 $('png').onclick=()=>{const a=document.createElement('a');a.href=canvas.toDataURL('image/png');a.download='neuromancer-layout-preview.png';a.click()};
-$('json').onclick=()=>{capturePlugin();download('neuromancer-layout.json',JSON.stringify({schema:'neuromancer-layout-lab-v0.1',width:320,height:240,elements,frames,dividers,gpsIcon,plugin,pluginWords,bindings:Object.fromEntries(elements.map(e=>[e.id,{type:elementBinding(e.id)[0],source:elementBinding(e.id)[2]}])),run,gps,portraitName},null,2),'application/json')};
+$('json').onclick=()=>{capturePlugin();download('neuromancer-layout.json',JSON.stringify({schema:'neuromancer-layout-lab-v0.1',width:320,height:240,elements,frames,dividers,gpsIcon,plugin,pluginWords,topPage,topWords,controlPage:plugin,controlWords,bindings:Object.fromEntries(elements.map(e=>[e.id,{type:elementBinding(e.id)[0],source:elementBinding(e.id)[2]}])),run,gps,portraitName},null,2),'application/json')};
 $('load').onclick=()=>$('file').click();
-$('file').onchange=async ev=>{try{const d=JSON.parse(await ev.target.files[0].text());if(d.schema!=='neuromancer-layout-lab-v0.1'||!Array.isArray(d.elements)||d.width!==320||d.height!==240)throw Error('Unsupported layout JSON');const expected=baseline.map(e=>e.id).sort().join('|');if(d.elements.map(e=>e.id).sort().join('|')!==expected)throw Error('Element IDs differ from baseline');for(const e of d.elements){if(typeof e.text!=='string'||e.text.length>128||!Number.isInteger(e.x)||!Number.isInteger(e.y)||e.x<0||e.x>319||e.y<0||e.y>239||![1,2,3,4].includes(e.size)||!/^#[0-9a-f]{6}$/i.test(e.color)||!['left','right','center'].includes(e.align))throw Error('Invalid element '+e.id)}if(d.frames!==undefined){if(!Array.isArray(d.frames)||d.frames.map(f=>f.id).sort().join('|')!==baseFrames.map(f=>f.id).sort().join('|'))throw Error('Frame IDs differ from baseline');for(const f of d.frames){if(!['x','y','w','h'].every(k=>Number.isInteger(f[k]))||f.x<0||f.y<0||f.w<1||f.h<1||f.x+f.w>320||f.y+f.h>240||!/^#[0-9a-f]{6}$/i.test(f.color)||(f.thickness!==undefined&&(!Number.isInteger(f.thickness)||f.thickness<1||f.thickness>4)))throw Error('Invalid frame '+f.id)}frames=d.frames.map(f=>({...f,thickness:f.thickness??1}))}else frames=structuredClone(baseFrames);
+$('file').onchange=async ev=>{try{const d=JSON.parse(await ev.target.files[0].text());if(d.schema!=='neuromancer-layout-lab-v0.1'||!Array.isArray(d.elements)||d.width!==320||d.height!==240)throw Error('Unsupported layout JSON');const expected=baseline.map(e=>e.id).sort().join('|');if(!d.elements.some(e=>e.id==='rf.name'))d.elements.splice(d.elements.findIndex(e=>e.id==='rf.ap'),0,structuredClone(baseline.find(e=>e.id==='rf.name')));if(d.elements.map(e=>e.id).sort().join('|')!==expected)throw Error('Element IDs differ from baseline');for(const e of d.elements){if(typeof e.text!=='string'||e.text.length>128||!Number.isInteger(e.x)||!Number.isInteger(e.y)||e.x<0||e.x>319||e.y<0||e.y>239||![1,2,3,4].includes(e.size)||!/^#[0-9a-f]{6}$/i.test(e.color)||!['left','right','center'].includes(e.align))throw Error('Invalid element '+e.id)}if(d.frames!==undefined){if(!Array.isArray(d.frames)||d.frames.map(f=>f.id).sort().join('|')!==baseFrames.map(f=>f.id).sort().join('|'))throw Error('Frame IDs differ from baseline');for(const f of d.frames){if(!['x','y','w','h'].every(k=>Number.isInteger(f[k]))||f.x<0||f.y<0||f.w<1||f.h<1||f.x+f.w>320||f.y+f.h>240||!/^#[0-9a-f]{6}$/i.test(f.color)||(f.thickness!==undefined&&(!Number.isInteger(f.thickness)||f.thickness<1||f.thickness>4)))throw Error('Invalid frame '+f.id)}frames=d.frames.map(f=>({...f,thickness:f.thickness??1}))}else frames=structuredClone(baseFrames);
  if(d.dividers!==undefined){if(!Array.isArray(d.dividers)||d.dividers.map(v=>v.id).sort().join('|')!==baseDividers.map(v=>v.id).sort().join('|')||d.dividers.some(v=>!Number.isInteger(v.y)||v.y<0||v.y>239))throw Error('Invalid dividers');dividers=d.dividers}else{dividers=structuredClone(baseDividers);const frame=id=>frames.find(f=>f.id===id);dividers.find(d=>d.id==='operator.magenta').y=frame('operator.frame').y+17;dividers.find(d=>d.id==='operator.bottom').y=frame('operator.frame').y+frame('operator.frame').h-20;dividers.find(d=>d.id==='rf.magenta').y=frame('rf.frame').y+17;dividers.find(d=>d.id==='mods.magenta').y=frame('mods.frame').y+23;}syncDivider();
- if(d.gpsIcon!==undefined){if(!d.gpsIcon||!Number.isInteger(d.gpsIcon.x)||!Number.isInteger(d.gpsIcon.y)||d.gpsIcon.x<0||d.gpsIcon.x>301||d.gpsIcon.y<0||d.gpsIcon.y>227)throw Error('Invalid GPS icon position');gpsIcon={x:d.gpsIcon.x,y:d.gpsIcon.y}}else gpsIcon={x:289,y:35};syncGpsIcon();frameSelected='operator.frame';elements=d.elements;plugin=d.plugin||'SYSTEM';
- if(!samples[plugin])throw Error('Unknown plugin '+plugin);
+ if(d.gpsIcon!==undefined){if(!d.gpsIcon||!Number.isInteger(d.gpsIcon.x)||!Number.isInteger(d.gpsIcon.y)||d.gpsIcon.x<0||d.gpsIcon.x>301||d.gpsIcon.y<0||d.gpsIcon.y>227)throw Error('Invalid GPS icon position');gpsIcon={x:d.gpsIcon.x,y:d.gpsIcon.y}}else gpsIcon={x:289,y:35};syncGpsIcon();frameSelected='operator.frame';elements=d.elements;
+ topWords=d.topWords?{...structuredClone(shippedLayout.topWords),...d.topWords}:structuredClone(shippedLayout.topWords);
+ topPage=d.topPage&&topWords[d.topPage]?d.topPage:'OVERVIEW';
+ controlWords=d.controlWords?{...structuredClone(controlDefaults),...d.controlWords}:structuredClone(controlDefaults);
+ plugin=d.controlPage&&controlWords[d.controlPage]?d.controlPage:'SETTINGS';
+ $('topPage').value=topPage;applyTop(topPage);
  if(d.pluginWords!==undefined){
   if(!d.pluginWords||typeof d.pluginWords!=='object'||Array.isArray(d.pluginWords))throw Error('Invalid plugin wording map');
   for(const [name,words] of Object.entries(d.pluginWords)){
@@ -203,7 +225,15 @@ $('file').onchange=async ev=>{try{const d=JSON.parse(await ev.target.files[0].te
   pluginWords=defaultPluginWords();
   pluginWords[plugin]=pluginIds.map(id=>elements.find(e=>e.id===id).text);
  }
- run=d.run||'idle';gps=d.gps||'fix';portraitName=window.NEURO_ART_PREVIEW?.[d.portraitName]?d.portraitName:'awake';$('portrait').value=portraitName;$('page').value=plugin;$('runstate').value=run;$('gps').value=gps;selected='operator.title';refresh();syncPluginEditor()}catch(err){alert('Import failed: '+err.message)}ev.target.value=''};
-$('reset').onclick=()=>{if(!confirm('Reset all edits to firmware-derived baseline?'))return;elements=structuredClone(baseline);frames=structuredClone(baseFrames);dividers=structuredClone(baseDividers);syncDivider();gpsIcon={x:289,y:35};syncGpsIcon();frameSelected='operator.frame';plugin='SYSTEM';pluginWords=defaultPluginWords();run='idle';gps='fix';portraitName='awake';$('portrait').value=portraitName;$('page').value=plugin;$('runstate').value=run;$('gps').value=gps;selected='operator.title';refresh();syncPluginEditor()};
-refresh();syncPluginEditor();syncDivider();syncGpsIcon();
+ run=d.run||'idle';gps=d.gps||'fix';portraitName=window.NEURO_ART_PREVIEW?.[d.portraitName]?d.portraitName:'awake';$('portrait').value=portraitName;$('page').value=plugin;$('runstate').value=run;$('gps').value=gps;selected='operator.title';refresh();syncPluginEditor();syncTopEditor()}catch(err){alert('Import failed: '+err.message)}ev.target.value=''};
+function useShippedLayout(){
+ elements=structuredClone(shippedLayout.elements);frames=structuredClone(shippedLayout.frames);dividers=structuredClone(shippedLayout.dividers);gpsIcon=structuredClone(shippedLayout.gpsIcon);
+ topWords=structuredClone(shippedLayout.topWords);topPage=shippedLayout.topPage;controlWords=structuredClone(controlDefaults);plugin=shippedLayout.controlPage;
+ run=shippedLayout.run;gps=shippedLayout.gps;portraitName=shippedLayout.portraitName;frameSelected='operator.frame';selected='operator.title';
+ $('topPage').value=topPage;$('page').value=plugin;$('runstate').value=run;$('gps').value=gps;$('portrait').value=portraitName;
+ syncDivider();syncGpsIcon();refresh();syncPluginEditor();syncTopEditor();
+}
+$('reset').onclick=()=>{if(confirm('Restore shipped layout and both page editors?'))useShippedLayout()};
+
+useShippedLayout();
 </script></body></html>
