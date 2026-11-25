@@ -7,7 +7,7 @@
 #include <cstdio>
 
 namespace {
-enum class Mode : uint8_t { IDLE, WARNING, OPEN, HOLD, HAPPY, CLOSE, ICE_POP, ICE_CRACK, ICE_HOLD, ICE_DISSOLVE };
+enum class Mode : uint8_t { IDLE, WARNING, OPEN, HOLD, HAPPY, CLOSE, ICE_POP, ICE_CRACK, ICE_HOLD, ICE_DISSOLVE, FAULT, FAULT_DISSOLVE };
 Mode mode = Mode::IDLE;
 uint32_t nextAt = 0, transitionAt = 0, holdUntil = 0;
 uint8_t frame = 0;
@@ -17,6 +17,9 @@ bool simulated = false;
 bool justClosed = false;
 bool verifiedIceFinished=false;
 bool iceShattered=false;
+bool storageFault=false;
+uint32_t faultAt=0;
+uint8_t finishedFault=0;
 char target[25] = {};
 char who[25] = {};
 char line[160] = {};
@@ -290,6 +293,41 @@ void dissolveIce(TFT_eSPI& tft,uint8_t step){
  }
 }
 
+void drawFault(TFT_eSPI& tft,uint8_t step){
+ const uint16_t bg=storageFault?0x1080:0x1001, edge=storageFault?0xFD20:TFT_RED;
+ tft.fillRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,bg);
+ tft.drawRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,edge);
+ tft.fillRect(WINDOW_X+3,WINDOW_Y+3,WINDOW_W-6,25,storageFault?0x5940:0x7803);
+ tft.setTextColor(TFT_WHITE,storageFault?0x5940:0x7803);
+ tft.drawString(storageFault?"GRID_RUNNER // STORAGE":"GRID_RUNNER // BLACK ICE",WINDOW_X+9,WINDOW_Y+8,2);
+ if(storageFault){
+   tft.fillRect(128,77,46,82,0x4208);tft.fillRect(174,98,19,61,0x4208);
+   tft.drawLine(174,77,193,98,edge);
+   tft.drawFastHLine(128,77,46,edge);tft.drawFastVLine(128,77,82,edge);
+   tft.drawFastVLine(193,98,61,edge);tft.drawFastHLine(128,159,66,edge);
+   for(int x=134;x<174;x+=8)tft.fillRect(x,84,5,19,edge);
+   if(step%4!=3)for(int i=-1;i<=1;++i){tft.drawLine(140+i,116,180+i,148,TFT_RED);tft.drawLine(180+i,116,140+i,148,TFT_RED);}
+ }else{
+   const int dx=(step%5==2)?4:0;
+   for(int y=70;y<174;y+=13)tft.drawFastHLine(48,y,224,0x3004);
+   tft.fillTriangle(160+dx,70,105+dx,91,160+dx,120,0x4804);
+   tft.fillTriangle(160+dx,70,215+dx,91,160+dx,120,0x2802);
+   tft.fillTriangle(105+dx,91,121+dx,148,160+dx,120,0x2002);
+   tft.fillTriangle(215+dx,91,199+dx,148,160+dx,120,0x5005);
+   tft.fillTriangle(121+dx,148,160+dx,172,160+dx,120,0x3803);
+   tft.fillTriangle(199+dx,148,160+dx,172,160+dx,120,0x1802);
+   const int xs[]={160,105,121,160,199,215,160},ys[]={70,91,148,172,148,91,70};
+   for(int i=0;i<6;++i){tft.drawLine(xs[i]+dx,ys[i],xs[i+1]+dx,ys[i+1],edge);tft.drawLine(xs[i]+dx,ys[i],160+dx,120,0xA004);}
+   if(step%4==1 || step%5==2){
+     int y=82+(step*17)%76;
+     tft.fillRect(92,y,136,3,bg);tft.drawFastHLine(84,y+3,42,edge);
+     tft.drawFastHLine(184,y+1,48,0x7803);
+   }
+   tft.fillRect(118,112,84,17,bg);tft.setTextColor(edge,bg);tft.drawCentreString("BLACK ICE",160,113,2);
+ }
+ tft.setTextColor(edge,bg);tft.drawCentreString(storageFault?"STORAGE FAULT":"SIGNAL OVERLOAD",160,183,2);
+ if(simulated){tft.setTextColor(TFT_WHITE,bg);tft.drawString("SIM",45,195,1);}
+}
 void drawTransition(TFT_eSPI& tft, uint8_t step, bool opening) {
   // Confine animation to the modal; desktop remains visible at the edges.
   tft.fillRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,TFT_BLACK);
@@ -322,6 +360,13 @@ bool active(){return mode!=Mode::IDLE;}
 void preview(){start(false,true,nullptr);}
 void previewCharacter(uint8_t index){if(index<4)start(false,true,nullptr,index);}
 void cancelPreview(){if(simulated && mode!=Mode::IDLE){mode=Mode::IDLE;justClosed=true;schedule(millis());}}
+bool startFault(bool storage,bool demo){
+ if(mode!=Mode::IDLE || justClosed)return false;
+ storageFault=storage;simulated=demo;ice=false;faultAt=millis();frame=0;transitionAt=0;mode=Mode::FAULT;
+ return true;
+}
+bool faultRedLED(){if(mode!=Mode::FAULT)return false;const uint32_t t=millis()-faultAt;return storageFault?t<1000UL:t<1500UL && (t/250UL)%2==0;}
+uint8_t takeFaultFinished(){uint8_t v=finishedFault;finishedFault=0;return v;}
 void previewIce(){start(true,true,"SIMULATION");}
 void verifiedCapture(const char* ssid){start(true,false,ssid);}
 bool takeIceShattered(){bool v=iceShattered;iceShattered=false;return v;}
@@ -333,6 +378,17 @@ bool tick(TFT_eSPI& tft) {
     if(justClosed)return true;
     if(on && (int32_t)(now-nextAt)>=0) start(false,false,nullptr);
     if(mode==Mode::IDLE) return false;
+  }
+  if(mode==Mode::FAULT){
+    if(!transitionAt || now-transitionAt>=200UL){transitionAt=now;drawFault(tft,frame++);}
+    if(now-faultAt>=2400UL){mode=Mode::FAULT_DISSOLVE;frame=0;transitionAt=0;}
+    return true;
+  }
+  if(mode==Mode::FAULT_DISSOLVE){
+    if(transitionAt && now-transitionAt<ICE_DISSOLVE_FRAME_MS)return true;
+    transitionAt=now;dissolveIce(tft,frame);
+    if(++frame>=ICE_DISSOLVE_FRAMES){finishedFault=simulated?0:(storageFault?2:1);mode=Mode::IDLE;justClosed=true;schedule(now);}
+    return true;
   }
   if(mode==Mode::WARNING) {
     if(!transitionAt){transitionAt=now;drawWarning(tft,true);return true;}
