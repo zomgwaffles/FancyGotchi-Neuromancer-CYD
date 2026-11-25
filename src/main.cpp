@@ -115,6 +115,12 @@ static uint32_t displayedNew = UINT32_MAX;
 static uint32_t displayedCycles = UINT32_MAX;
 static char displayedFooterTelemetry[24] = {};
 static uint32_t lastFooterTelemetryPaint = 0;
+// Footer element positions mirror the editable Layout Lab JSON defaults.
+// Apply exported coordinates here when approving a revised layout.
+static constexpr int FOOTER_MESSAGE_X=12, FOOTER_MESSAGE_Y=219;
+static constexpr int FOOTER_H_X=158, FOOTER_CH_X=190, FOOTER_SD_X=228, FOOTER_MEM_RIGHT=307;
+static constexpr int FOOTER_TELEMETRY_Y=219;
+static constexpr int FOOTER_MESSAGE_MAX_PX=136;
 static int displayedScanning = -1;
 static int displayedGpsState = -1;
 static int displayedWardriveState = -1;
@@ -377,9 +383,13 @@ static void renderChanged() {
   // Footer is a live event-queued message, not a Layout Lab sample literal.
   const char* transmission=FGBehavior::message();
   if(strcmp(displayedTransmission,transmission)!=0){
-    tft.fillRect(7,213,255,21,C_BG);
+    tft.fillRect(FOOTER_MESSAGE_X,213,FOOTER_MESSAGE_MAX_PX,21,C_BG);
     tft.setTextColor(C_WHITE,C_BG);
-    tft.drawString(transmission,12,219,1);
+    char clippedMessage[48];
+    snprintf(clippedMessage,sizeof(clippedMessage),"%s",transmission);
+    while(clippedMessage[0] && tft.textWidth(clippedMessage,1)>FOOTER_MESSAGE_MAX_PX)
+      clippedMessage[strlen(clippedMessage)-1]=0;
+    tft.drawString(clippedMessage,FOOTER_MESSAGE_X,FOOTER_MESSAGE_Y,1);
     snprintf(displayedTransmission,sizeof(displayedTransmission),"%s",transmission);
   }
   // Enlarged 180x98 plugin pane; only changed rows are redrawn.
@@ -430,30 +440,31 @@ static void renderChanged() {
     displayedLine1[0]=displayedLine2[0]=displayedLine3[0]=0;
     return;
   }
-  // Footer telemetry: 3-second rotation, with SD errors taking priority.
-  // H retains the existing legacy coarse heartbeat (frames/100), not a true hop count.
-  char footer[24];
+  // Four simultaneous, independently refreshed footer fields.
+  // Keep the runner-message region independent; no rotating display.
   const FGStorageStats footerSD=FGStorage::snapshot();
-  const FGAPDB::Status footerDB=FGAPDB::status();
-  const uint32_t nowFooter=millis();
+  const auto footerDB=FGAPDB::status();
   const bool sdFault=footerSD.errors>0 || footerDB.ioErrors>0;
-  if(sdFault) {
-    snprintf(footer,sizeof(footer),"SD : ERR");
-  } else {
-    switch((nowFooter/3000UL)%4UL) {
-      case 0: snprintf(footer,sizeof(footer),"H : %lu",(unsigned long)cycles); break;
-      case 1: snprintf(footer,sizeof(footer),"CH : %02u",(unsigned)state.channel); break;
-      case 2: snprintf(footer,sizeof(footer),"SD : %s",(footerSD.present || footerDB.mounted)?"OK":"--"); break;
-      default: snprintf(footer,sizeof(footer),"MEM : %luK",(unsigned long)(ESP.getFreeHeap()/1024UL)); break;
-    }
-  }
-  if(strcmp(displayedFooterTelemetry,footer)!=0 ||
-     (uint32_t)(nowFooter-lastFooterTelemetryPaint)>=3000UL) {
-    tft.fillRect(263,213,48,21,C_BG);
+  char footer[64];
+  snprintf(footer,sizeof(footer),"H:%lu|CH:%02u|SD:%s|MEM:%luK",
+    (unsigned long)cycles,(unsigned)state.channel,
+    sdFault?"ERR":((footerSD.present || footerDB.mounted)?"OK":"--"),
+    (unsigned long)(ESP.getFreeHeap()/1024UL));
+  if(strcmp(displayedFooterTelemetry,footer)!=0) {
+    tft.fillRect(FOOTER_H_X,213,311-FOOTER_H_X,21,C_BG);
+    char value[24];
+    tft.setTextColor(C_WHITE,C_BG);
+    snprintf(value,sizeof(value),"H:%lu",(unsigned long)cycles);
+    tft.drawString(value,FOOTER_H_X,FOOTER_TELEMETRY_Y,1);
+    snprintf(value,sizeof(value),"CH:%02u",(unsigned)state.channel);
+    tft.drawString(value,FOOTER_CH_X,FOOTER_TELEMETRY_Y,1);
+    snprintf(value,sizeof(value),"SD:%s",sdFault?"ERR":((footerSD.present || footerDB.mounted)?"OK":"--"));
     tft.setTextColor(sdFault?C_AMBER:C_WHITE,C_BG);
-    tft.drawRightString(footer,307,219,1);
+    tft.drawString(value,FOOTER_SD_X,FOOTER_TELEMETRY_Y,1);
+    snprintf(value,sizeof(value),"MEM:%luK",(unsigned long)(ESP.getFreeHeap()/1024UL));
+    tft.setTextColor(C_WHITE,C_BG);
+    tft.drawRightString(value,FOOTER_MEM_RIGHT,FOOTER_TELEMETRY_Y,1);
     snprintf(displayedFooterTelemetry,sizeof(displayedFooterTelemetry),"%s",footer);
-    lastFooterTelemetryPaint=nowFooter;
   }
 }
 
