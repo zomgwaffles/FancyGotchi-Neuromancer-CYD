@@ -302,8 +302,8 @@ void drawTransition(TFT_eSPI& tft, uint8_t step, bool opening) {
 }
 namespace FGIntrusion {
 void begin() {
-  Preferences prefs;
-  if (prefs.begin("fg-intrusions",true)) {on=prefs.getBool("enabled",true);prefs.end();}
+  // ICE notification is no longer a user setting. Ignore legacy disabled preference.
+  on=true;
   schedule(millis());
   Serial.printf("[NEURO] intrusions=%s cast=4 art=%u lines=%u interval=120-600s\n",
       on?"ON":"OFF",(unsigned)FG_INTRUSION_PORTRAITS_COUNT,(unsigned)FG_INTRUSION_LINES_COUNT);
