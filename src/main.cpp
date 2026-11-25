@@ -243,7 +243,7 @@ static void renderSettings() {
       tft.fillRect(13,35,294,30,C_BG);
       tft.drawRect(13,35,294,30,C_FG);
       char label[40];
-      snprintf(label,sizeof(label),"HOP : %ums   TAP TO CHANGE",(unsigned)hop);
+      snprintf(label,sizeof(label),"MODE : %s (%ums)",FGPlugins::hopMode(),(unsigned)hop);
       tft.setTextColor(C_WHITE,C_BG);
       tft.drawCentreString(label,160,42,2);
     }
@@ -262,7 +262,7 @@ static void renderSettings() {
     }
     if(initial){
       tft.setTextColor(C_DIM,C_BG);
-      tft.drawString("TAP CHANNEL TO TOGGLE   X:CLOSE",12,218,1);
+      tft.drawString("TAP MODE / CHANNELS   X:CLOSE",12,218,1);
     }
     previousMask=mask;previousHop=hop;
     previousWindow=0;previousCategory=category;previousSelection=sel;
@@ -277,7 +277,7 @@ static void renderSettings() {
     row[0]=0;
     switch(category) {
       case 0:
-        if(option==0)snprintf(row,sizeof(row),"HOP INTERVAL : %ums",(unsigned)FGPlugins::hopMs());
+        if(option==0)snprintf(row,sizeof(row),"MODE : %s",FGPlugins::hopMode());
         else snprintf(row,sizeof(row),"CHANNEL %02u : %s",(unsigned)option,FGPlugins::channelEnabled(option)?"ON":"OFF");
         break;
       case 1:
@@ -703,7 +703,7 @@ void loop() {
   } else if(action==FGTouch::Action::Hold) {
     int16_t tx=0,ty=0;
     if(FGTouch::screenPoint(tx,ty)&&tx>=L_MODS.x&&tx<L_MODS.x+L_MODS.w&&ty>=L_MODS.y&&ty<L_MODS.y+L_MODS.h)
-      { FGPlugins::openSettings(); categoryOpenedAt=millis(); }
+      { if(FGPlugins::page()==3) { FGPlugins::settingsHold(); displayedPage=255; } else { FGPlugins::openSettings(); categoryOpenedAt=millis(); } }
   }
   if (!FGIntrusion::active()) renderChanged();
   delay(20);
