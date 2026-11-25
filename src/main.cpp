@@ -251,7 +251,7 @@ static void renderSettings() {
       default: snprintf(row,sizeof(row),"%s : %.22s",i==0?"DECK NAME":"OPERATOR",i==0?FGDeck::name():FGDeck::operatorName());break;
     }
     if(initial || strcmp(previousRows[i],row)!=0 || previousSelection!=sel){
-      tft.fillRect(10,y-3,300,32,C_BG);
+      tft.fillRect(9,y-4,302,34,C_BG);
       if(i==sel)tft.drawRect(9,y-4,302,34,C_FG);
       tft.setTextColor(i==sel?C_GREEN:C_WHITE,C_BG);
       tft.drawString(row,19,y,2);
@@ -627,10 +627,15 @@ void loop() {
       else FGPlugins::settingsNext();
     }
     else if(action==FGTouch::Action::Hold){
+      int16_t tx=0,ty=0;
+      if(FGTouch::screenPoint(tx,ty) && tx>=277 && ty<=30){
+        FGPlugins::closeSettings();
+      }else{
       const uint8_t category=FGPlugins::page();
       const uint8_t selected=FGPlugins::settingsSelection();
       FGPlugins::settingsHold();
       if(FGPlugins::consumeKeyboardRequest())FGKeyboard::open(category==4 && selected==1);
+      }
     } // Exit only with the upper-right X; long holds do not change navigation.
   } else if(action==FGTouch::Action::Tap) {
     int16_t tx=0,ty=0;
