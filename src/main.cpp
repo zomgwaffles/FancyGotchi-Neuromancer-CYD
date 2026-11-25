@@ -168,7 +168,7 @@ static void renderFrame() {
   tft.drawFastHLine(DATA_X + 1, 52, DATA_W - 2, C_MAGENTA);
   tft.setTextColor(C_FG, C_BG);
   tft.drawString("RF // SAT", DATA_X + 8, 40, 1);
-  tft.fillRect(DATA_X+DATA_W-8,42,3,3,C_GREEN);
+  // GPS sprite owns this corner; no independent status dot.
   tft.drawRect(DATA_X, 102, DATA_W, 98, C_DIM);
   tft.drawFastHLine(DATA_X + 1, 125, DATA_W - 2, C_MAGENTA);
   // Plugin title and live rows are drawn by renderPlugin().
@@ -276,22 +276,22 @@ static void renderChanged() {
   // Home-screen GPS indicator, independent of the selected plugin.
   const int gpsState = FGGps::hasFreshFix() ? 2 : (FGGps::receiving() ? 1 : 0);
   if (displayedGpsState != gpsState) {
-    // Approved 18x13 pixel sprite, exact pattern from satellite_sprite_proposal.png.
-    // Fixed pixels avoid ambiguous TFT line/circle rasterization.
+    // Diagonal 18x13 satellite bitmap: outlined solar arrays, central bus.
+    // No disconnected dot; each pixel is explicitly authored.
     static const char* const sat[13] = {
-      "..................",
-      "..................",
-      ".####........####.",
-      ".#..#........#..#.",
-      ".#..#..####..#..#.",
-      ".#######..#######.",
-      ".#..#..#..#..#..#.",
-      ".#..#..####..#..#.",
-      ".####........####.",
-      "..................",
-      "..................",
-      "..................",
-      ".................."
+      ".............##...",
+      "...........##..#..",
+      "............#...#.",
+      ".........#..#....#",
+      "........####.#..#.",
+      ".......#####.#.#..",
+      "...#...######.#...",
+      "..#.#.#..###......",
+      ".#...#....#.......",
+      "#.....#...........",
+      ".#...#............",
+      "..#.#.............",
+      "...#.............."
     };
     const int sx=289, sy=35;
     const uint16_t color=gpsState==2?C_GREEN:(gpsState==1?C_AMBER:C_RED);
