@@ -58,11 +58,11 @@ static constexpr int DATA_W = 180;
 // Layout Lab export: neuromancer-layout(2).json, 320x240.
 // Coordinates are authoritative; text values remain bound to live firmware data.
 struct LayoutBox {int x,y,w,h; uint16_t color; uint8_t thickness;};
-static constexpr LayoutBox L_OPERATOR={10,34,112,167,0x528D,1};
-static constexpr LayoutBox L_RF={128,34,181,80,0x528D,1};
-static constexpr LayoutBox L_MODS={128,121,181,80,0x528D,1};
+static constexpr LayoutBox L_OPERATOR={10,34,112,167,0x530D,1};
+static constexpr LayoutBox L_RF={128,34,181,80,0x530D,1};
+static constexpr LayoutBox L_MODS={128,121,181,80,0x530D,1};
 static constexpr LayoutBox L_BUTTON={28,158,77,18,C_GREEN,1};
-static constexpr LayoutBox L_PORTRAIT={30,65,73,89,0x528D,1};
+static constexpr LayoutBox L_PORTRAIT={30,65,73,89,0x530D,1};
 static void drawLayoutBox(const LayoutBox &b,uint16_t color=0) {
   const uint16_t c=color?color:b.color;
   for(int i=0;i<b.thickness;++i)
