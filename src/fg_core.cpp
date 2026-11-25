@@ -318,7 +318,7 @@ uint16_t channelMask(){return enabledChannels;}
 void setHopInterval(uint16_t ms) { hopMs = (ms == 500 || ms == 1000) ? ms : 250; Serial.printf("[CORE] hop=%ums\n", hopMs); }
 uint16_t hopInterval() { return hopMs; }
 void setHopPaused(bool paused) { radioHopPaused = paused; lastHop = millis();
-  if (paused) stats.channel = FIRST_CHANNEL; Serial.printf("[CORE] hopping %s\n",paused ? "PAUSED" : "RESUMED"); }
+  if (paused) stats.channel = firstEnabledChannel(); Serial.printf("[CORE] hopping %s\n",paused ? "PAUSED" : "RESUMED"); }
 bool hopPaused() { return radioHopPaused; }
 FGSnapshot snapshot() { return stats; }
 } // namespace FGCore
