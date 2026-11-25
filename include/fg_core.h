@@ -54,6 +54,8 @@ namespace FGCore {
   void consumeDiscoveredAP();
   bool begin();
   void tick();              // Must be called from Arduino loop, never ISR.
+  void setChannelMask(uint16_t mask);
+  uint16_t channelMask();
   void setHopInterval(uint16_t ms);
   uint16_t hopInterval();
   void setHopPaused(bool paused);
