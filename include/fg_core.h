@@ -43,6 +43,7 @@ struct FGAccessPoint {
   uint8_t channel;
   uint32_t ageSeconds;
   bool active;
+  bool openNetwork = false;
 };
 namespace FGCore {
   // Copy up to `capacity` APs in descending RSSI order; no dynamic allocation.
