@@ -275,7 +275,7 @@ void iceSequence(TFT_eSPI& tft,uint8_t stage){
  tft.resetViewport();
  tft.fillRect(ICE_X+5,ICE_Y+ICE_H-25,ICE_W-10,20,ICE_BG);
  tft.setTextColor(stage>=10?TFT_WHITE:TFT_CYAN,ICE_BG);
- tft.drawCentreString(stage>=10?"ICE SHATTERED":"ICEBREAKER ACTIVE",ICE_CX,ICE_Y+ICE_H-23,2);
+ tft.drawCentreString(stage>=10?"SECURITY BYPASSED":"ICEBREAKER ACTIVE",ICE_CX,ICE_Y+ICE_H-23,2);
  if(simulated){tft.setTextColor(ICE_AMBER,ICE_BG);tft.drawString("SIM",ICE_X+9,ICE_Y+ICE_H-13,1);}
 }
 constexpr uint8_t ICE_DISSOLVE_FRAMES=9;
