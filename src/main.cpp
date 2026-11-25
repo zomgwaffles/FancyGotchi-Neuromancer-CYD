@@ -294,7 +294,7 @@ static void renderSettings() {
     return;
   }
   char row[48];
-  const uint8_t count=category==0?4:category==3||category==1?1:category==4?2:3;
+  const uint8_t count=category==0?4:category==3||category==1?1:2;
   for(uint8_t i=0;i<count;++i) {
     const int y=category==0?40+i*39:54+i*42;
     const uint8_t option=category==0?(uint8_t)(windowStart+i):i;
@@ -309,7 +309,6 @@ static void renderSettings() {
         break;
       case 2:
         if(i==0)snprintf(row,sizeof(row),"BRIGHTNESS : %u%%",(unsigned)FGPlugins::brightnessPercent());
-        else if(i==1)snprintf(row,sizeof(row),"CASE MOODS : %s",FGPlugins::moodsEnabled()?"ON":"OFF");
         else snprintf(row,sizeof(row),"STATUS LED : %s",FGPlugins::ledEnabled()?"ON":"OFF");
         break;
       case 3: snprintf(row,sizeof(row),"WEB DASHBOARD : %s",FGWeb::active()?"ON":"OFF");break;
@@ -386,7 +385,7 @@ static void renderChanged() {
     const auto db=FGAPDB::status();
     switch(gridPage) {
       case 0:
-        drawLayoutText(LT_rf_run_name,"RUN");
+        drawLayoutText(LT_rf_run_name);
         drawLayoutFormat(LT_rf_run_ap,"AP : %d",nearby);
         drawLayoutFormat(LT_rf_run_rssi,"RSSI : %d",strongest);
         drawLayoutFormat(LT_rf_run_new,"NEW : %lu",(unsigned long)run.newAPs);
@@ -397,7 +396,7 @@ static void renderChanged() {
         drawLayoutTime(LT_rf_run_time,"TIME : ",run.elapsedMs);
         break;
       case 1:
-        drawLayoutText(LT_rf_overall_name,"OVERALL");
+        drawLayoutText(LT_rf_overall_name);
         if(db.mounted || db.uniqueCommitted)
           drawLayoutFormat(LT_rf_overall_total,"WIFI : %lu",(unsigned long)db.uniqueCommitted);
         else drawLayoutText(LT_rf_overall_total,"WIFI : --");
@@ -408,13 +407,13 @@ static void renderChanged() {
         drawLayoutTime(LT_rf_overall_time,"TIME : ",run.lifetimeElapsedMs);
         break;
       case 2:
-        drawLayoutText(LT_rf_handshakes_name,"CAPTURES");
+        drawLayoutText(LT_rf_handshakes_name);
         drawLayoutFormat(LT_rf_handshakes_eapol,"EAPOL : %lu",(unsigned long)hs.eapolKey);
         drawLayoutFormat(LT_rf_handshakes_partial,"PARTIAL : %lu",(unsigned long)hs.partial);
         drawLayoutFormat(LT_rf_handshakes_complete,"4WAY : %lu",(unsigned long)hs.complete);
         break;
       case 3:
-        drawLayoutText(LT_rf_gps_name,"SAT LINK");
+        drawLayoutText(LT_rf_gps_name);
         drawLayoutFormat(LT_rf_gps_fix,"FIX : %s",FGGps::hasFreshFix()?"YES":"NO");
         drawLayoutFormat(LT_rf_gps_sat,"SAT : %u",(unsigned)gps.satellites);
         if(FGGps::hasFreshFix()){
@@ -425,14 +424,14 @@ static void renderChanged() {
         }
         break;
       case 4:
-        drawLayoutText(LT_rf_radio_name,"SCANNER");
+        drawLayoutText(LT_rf_radio_name);
         drawLayoutFormat(LT_rf_radio_ch,"CH : %02u",(unsigned)state.channel);
         drawLayoutFormat(LT_rf_radio_sta,"STA : %u",(unsigned)state.activeStations);
         drawLayoutFormat(LT_rf_radio_frames,"FRAMES : %lu",(unsigned long)state.frames);
         drawLayoutFormat(LT_rf_radio_drop,"DROP : %lu",(unsigned long)state.dropped);
         break;
       default:
-        drawLayoutText(LT_rf_storage_name,"STORAGE");
+        drawLayoutText(LT_rf_storage_name);
         drawLayoutFormat(LT_rf_storage_sd,"SD : %s",hudSDStatus(sd,db));
         drawLayoutFormat(LT_rf_storage_log,"LOG : %s",sd.enabled?"ON":"OFF");
         drawLayoutFormat(LT_rf_storage_saved,"SAVED : %lu",(unsigned long)sd.saved);
@@ -497,30 +496,30 @@ static void renderChanged() {
     if(displayedPage!=FGPlugins::page())for(unsigned i=0;i<LT_COUNT;++i)if(L_TEXT[i].page>=6)clearLayoutText((LayoutTextId)i);
     switch(FGPlugins::page()) {
       case 0:
-        drawLayoutText(LT_mods_radio_name,view.title);
+        drawLayoutText(LT_mods_radio_name);
         drawLayoutText(LT_mods_radio_mode,view.line1);
         drawLayoutText(LT_mods_radio_channels,view.line2);
         drawLayoutText(LT_mods_radio_hint,view.line3);
         break;
       case 1:
-        drawLayoutText(LT_mods_capture_name,view.title);
+        drawLayoutText(LT_mods_capture_name);
         drawLayoutText(LT_mods_capture_pcap,view.line1);
         drawLayoutText(LT_mods_capture_hint,view.line3);
         break;
       case 2:
-        drawLayoutText(LT_mods_display_name,view.title);
+        drawLayoutText(LT_mods_display_name);
         drawLayoutText(LT_mods_display_brightness,view.line1);
-        drawLayoutText(LT_mods_display_moods,view.line2);
-        drawLayoutText(LT_mods_display_led,view.line3);
+        drawLayoutText(LT_mods_display_led,view.line2);
+        drawLayoutText(LT_mods_display_hint,view.line3);
         break;
       case 3:
-        drawLayoutText(LT_mods_web_name,view.title);
+        drawLayoutText(LT_mods_web_name);
         drawLayoutText(LT_mods_web_dashboard,view.line1);
         drawLayoutText(LT_mods_web_ip,view.line2);
         drawLayoutText(LT_mods_web_hint,view.line3);
         break;
       case 4:
-        drawLayoutText(LT_mods_deck_name,view.title);
+        drawLayoutText(LT_mods_deck_name);
         drawLayoutText(LT_mods_deck_deck,view.line1);
         drawLayoutText(LT_mods_deck_operator,view.line2);
         drawLayoutText(LT_mods_deck_hint,view.line3);
@@ -804,7 +803,7 @@ void loop() {
   } else if(action==FGTouch::Action::Hold) {
     int16_t tx=0,ty=0;
     if(FGTouch::screenPoint(tx,ty)&&tx>=L_MODS.x&&tx<L_MODS.x+L_MODS.w&&ty>=L_MODS.y&&ty<L_MODS.y+L_MODS.h)
-      { if(FGPlugins::page()==3) { FGPlugins::settingsHold(); displayedPage=255; } else { FGPlugins::openSettings(); categoryOpenedAt=millis(); } }
+      { if(FGPlugins::page()==3 || FGPlugins::page()==1) { FGPlugins::settingsHold(); displayedPage=255; } else { FGPlugins::openSettings(); categoryOpenedAt=millis(); } }
   }
   if (!FGIntrusion::active()) renderChanged();
   delay(20);
