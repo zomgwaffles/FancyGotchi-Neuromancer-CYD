@@ -49,16 +49,16 @@ static int faceByName(const char *name, int fallback=0) {
 // Accepted V0.2.3 geometry: every portrait pixel maps to exactly one TFT pixel.
 // Independent panes prevent redraws from erasing adjacent plugin content.
 static constexpr int COMMS_X = 10;
-static constexpr int COMMS_Y = 44;
+static constexpr int COMMS_Y = 35;
 static constexpr int COMMS_W = 112;
-static constexpr int COMMS_H = 136;
+static constexpr int COMMS_H = 165;
 static constexpr int DATA_X = 130;
 static constexpr int DATA_W = 180;
 
 static void drawFace(const NeuromancerArt &a) {
   // Native 1:1 rendering; anchored near the upper left of the comms window.
-  const int x0 = COMMS_X + 9;
-  const int y0 = COMMS_Y + 21;
+  const int x0 = 29;
+  const int y0 = 65;
   const uint32_t bits = (uint32_t)a.w * a.h;
   for (uint32_t y = 0; y < a.h; ++y) {
     int start = -1;
@@ -136,32 +136,14 @@ static void renderFrame() {
   // Low-contrast corner chips: terminal chrome, no display-content shift.
   tft.fillRect(4,4,3,3,C_MAGENTA);
   tft.fillRect(313,233,3,3,C_MAGENTA);
-  // Original bright cyan and larger font, LEFT-aligned. Reduce only if needed.
-  char identity[48];
-  snprintf(identity, sizeof(identity), "%s // %s", FGDeck::operatorName(), FGDeck::name());
-  tft.setTextColor(C_FG, C_BG);
-  const uint8_t titleFont=(tft.textWidth(identity,2)<=215)?2:1;
-  if(tft.textWidth(identity,titleFont)>215) {
-    // Preserve the operator prefix and separator as far as possible.
-    while(strlen(identity)>3 && tft.textWidth(identity,titleFont)>215)
-      identity[strlen(identity)-1]=0;
-  }
-  tft.drawString(identity,10,titleFont==2?6:10,titleFont);
+  tft.setTextColor(C_FG,C_BG);
+  tft.drawString("OPERATOR // NEUROMANCER",10,6,2);
   drawUptime(true);
-
-  // Left: framed radio/video comms feed.
-  tft.drawRect(COMMS_X, COMMS_Y, COMMS_W, COMMS_H, C_FG);
-  tft.drawFastHLine(COMMS_X + 1, COMMS_Y + 17, COMMS_W - 2, C_MAGENTA);
-  tft.drawFastHLine(COMMS_X + 1, COMMS_Y + COMMS_H - 20, COMMS_W - 2, C_DIM);
-  tft.setTextColor(C_FG, C_BG);
-  tft.drawString("OPERATOR // ONLINE", COMMS_X + 6, COMMS_Y + 4, 1);
-  tft.fillRect(COMMS_X+COMMS_W-9,COMMS_Y+6,3,3,C_MAGENTA);
-  // Small terminal registration marks.
-  tft.drawFastHLine(COMMS_X - 2, COMMS_Y - 4, 11, C_DIM);
-  tft.drawFastVLine(COMMS_X - 4, COMMS_Y - 2, 11, C_DIM);
-  tft.drawFastHLine(COMMS_X + COMMS_W - 9, COMMS_Y + COMMS_H + 3, 11, C_DIM);
-  tft.drawFastVLine(COMMS_X + COMMS_W + 3, COMMS_Y + COMMS_H - 9, 11, C_DIM);
-
+  tft.drawRect(10,35,112,165,C_FG);
+  tft.drawFastHLine(11,52,110,C_MAGENTA);
+  tft.drawFastHLine(11,180,110,C_DIM);
+  tft.setTextColor(C_FG,C_BG);
+  tft.drawString("UPLINK // ONLINE",16,40,1);
   // Right: two named, independent data regions.
   // Compact Wi-Fi status (62px); larger plugin viewport (98px).
   tft.drawRect(DATA_X, 35, DATA_W, 62, C_DIM);
