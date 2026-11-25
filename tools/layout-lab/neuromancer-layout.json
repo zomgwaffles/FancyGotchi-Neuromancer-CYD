@@ -157,8 +157,35 @@
       "align": "left"
     },
     {
-      "id": "footer.hops",
-      "text": "H : 120",
+      "id": "footer.h",
+      "text": "H:30",
+      "x": 154,
+      "y": 219,
+      "size": 1,
+      "color": "#e9f7fa",
+      "align": "left"
+    },
+    {
+      "id": "footer.ch",
+      "text": "CH:06",
+      "x": 186,
+      "y": 219,
+      "size": 1,
+      "color": "#e9f7fa",
+      "align": "left"
+    },
+    {
+      "id": "footer.sd",
+      "text": "SD:OK",
+      "x": 222,
+      "y": 219,
+      "size": 1,
+      "color": "#e9f7fa",
+      "align": "left"
+    },
+    {
+      "id": "footer.mem",
+      "text": "MEM:142K",
       "x": 307,
       "y": 219,
       "size": 1,
@@ -368,16 +395,28 @@
       "source": "wardrive.logging"
     },
     "footer.message": {
-      "type": "static",
-      "source": null
-    },
-    "footer.hops": {
       "type": "dynamic",
-      "source": "system.footerTelemetry"
+      "source": "runner.message"
     },
     "rf.name": {
       "type": "dynamic",
       "source": "topPage.title"
+    },
+    "footer.h": {
+      "type": "dynamic",
+      "source": "system.footerH"
+    },
+    "footer.ch": {
+      "type": "dynamic",
+      "source": "system.channel"
+    },
+    "footer.sd": {
+      "type": "dynamic",
+      "source": "system.sdStatus"
+    },
+    "footer.mem": {
+      "type": "dynamic",
+      "source": "system.freeHeap"
     }
   },
   "run": "idle",
@@ -439,7 +478,7 @@
   },
   "footerTelemetry": {
     "enabled": true,
-    "intervalMs": 3000,
+    "mode": "simultaneous",
     "fields": [
       "H",
       "CH",
