@@ -281,10 +281,13 @@ static void renderChanged() {
     const int gx=294, gy=39;
     const uint16_t color=gpsState==2?C_GREEN:(gpsState==1?C_AMBER:C_RED);
     tft.fillRect(gx-6,gy-3,18,13,C_BG);
-    tft.drawLine(gx,gy+3,gx+5,gy-2,color);
-    tft.drawLine(gx-2,gy+1,gx+2,gy+5,color);
-    tft.drawLine(gx+3,gy-4,gx+7,gy,color);
-    tft.fillCircle(gx-3,gy+6,2,color);
+    // Satellite silhouette only: central bus, diagonal solar panels, no ground dot.
+    tft.fillRect(gx+1,gy+1,4,4,color);
+    tft.drawLine(gx-4,gy-3,gx-1,gy,color);
+    tft.drawLine(gx-5,gy-2,gx-2,gy+1,color);
+    tft.drawLine(gx+7,gy+5,gx+10,gy+8,color);
+    tft.drawLine(gx+6,gy+6,gx+9,gy+9,color);
+    tft.drawLine(gx+3,gy,gx+5,gy-2,color);
     displayedGpsState = gpsState;
   }
   // The portrait footer doubles as a touchable wardriving control.
