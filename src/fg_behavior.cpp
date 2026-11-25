@@ -4,6 +4,7 @@
 #include "fg_wardrive.h"
 #include <cstring>
 #include <cstdio>
+#include <esp_system.h>
 
 namespace {
 constexpr uint32_t LINE_MS = 6000UL;
@@ -18,7 +19,7 @@ constexpr uint32_t QUIET_MESSAGE_GAP_MS = 90000UL;
 constexpr uint32_t BUSY_MESSAGE_GAP_MS = 60000UL;
 constexpr uint32_t RECOVERY_MESSAGE_GAP_MS = 60000UL;
 
-struct Pending { const char* text; };
+struct Pending { const char* text; uint8_t priority; };
 Pending queue[QUEUE_MAX];
 uint8_t pendingCount=0;
 char displayed[48] = {};
@@ -40,7 +41,21 @@ uint32_t lastEapol=0;
 uint32_t lastSDProblems=0;
 uint32_t lastSDNotice=0;
 uint32_t lastEapolNotice=0;
-uint32_t eventCounter=0;
+uint32_t lastNew=0, lastOpen=0;
+uint32_t rateBuckets[60]={};
+uint32_t rateTotal=0, bucketAt=0;
+uint8_t bucketIndex=0;
+uint32_t lastArchitecture=0,lastHeavy=0,lastExtreme=0,lastOpenNotice=0,lastGeneric=0;
+uint32_t genericPending=0;
+constexpr uint32_t SCAN_GAP=120000UL;
+bool due(uint32_t now,uint32_t last,uint32_t gap){return (uint32_t)(now-last)>=gap;}
+void advanceRate(uint32_t now,uint32_t delta){
+  uint32_t steps=(uint32_t)(now-bucketAt)/1000UL;
+  if(steps>=60){memset(rateBuckets,0,sizeof(rateBuckets));rateTotal=0;bucketIndex=0;bucketAt+=steps*1000UL;}
+  else while(steps--){bucketIndex=(bucketIndex+1)%60;rateTotal-=rateBuckets[bucketIndex];rateBuckets[bucketIndex]=0;bucketAt+=1000UL;}
+  rateBuckets[bucketIndex]+=delta;rateTotal+=delta;
+}
+template<size_t N> const char* choose(const char* const (&pool)[N]) {return pool[esp_random()%N];}
 bool initialized=false;
 bool priorRunning=false;
 bool priorGridRunning=false;
@@ -54,23 +69,24 @@ bool lookRight=false;
 // Literal lines from the original project's locale/neuromancer/LC_MESSAGES/voice.po.
 // These are only used for events that this passive ESP32 can actually observe.
 constexpr const char* bootLines[]={"Case online. Jacking in...","Deck's hot. Go."};
-constexpr const char* discoverLines[]={"Curious architecture.","So much data out there!","This deck sings.","My crime was curiosity.","Free the data."};
-constexpr const char* scanningLines[]={"Scanning the grid","The matrix provides.","Good hunting, cowboy.","Console cowboy, riding.","This grid is mine now."};
+
+constexpr const char* scanningLines[]={"Scanning the grid","The matrix provides.","Console cowboy, riding.","This grid is mine now."};
 constexpr const char* quietLines[]={"NULL SIGNAL.","The sky is dead channel.","Grid's empty tonight.","Flatlined. Pure boredom.","Cold out here."};
 constexpr const char* overloadLines[]={"Bad day in Chiba.","Black ICE. I feel it.","That went badly."};
-constexpr const char* inspectionLines[]={"Curious architecture.","This deck sings.","My crime was curiosity."};
+
 constexpr const char* storageLines[]={"That went badly.","Cold out here.","Bad day in Chiba."};
 
-void enqueue(const char* s) {
+void enqueue(const char* s,uint8_t priority=1) {
   if(!s || !*s) return;
-  if(pendingCount && strcmp(queue[pendingCount-1].text,s)==0) return;
-  if(!pendingCount && strcmp(displayed,s)==0) return;
-  if(pendingCount==QUEUE_MAX) {
-    // Same policy as Python: discard oldest pending line on overflow.
-    for(uint8_t i=1;i<QUEUE_MAX;i++) queue[i-1]=queue[i];
+  for(uint8_t i=0;i<pendingCount;++i) if(strcmp(queue[i].text,s)==0)return;
+  if(!pendingCount && strcmp(displayed,s)==0 && priority<4)return;
+  if(pendingCount==QUEUE_MAX){
+    if(priority<queue[pendingCount-1].priority)return;
     --pendingCount;
   }
-  queue[pendingCount++].text=s;
+  uint8_t pos=pendingCount;
+  while(pos && queue[pos-1].priority<priority){queue[pos]=queue[pos-1];--pos;}
+  queue[pos]={s,priority};++pendingCount;
   Serial.printf("[BEHAVIOR] queued=%s depth=%u\n",s,(unsigned)pendingCount);
 }
 void stepDisplay(uint32_t now) {
@@ -91,6 +107,10 @@ void begin(){
   uint32_t now=millis();
   lastFrameAt=now; lastDiscoveryAt=now; shownAt=now-LINE_MS;
   startupUntil=now+3000UL;
+  bucketAt=now;bucketIndex=0;rateTotal=0;memset(rateBuckets,0,sizeof(rateBuckets));
+  lastNew=0;lastOpen=0;genericPending=0;
+  lastArchitecture=now-120000UL;lastHeavy=now-60000UL;lastExtreme=now-60000UL;
+  lastOpenNotice=now-30000UL;lastGeneric=now-30000UL;
   initialized=false; priorRunning=false;
   priorGridRunning=false; grinUntil=0; smileUntil=0; lookUntil=0;
   nextLookAt=now+12000UL;
@@ -111,29 +131,47 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   if(s.discoveries>lastUnique){
     lastDiscoveryAt=now;
     discoveryPulseUntil=now+4500UL;
-    enqueue(discoverLines[eventCounter++ % (sizeof(discoverLines)/sizeof(discoverLines[0]))]);
+    // Mood remains reactive; dialogue is gated below.
     Serial.printf("[BEHAVIOR] discovery=%u\n",(unsigned)(s.discoveries-lastUnique));
   }
+  const auto db=FGAPDB::status();
+  const uint32_t delta=db.newThisBoot-lastNew;
+  const uint32_t openDelta=db.openNewThisBoot-lastOpen;
+  lastNew=db.newThisBoot;lastOpen=db.openNewThisBoot;
+  advanceRate(now,delta);
+  genericPending+=delta;
+  if(s.running && rateTotal>=800){
+    if(delta && due(now,lastExtreme,60000UL)){
+      enqueue("So much data out there!",3);lastExtreme=now;lastHeavy=now;
+    }
+  }else if(s.running && rateTotal>=400){
+    if(delta && due(now,lastHeavy,60000UL)){
+      enqueue("This deck sings.",2);lastHeavy=now;
+    }
+  }
+  if(s.running && s.activeAPs>=50 && due(now,lastArchitecture,120000UL)){
+    enqueue("Curious architecture.",2);lastArchitecture=now;
+  }
+  if(openDelta && due(now,lastOpenNotice,30000UL)){
+    enqueue("Free the data.",2);lastOpenNotice=now;
+  }
+  if(rateTotal<400 && genericPending>=10 && delta && due(now,lastGeneric,30000UL)){
+    enqueue("My crime was curiosity.");lastGeneric=now;genericPending=0;
+  }
   if(s.dropped>lastDrops && (uint32_t)(now-lastBusyMessageAt)>=BUSY_MESSAGE_GAP_MS){
-    enqueue(overloadLines[eventCounter++ % (sizeof(overloadLines)/sizeof(overloadLines[0]))]);
+    enqueue(choose(overloadLines),3);
     lastBusyMessageAt=now;
     dropPulseUntil=now+5500UL;
-  }
-  if(s.eapolObserved>lastEapol &&
-     (uint32_t)(now-lastEapolNotice)>60000UL) {
-    // Observation only; never claim successful handshake capture here.
-    enqueue(inspectionLines[eventCounter++ % (sizeof(inspectionLines)/sizeof(inspectionLines[0]))]);
-    lastEapolNotice=now;
   }
   lastEapol=s.eapolObserved;
   uint32_t sdProblems=FGAPDB::status().ioErrors + FGStorage::snapshot().errors;
   if(sdProblems>lastSDProblems && (uint32_t)(now-lastSDNotice)>60000UL){
-    enqueue(storageLines[eventCounter++ % (sizeof(storageLines)/sizeof(storageLines[0]))]);
+    enqueue(choose(storageLines),3);
     lastSDNotice=now;
   }
   lastSDProblems=sdProblems;
   if(!s.running && priorRunning && (uint32_t)(now-lastRecoveryMessageAt)>=RECOVERY_MESSAGE_GAP_MS){
-    enqueue("That went badly."); // original locale; no reboot falsely claimed
+    enqueue("That went badly.",3); // original locale; no reboot falsely claimed
     lastRecoveryMessageAt=now;
   }
   if(s.running && !priorRunning) enqueue(scanningLines[0]);
@@ -145,7 +183,7 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   // Grid running is a real logging session, not passive scanner activity.
   const bool gridRunning=FGWardrive::status().logging;
   if(gridRunning && !priorGridRunning) {
-    enqueue("New run on the grid.");
+    enqueue("New run on the grid.",4);
     grinBlinkStart=now;
     grinUntil=now+GRIN_BLINK_MS+GRIN_HOLD_MS;
     smileUntil=grinUntil+START_SMILE_MS;
@@ -153,6 +191,7 @@ void update(const FGSnapshot& s, bool presentationAllowed){
     nextLookAt=smileUntil+6500UL;
     Serial.println("[BEHAVIOR] GRID_START blink=2000ms grin_hold=500ms smile=750ms");
   } else if(!gridRunning && priorGridRunning) {
+    enqueue("Good hunting, cowboy.",4);
     grinUntil=0;
     smileUntil=0;
     lookUntil=0;
@@ -180,14 +219,14 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   else portrait="awake";
 
   if(s.running && idle>=QUIET_AFTER_MS && (uint32_t)(now-lastQuietMessageAt)>=QUIET_MESSAGE_GAP_MS){
-    enqueue(quietLines[eventCounter++ % (sizeof(quietLines)/sizeof(quietLines[0]))]);
+    enqueue(choose(quietLines));
     lastQuietMessageAt=now;
   }
   // Faint periodic scanning dialogue is event-/activity-gated, not unconditional 8s rotation.
   if(s.running && s.frames!=0 && idle<QUIET_AFTER_MS &&
-     (uint32_t)(now-lastDiscoveryAt)>=BUSY_MESSAGE_GAP_MS &&
-     (uint32_t)(now-lastBurstMessageAt)>=BUSY_MESSAGE_GAP_MS){
-    enqueue(scanningLines[1 + (eventCounter++ % ((sizeof(scanningLines)/sizeof(scanningLines[0]))-1))]);
+     rateTotal<400 && (uint32_t)(now-lastDiscoveryAt)>=BUSY_MESSAGE_GAP_MS &&
+     (uint32_t)(now-lastBurstMessageAt)>=SCAN_GAP){
+    enqueue(scanningLines[1 + esp_random()%((sizeof(scanningLines)/sizeof(scanningLines[0]))-1)]);
     lastBurstMessageAt=now;
   }
   // Don't consume pending lines while a takeover obscures the footer.
