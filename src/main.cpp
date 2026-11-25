@@ -199,7 +199,8 @@ static void drawLayoutText(LayoutTextId id,const char* value=nullptr,int maxWidt
   const int w=tft.textWidth(text,font),h=tft.fontHeight(font);
   const int x=s.x-(s.align==2?w:s.align==1?w/2:0);
   tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(s.color,C_BG);
+  const bool sdError=(id==LT_footer_sd || id==LT_rf_storage_sd) && strstr(text,"ERR");
+  tft.setTextColor(sdError?C_RED:s.color,C_BG);
   tft.drawString(text,x,s.y,font);
   p.x=x;p.y=s.y;p.w=w;p.h=h;p.drawn=true;
   snprintf(p.value,sizeof(p.value),"%s",text);
@@ -338,7 +339,7 @@ static void renderSettings() {
 
 // Shared SD status for all HUD readouts; PCAP need not be enabled.
 static const char* hudSDStatus(const FGStorageStats& capture,const FGAPDB::Status& db){
-  if(capture.errors>0 || db.ioErrors>0)return "ERR";
+  if(capture.fault || capture.blocked || db.fault)return "ERR";
   return (capture.present || db.mounted)?"OK":"--";
 }
 
@@ -583,7 +584,7 @@ static void pollCore() {
       handshakeLedUntil && (int32_t)(handshakeLedUntil - now) > 0;
   digitalWrite(CYD_LED_GREEN, captureFlash ? LOW : HIGH);
   // Red LED tracks the same inverse phase as the portrait; never remains latched on.
-  digitalWrite(CYD_LED_RED,FGBehavior::grinBlinkInverse()?LOW:HIGH);
+  digitalWrite(CYD_LED_RED,(FGPlugins::ledEnabled() && FGIntrusion::faultRedLED()) || (!FGIntrusion::active() && FGBehavior::grinBlinkInverse())?LOW:HIGH);
   FGBehavior::update(state, !FGIntrusion::active());
   if ((uint32_t)(now-lastFaceVariantAt)>=30000UL) {
     faceVariant=!faceVariant; lastFaceVariantAt=now;
@@ -794,6 +795,7 @@ static const UiTestStep dialogueTests[]={
 static const UiTestStep overlays[]={
  {nullptr,nullptr,0,0},{nullptr,nullptr,0,1},{nullptr,nullptr,0,2},{nullptr,nullptr,0,3},{nullptr,nullptr,0,4}};
 static const UiTestStep randomIncursion={nullptr,nullptr,0,5};
+static const UiTestStep faultTests[]={{nullptr,nullptr,0,6},{nullptr,nullptr,0,7}};
 static const UiTestStep* testSteps=nullptr;
 static size_t testCount=0,testIndex=0;
 static uint32_t testAt=0;
@@ -818,22 +820,25 @@ static void tickUiTest(){
     Serial.printf("[UI TEST] step %u/%u %s %s overlay=%d\n",(unsigned)testIndex+1,(unsigned)testCount,s.face?s.face:"",s.message?s.message:"",(int)s.overlay);
     if(s.overlay==4)FGIntrusion::previewIce();
     else if(s.overlay==5)FGIntrusion::preview();
+    else if(s.overlay>=6)FGIntrusion::startFault(s.overlay==7,true);
     else if(s.overlay>=0)FGIntrusion::previewCharacter(s.overlay);
     return;
   }
   testGrinInverse=s.face && !strcmp(s.face,"grin") && (uint32_t)(now-testAt)<2000 && ((now-testAt)/500)%2;
   if(s.overlay>=0 ? FGIntrusion::active() : (uint32_t)(now-testAt)<s.ms)return;
   // Leave normal restoration visible before starting the next overlay.
-  if(s.overlay>=0 && (uint32_t)(now-testAt)<18000 && s.overlay!=4)return;
+  if(s.overlay>=0 && (uint32_t)(now-testAt)<18000 && s.overlay!=4 && s.overlay<6)return;
+  if(s.overlay>=6 && (uint32_t)(now-testAt)<5000)return;
   if(s.overlay==4 && (uint32_t)(now-testAt)<6000)return;
   testFace=nullptr;testMessage=nullptr;testGrinInverse=false;testStarted=false;
   if(++testIndex<testCount)return;
   if(testAll && testGroup==0){testGroup=1;startUiTest(dialogueTests,sizeof(dialogueTests)/sizeof(*dialogueTests));}
   else if(testAll && testGroup==1){testGroup=2;startUiTest(overlays,5);}
+  else if(testAll && testGroup==2){testGroup=3;startUiTest(faultTests,2);}
   else {stopUiTest();Serial.println("[UI TEST] sequence complete");}
 }
 static void uiTestCommand(const char* cmd){
-  if(!strcmp(cmd,"test help")){Serial.println("test moods | dialogue | incursion | incursions | molly | dixie | wintermute | neuromancer | ice | dissolve | all | stop");return;}
+  if(!strcmp(cmd,"test help")){Serial.println("test moods | dialogue | incursion | incursions | molly | dixie | wintermute | neuromancer | ice | dissolve | blackice | storage | all | stop");return;}
   if(!strcmp(cmd,"test stop")){stopUiTest();return;}
   if(strncmp(cmd,"test ",5))return;
   if(FGWardrive::status().logging || FGPlugins::inSettings() || FGKeyboard::active() || FGIntrusion::active() || testSteps){
@@ -845,6 +850,8 @@ static void uiTestCommand(const char* cmd){
   if(!strcmp(name,"dialogue")){startUiTest(dialogueTests,sizeof(dialogueTests)/sizeof(*dialogueTests));return;}
   if(!strcmp(name,"incursion")){startUiTest(&randomIncursion,1);return;}
   if(!strcmp(name,"incursions")){startUiTest(overlays,4);return;}
+  if(!strcmp(name,"blackice")){startUiTest(faultTests,1);return;}
+  if(!strcmp(name,"storage")){startUiTest(faultTests+1,1);return;}
   const char* names[]={"molly","dixie","wintermute","neuromancer","ice"};
   for(int i=0;i<5;++i)if(!strcmp(name,names[i])||(i==4&&!strcmp(name,"dissolve"))){startUiTest(overlays+i,1);return;}
   Serial.println("[UI TEST] unknown command; use test help");
@@ -860,6 +867,31 @@ static void pollUiTestSerial(){
 }
 #endif
 
+// Ten one-second bins approximate a rolling ten-second overload window.
+static void pollFaultAlerts(bool allow){
+ static uint32_t bins[10]={},at=0,prev=0,lastBlack=0,lastMinor=0;
+ static uint8_t slot=0;
+ static bool initialized=false,blackSeen=false,minorSeen=false,storagePending=false,priorStorage=false;
+ const uint32_t now=millis();
+ if(!initialized){initialized=true;at=now;prev=state.dropped;}
+ uint32_t steps=(now-at)/1000UL;
+ if(steps>=10){memset(bins,0,sizeof(bins));slot=0;at+=steps*1000UL;}
+ else while(steps--){slot=(slot+1)%10;bins[slot]=0;at+=1000UL;}
+ bins[slot]+=state.dropped-prev;prev=state.dropped;
+ uint32_t total=0;for(auto n:bins)total+=n;
+ const auto sd=FGStorage::snapshot();const auto db=FGAPDB::status();
+ const bool fault=sd.fault||sd.blocked||db.fault;
+ if(fault&&!priorStorage)storagePending=true;
+ if(!fault&&priorStorage){storagePending=false;FGBehavior::storageRecovered();}
+ priorStorage=fault;
+ if(!allow || FGIntrusion::active())return;
+ if(storagePending && FGIntrusion::startFault(true,false)){storagePending=false;return;}
+ if(total>=100 && (!blackSeen || now-lastBlack>=120000UL)){
+   if(FGIntrusion::startFault(false,false)){blackSeen=true;lastBlack=now;minorSeen=true;lastMinor=now;}
+ }else if(total>=20 && total<100 && (!minorSeen || now-lastMinor>=60000UL)){
+   minorSeen=true;lastMinor=now;FGBehavior::packetOverload();
+ }
+}
 void loop() {
 #ifdef FG_UI_TEST
   pollUiTestSerial();
@@ -890,6 +922,11 @@ void loop() {
   FGWeb::tick();
   const FGTouch::Action action = FGTouch::tick();
   if(action!=FGTouch::Action::None)FGBehavior::operatorActivity();
+  pollFaultAlerts(!FGPlugins::inSettings() && !FGKeyboard::active()
+#ifdef FG_UI_TEST
+    && !testSteps
+#endif
+  );
   if (FGIntrusion::tick(tft)) {
     if(FGIntrusion::takeIceShattered() && FGPlugins::ledEnabled()){
       handshakeLedUntil=millis()+500UL;
@@ -897,6 +934,8 @@ void loop() {
     }
     if (FGIntrusion::takeoverComplete()) {
       if(FGIntrusion::takeVerifiedIceFinished())FGBehavior::iceCompleted();
+      const uint8_t fault=FGIntrusion::takeFaultFinished();
+      if(fault)FGBehavior::faultCompleted(fault==2);
       // Repaint the original accepted chrome once and invalidate cached rows.
       renderFrame();
       displayedFace = SIZE_MAX; displayedNearby = INT32_MIN;
