@@ -155,7 +155,6 @@ static uint32_t handshakeLedUntil = 0;
 static uint32_t previousHandshakeComplete = 0;
 // Both real saved-capture events and the diagnostic use this same notification path.
 static void notifyCompletedCapture(bool diagnostic, const char* ap) {
-  if (FGPlugins::ledEnabled()) handshakeLedUntil = millis() + 500UL;
   if (diagnostic) {
     Serial.println("[DIAG] SIMULATED_4WAY_NOTIFICATION no PCAP, no counter increment");
     FGIntrusion::previewIce();
@@ -888,6 +887,10 @@ void loop() {
   const FGTouch::Action action = FGTouch::tick();
   if(action!=FGTouch::Action::None)FGBehavior::operatorActivity();
   if (FGIntrusion::tick(tft)) {
+    if(FGIntrusion::takeIceShattered() && FGPlugins::ledEnabled()){
+      handshakeLedUntil=millis()+500UL;
+      digitalWrite(CYD_LED_GREEN,LOW);
+    }
     if (FGIntrusion::takeoverComplete()) {
       if(FGIntrusion::takeVerifiedIceFinished())FGBehavior::iceCompleted();
       // Repaint the original accepted chrome once and invalidate cached rows.
