@@ -55,11 +55,12 @@ static constexpr int COMMS_H = 165;
 static constexpr int DATA_X = 130;
 static constexpr int DATA_W = 180;
 
-static void drawFace(const NeuromancerArt &a) {
+static void drawFace(const NeuromancerArt &a, bool redInverse=false) {
   // Native 1:1 rendering; anchored near the upper left of the comms window.
   const int x0 = 29;
   const int y0 = 65;
   const uint32_t bits = (uint32_t)a.w * a.h;
+  if(redInverse) tft.fillRect(x0,y0,a.w,a.h,C_RED);
   for (uint32_t y = 0; y < a.h; ++y) {
     int start = -1;
     for (uint32_t x = 0; x <= a.w; ++x) {
@@ -69,7 +70,7 @@ static void drawFace(const NeuromancerArt &a) {
           : false;
       if (on && start < 0) start = (int)x;
       if (!on && start >= 0) {
-        tft.fillRect(x0 + start, y0 + (int)y, (int)x - start, 1, C_FG);
+        tft.fillRect(x0 + start, y0 + (int)y, (int)x - start, 1, redInverse?C_BG:C_FG);
         start = -1;
       }
     }
@@ -77,6 +78,7 @@ static void drawFace(const NeuromancerArt &a) {
 }
 
 static size_t displayedFace = SIZE_MAX;
+static bool displayedGrinInverse = false;
 static int displayedNearby = INT32_MIN;
 static int displayedStrongest = INT32_MIN;
 static uint32_t displayedUnique = UINT32_MAX;
@@ -234,13 +236,17 @@ static void renderChanged() {
   // Variants are source-accurate original portraits, when imported; swapping only
   // while Case is awake keeps the character from staring motionless for hours.
   const bool wantsVariant = NEURO_ART_COUNT && strcmp(NEURO_ART[currentFace].name,"awake")==0 && faceVariant && faceByName("awake_2",-1)>=0;
-  if (displayedFace != currentFace || displayedFaceVariant != wantsVariant) {
+  // During the 2-second grid-start GRIN, alternate normal cyan and red inverse at 500 ms.
+  const bool grinActive = strcmp(NEURO_ART[currentFace].name,"grin")==0;
+  const bool grinInverse = grinActive && ((millis()/500UL)&1UL);
+  if (displayedFace != currentFace || displayedFaceVariant != wantsVariant || displayedGrinInverse != grinInverse) {
     // Case communicates mood through the original portrait alone.
     // Preserve the reserved lower COMMS area as clean negative space.
     tft.fillRect(29,65,77,89,C_BG);
-    drawFace(NEURO_ART[wantsVariant ? (size_t)faceByName("awake_2") : currentFace]);
+    drawFace(NEURO_ART[wantsVariant ? (size_t)faceByName("awake_2") : currentFace],grinInverse);
     displayedFace = currentFace;
     displayedFaceVariant = wantsVariant;
+    displayedGrinInverse = grinInverse;
   }
   char buf[48];
   if (displayedNearby != nearby || displayedUnique != totalUnique) {
@@ -300,7 +306,7 @@ static void renderChanged() {
     char runLine[32];
     snprintf(runLine,sizeof(runLine),"%02lu:%02lu:%02lu",(unsigned long)hh,(unsigned long)mm,(unsigned long)ss);
     tft.fillRect(34,182,85,17,C_BG);
-    tft.setTextColor(C_GREEN,C_BG);
+    tft.setTextColor(run.logging?C_AMBER:C_GREEN,C_BG);
     tft.drawString(runLine,39,182,2);
     snprintf(runLine,sizeof(runLine),"CAP : %lu",(unsigned long)run.observations);
     drawWifiRow(90,runLine,C_AMBER);
