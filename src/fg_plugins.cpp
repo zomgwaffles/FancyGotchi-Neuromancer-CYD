@@ -25,8 +25,8 @@ bool useWeb = false;
 bool settingsOpen = false;
 uint8_t selected = 0;
 bool keyboardRequested = false;
-constexpr uint16_t HOP_LEVELS[] = {250,500,100,150,1000}; // preserve existing saved indices
-constexpr const char* HOP_NAMES[] = {"NOMINAL","DAEMON","OVERCLOCK","SURGE","BREACH"};
+constexpr uint16_t HOP_LEVELS[] = {250,500,100,150}; // preserve existing saved indices
+constexpr const char* HOP_NAMES[] = {"NOMINAL","DAEMON","OVERCLOCK","SURGE"};
 constexpr uint8_t HOP_COUNT = sizeof(HOP_LEVELS)/sizeof(HOP_LEVELS[0]);
 constexpr uint8_t LEVELS[BRIGHTNESS_COUNT] = {255, 175, 90};
 Preferences prefs;
@@ -55,7 +55,9 @@ void begin() {
     const uint8_t savedPage=prefs.getUChar("page", 0);
     activePage = savedPage < PAGE_COUNT ? savedPage : 0;
     activeBrightness = prefs.getUChar("bright", 0) % BRIGHTNESS_COUNT;
-    activeHop = prefs.getUChar("hop", 0) % HOP_COUNT;
+    const uint8_t savedHop=prefs.getUChar("hop",0);
+    activeHop=savedHop<HOP_COUNT?savedHop:0;
+    if(savedHop!=activeHop){prefs.putUChar("hop",activeHop);Serial.println("[PLUGIN] legacy hop migrated to NOMINAL (250ms)");}
     selectedChannels=prefs.getUShort("channels",0x07FF)&0x07FF;
     if(!selectedChannels)selectedChannels=0x07FF;
     useMoods = true; // Case moods are permanent.
@@ -138,7 +140,7 @@ void toggleChannel(uint8_t channel){
 }
 void nextHopInterval(){
   // Cycle slowest to fastest while preserving existing NVS indices.
-  constexpr uint8_t NEXT_HOP[HOP_COUNT] = {3,0,4,2,1};
+  constexpr uint8_t NEXT_HOP[HOP_COUNT] = {3,0,1,2};
   activeHop=NEXT_HOP[activeHop];
   FGCore::setHopInterval(HOP_LEVELS[activeHop]);
   save();
