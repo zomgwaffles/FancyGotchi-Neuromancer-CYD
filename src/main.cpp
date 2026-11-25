@@ -279,45 +279,24 @@ static void renderChanged() {
   // The portrait footer doubles as a touchable wardriving control.
   const int wdState = FGWardrive::status().logging ? 1 : 0;
   if (displayedWardriveState != wdState) {
-    // Neon terminal command key, with cut corners and a bright live-state rail.
-    // Preserve the original 98x15 touch target and COMMS frame boundaries.
-    const int bx=COMMS_X+7, by=COMMS_Y+COMMS_H-18;
-    const int bw=COMMS_W-14, bh=15;
     const uint16_t accent=wdState?C_AMBER:C_GREEN;
-    tft.fillRect(COMMS_X+2,COMMS_Y+COMMS_H-19,COMMS_W-4,17,C_BG);
-    tft.fillRect(bx+4,by,bw-8,bh,C_DIM);
-    tft.fillRect(bx,by+4,bw,bh-8,C_DIM);
-    tft.fillRect(bx+4,by+1,bw-8,bh-2,C_BG);
-    tft.fillRect(bx+1,by+4,bw-2,bh-8,C_BG);
-    tft.drawFastHLine(bx+5,by,bw-10,accent);
-    tft.drawFastHLine(bx+5,by+bh-1,bw-10,accent);
-    tft.drawFastVLine(bx,by+5,bh-10,accent);
-    tft.drawFastVLine(bx+bw-1,by+5,bh-10,accent);
-    tft.drawLine(bx+1,by+4,bx+4,by+1,accent);
-    tft.drawLine(bx+bw-5,by+1,bx+bw-2,by+4,accent);
-    tft.drawLine(bx+1,by+bh-5,bx+4,by+bh-2,accent);
-    tft.drawLine(bx+bw-5,by+bh-2,bx+bw-2,by+bh-5,accent);
-    tft.fillRect(bx+5,by+5,2,5,accent);
+    tft.fillRect(28,160,77,15,C_BG);
+    tft.drawRect(28,160,77,15,accent);
     tft.setTextColor(accent,C_BG);
-    tft.drawCentreString(wdState?"END RUN":"RUN THE GRID",bx+bw/2+3,by+4,1);
+    tft.drawCentreString(wdState?"END RUN":"RUN THE GRID",67,164,1);
     displayedWardriveState = wdState;
   }
-  // Run telemetry belongs to START/STOP, not the always-on passive monitor.
-  // CAP counts successfully written WiGLE AP rows, including repeated sightings.
   const FGWardrive::Status run=FGWardrive::status();
   const uint32_t runSecond=run.elapsedMs/1000UL;
   if(displayedRunSecond!=runSecond || displayedRunAPs!=run.observations || displayedScanning!=(run.logging?1:0)){
-    tft.fillRect(10,184,112,21,C_BG);
-    const uint32_t hh=runSecond/3600UL;
-    const uint32_t mm=(runSecond/60UL)%60UL;
-    const uint32_t ss=runSecond%60UL;
+    const uint32_t hh=runSecond/3600UL,mm=(runSecond/60UL)%60UL,ss=runSecond%60UL;
     char runLine[32];
-    snprintf(runLine,sizeof(runLine),"RUN %02lu:%02lu:%02lu",(unsigned long)hh,(unsigned long)mm,(unsigned long)ss);
-    tft.setTextColor(run.logging?C_GREEN:C_DIM,C_BG);
-    tft.drawString(runLine,12,185,1);
-    snprintf(runLine,sizeof(runLine),"CAP %lu%s",(unsigned long)run.observations,run.logging?" *":"");
-    tft.setTextColor(run.logging?C_AMBER:C_WHITE,C_BG);
-    tft.drawString(runLine,12,195,1);
+    snprintf(runLine,sizeof(runLine),"%02lu:%02lu:%02lu",(unsigned long)hh,(unsigned long)mm,(unsigned long)ss);
+    tft.fillRect(34,182,85,17,C_BG);
+    tft.setTextColor(C_GREEN,C_BG);
+    tft.drawString(runLine,39,182,2);
+    snprintf(runLine,sizeof(runLine),"CAP : %lu",(unsigned long)run.observations);
+    drawWifiRow(90,runLine,C_AMBER);
     displayedRunSecond=runSecond;displayedRunAPs=run.observations;
     displayedScanning=run.logging?1:0;
   }
