@@ -9,6 +9,9 @@ namespace {
 constexpr uint8_t FIRST_CHANNEL = 1;
 constexpr uint8_t LAST_CHANNEL = 11; // Conservative default; adapt to local regulations.
 uint16_t hopMs = 250;
+uint16_t enabledChannels = 0x07FF;
+uint8_t firstEnabledChannel(){for(uint8_t ch=1;ch<=11;++ch)if(enabledChannels&(1U<<(ch-1)))return ch;return 1;}
+uint8_t nextEnabledChannel(uint8_t current){for(uint8_t n=1;n<=11;++n){uint8_t ch=(uint8_t)((current+n-1)%11+1);if(enabledChannels&(1U<<(ch-1)))return ch;}return firstEnabledChannel();}
 bool radioHopPaused = false;
 constexpr uint32_t ACTIVE_MS = 30000;
 constexpr size_t MAX_APS = 128;
@@ -225,7 +228,7 @@ bool begin() {
   if (esp_wifi_set_promiscuous(false) != ESP_OK ||
       esp_wifi_set_promiscuous_filter(&filter) != ESP_OK ||
       esp_wifi_set_promiscuous_rx_cb(&onPacket) != ESP_OK ||
-      esp_wifi_set_channel(FIRST_CHANNEL, WIFI_SECOND_CHAN_NONE) != ESP_OK ||
+      esp_wifi_set_channel(firstEnabledChannel(), WIFI_SECOND_CHAN_NONE) != ESP_OK ||
       esp_wifi_set_promiscuous(true) != ESP_OK) {
     esp_wifi_set_promiscuous(false);
     vQueueDelete(events);
@@ -237,7 +240,7 @@ bool begin() {
     return false;
   }
   stats.running = true;
-  stats.channel = FIRST_CHANNEL;
+  stats.channel = firstEnabledChannel();
   lastHop = millis();
   lastWindow = millis();
   Serial.println("[CORE] passive monitor ready; channels 1-11, hop=250ms");
@@ -275,7 +278,7 @@ void tick() {
     }
   }
   if (!radioHopPaused && (uint32_t)(now - lastHop) >= hopMs) {
-    const uint8_t next = stats.channel >= LAST_CHANNEL ? FIRST_CHANNEL : stats.channel + 1;
+    const uint8_t next = nextEnabledChannel(stats.channel);
     if (esp_wifi_set_channel(next, WIFI_SECOND_CHAN_NONE) == ESP_OK) stats.channel = next;
     lastHop = now;
   }
@@ -301,6 +304,17 @@ void tick() {
     lastWindow = now;
   }
 }
+void setChannelMask(uint16_t mask) {
+  mask &= 0x07FF;
+  if(!mask)return;
+  enabledChannels=mask;
+  if(stats.running && !(mask&(1U<<(stats.channel-1)))){
+    const uint8_t ch=firstEnabledChannel();
+    if(esp_wifi_set_channel(ch,WIFI_SECOND_CHAN_NONE)==ESP_OK)stats.channel=ch;
+  }
+  Serial.printf("[CORE] channel mask=0x%03X\\n",(unsigned)enabledChannels);
+}
+uint16_t channelMask(){return enabledChannels;}
 void setHopInterval(uint16_t ms) { hopMs = (ms == 500 || ms == 1000) ? ms : 250; Serial.printf("[CORE] hop=%ums\n", hopMs); }
 uint16_t hopInterval() { return hopMs; }
 void setHopPaused(bool paused) { radioHopPaused = paused; lastHop = millis();
