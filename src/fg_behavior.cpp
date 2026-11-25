@@ -54,7 +54,7 @@ bool lookRight=false;
 // Literal lines from the original project's locale/neuromancer/LC_MESSAGES/voice.po.
 // These are only used for events that this passive ESP32 can actually observe.
 constexpr const char* bootLines[]={"Case online. Jacking in...","Deck's hot. Go."};
-constexpr const char* discoverLines[]={"Curious architecture.","So much data out there!","This deck sings.","My crime was curiosity.","New run on the grid.","Free the data."};
+constexpr const char* discoverLines[]={"Curious architecture.","So much data out there!","This deck sings.","My crime was curiosity.","Free the data."};
 constexpr const char* scanningLines[]={"Scanning the grid","The matrix provides.","Good hunting, cowboy.","Console cowboy, riding.","This grid is mine now."};
 constexpr const char* quietLines[]={"NULL SIGNAL.","The sky is dead channel.","Grid's empty tonight.","Flatlined. Pure boredom.","Cold out here."};
 constexpr const char* overloadLines[]={"Bad day in Chiba.","Black ICE. I feel it.","That went badly."};
@@ -145,6 +145,7 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   // Grid running is a real logging session, not passive scanner activity.
   const bool gridRunning=FGWardrive::status().logging;
   if(gridRunning && !priorGridRunning) {
+    enqueue("New run on the grid.");
     grinBlinkStart=now;
     grinUntil=now+GRIN_BLINK_MS+GRIN_HOLD_MS;
     smileUntil=grinUntil+START_SMILE_MS;
