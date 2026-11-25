@@ -132,7 +132,8 @@ static uint8_t lastSettingsSignature = 255;
 static bool lastWebActive = false;
 static char lastSettingsName[21] = {};
 static char lastSettingsOperator[21] = {};
-static uint32_t moodEventAt = 0;
+static uint32_t handshakeLedUntil = 0;
+static uint32_t previousHandshakeComplete = 0;
 static bool faceVariant = false;
 static bool displayedFaceVariant = false;
 static char displayedDeck[21] = {};
@@ -394,7 +395,6 @@ static void renderChanged() {
 
 static uint32_t lastAPDBReport = 0;
 static uint32_t lastLog = 0;
-static uint32_t previousUnique = 0;
 
 static void pollCore() {
   FGCore::tick();
@@ -406,13 +406,16 @@ static void pollCore() {
   cycles = state.frames / 100; // coarse heartbeat for low-flicker footer
   scanInProgress = state.running;
   const uint32_t now = millis();
-  if (state.discoveries > previousUnique) {
-    previousUnique = state.discoveries;
-    Serial.printf("[EVENT] AP_NEW_TO_CACHE total=%lu\n",(unsigned long)state.discoveries);
-    if (FGPlugins::ledEnabled()) { digitalWrite(16, LOW); moodEventAt = now; }
+  // Only a completed, saved four-message handshake triggers the green LED.
+  // No LED pulse for AP discoveries, channel hops, packets, or partial handshakes.
+  const uint32_t completed = FGHandshake::status().complete;
+  if (completed != previousHandshakeComplete) {
+    previousHandshakeComplete = completed;
+    if (FGPlugins::ledEnabled()) handshakeLedUntil = now + 500UL;
   }
-  if (moodEventAt && (uint32_t)(now-moodEventAt)>100) { digitalWrite(CYD_LED_GREEN,HIGH); moodEventAt=0; }
-  if (!FGPlugins::ledEnabled()) digitalWrite(CYD_LED_GREEN,HIGH);
+  const bool captureFlash = FGPlugins::ledEnabled() &&
+      handshakeLedUntil && (int32_t)(handshakeLedUntil - now) > 0;
+  digitalWrite(CYD_LED_GREEN, captureFlash ? LOW : HIGH);
   // Red LED tracks the same inverse phase as the portrait; never remains latched on.
   digitalWrite(CYD_LED_RED,FGBehavior::grinBlinkInverse()?LOW:HIGH);
   FGBehavior::update(state, !FGIntrusion::active());
@@ -446,6 +449,8 @@ void setup() {
   digitalWrite(21, HIGH);
   digitalWrite(CYD_LED_RED,HIGH);
   pinMode(CYD_LED_RED,OUTPUT);
+  digitalWrite(CYD_LED_GREEN,HIGH);
+  pinMode(CYD_LED_GREEN,OUTPUT);
   tft.init();
   tft.setRotation(1);
   tft.invertDisplay(false); // ACCEPTED CYD ILI9341 hardware result
