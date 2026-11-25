@@ -8,6 +8,9 @@ namespace FGBehavior {
   void begin();
   void operatorActivity();
   void iceCompleted();
+  void faultCompleted(bool storage);
+  void storageRecovered();
+  void packetOverload();
   void update(const FGSnapshot& sample, bool presentationAllowed);
   const char* face();
   bool grinBlinkInverse();
