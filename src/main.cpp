@@ -307,11 +307,13 @@ static void renderChanged() {
     displayedRunSecond=runSecond;displayedRunAPs=run.observations;
     displayedScanning=run.logging?1:0;
   }
-  if(strcmp(displayedTransmission,"case online. jacking in")!=0){
+  // Footer is a live event-queued message, not a Layout Lab sample literal.
+  const char* transmission=FGBehavior::message();
+  if(strcmp(displayedTransmission,transmission)!=0){
     tft.fillRect(7,211,255,22,C_BG);
     tft.setTextColor(C_WHITE,C_BG);
-    tft.drawString("case online. jacking in",12,217,1);
-    snprintf(displayedTransmission,sizeof(displayedTransmission),"%s","case online. jacking in");
+    tft.drawString(transmission,12,217,1);
+    snprintf(displayedTransmission,sizeof(displayedTransmission),"%s",transmission);
   }
   // Enlarged 180x98 plugin pane; only changed rows are redrawn.
   if (displayedPage != FGPlugins::page() ||
