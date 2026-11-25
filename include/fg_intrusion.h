@@ -12,6 +12,7 @@ namespace FGIntrusion {
   void previewIce();  // Long hold on CAPTURES plugin: clearly marked simulation
   // Returns true while taking over the screen or when closing finishes.
   bool tick(TFT_eSPI& tft);
+  bool takeVerifiedIceFinished();
   bool takeoverComplete(); // true once after close, for base UI repaint
   // Called only after a complete four-message EAPOL-Key exchange is persisted.
   void verifiedCapture(const char* ssid);
