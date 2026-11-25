@@ -235,9 +235,9 @@ static void renderChanged() {
   // Variants are source-accurate original portraits, when imported; swapping only
   // while Case is awake keeps the character from staring motionless for hours.
   const bool wantsVariant = NEURO_ART_COUNT && strcmp(NEURO_ART[currentFace].name,"awake")==0 && faceVariant && faceByName("awake_2",-1)>=0;
-  // During the 2-second grid-start GRIN, alternate normal cyan and red inverse at 500 ms.
+  // Red inverse blinks for the first 2s only; keep the grin steady for 0.5s, then smile.
   const bool grinActive = strcmp(NEURO_ART[currentFace].name,"grin")==0;
-  const bool grinInverse = grinActive && ((millis()/500UL)&1UL);
+  const bool grinInverse = grinActive && FGBehavior::grinBlinkInverse();
   if (displayedFace != currentFace || displayedFaceVariant != wantsVariant || displayedGrinInverse != grinInverse) {
     // Case communicates mood through the original portrait alone.
     // Preserve the reserved lower COMMS area as clean negative space.
