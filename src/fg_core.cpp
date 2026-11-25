@@ -315,7 +315,7 @@ void setChannelMask(uint16_t mask) {
   Serial.printf("[CORE] channel mask=0x%03X\\n",(unsigned)enabledChannels);
 }
 uint16_t channelMask(){return enabledChannels;}
-void setHopInterval(uint16_t ms) { hopMs = (ms == 100 || ms == 500) ? ms : 250; Serial.printf("[CORE] hop=%ums\n", hopMs); }
+void setHopInterval(uint16_t ms) { hopMs = (ms == 100 || ms == 150 || ms == 500 || ms == 1000) ? ms : 250; Serial.printf("[CORE] hop=%ums\n", hopMs); }
 uint16_t hopInterval() { return hopMs; }
 void setHopPaused(bool paused) { radioHopPaused = paused; lastHop = millis();
   if (paused) stats.channel = firstEnabledChannel(); Serial.printf("[CORE] hopping %s\n",paused ? "PAUSED" : "RESUMED"); }
