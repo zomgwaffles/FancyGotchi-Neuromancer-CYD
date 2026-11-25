@@ -9,6 +9,7 @@ struct Status {
   uint32_t ioErrors=0;
   uint32_t queueDrops=0;
   bool mounted=false;
+  bool fault=false;
 };
 void begin();
 void tick();
