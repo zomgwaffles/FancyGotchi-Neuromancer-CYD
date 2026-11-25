@@ -113,6 +113,8 @@ static int displayedStrongest = INT32_MIN;
 static uint32_t displayedUnique = UINT32_MAX;
 static uint32_t displayedNew = UINT32_MAX;
 static uint32_t displayedCycles = UINT32_MAX;
+static char displayedFooterTelemetry[24] = {};
+static uint32_t lastFooterTelemetryPaint = 0;
 static int displayedScanning = -1;
 static int displayedGpsState = -1;
 static int displayedWardriveState = -1;
@@ -424,16 +426,34 @@ static void renderChanged() {
     displayedNew=UINT32_MAX; displayedStrongest=INT32_MIN; displayedScanning=-1;
     displayedGpsState=-1; displayedWardriveState=-1;
     displayedRunSecond=UINT32_MAX; displayedRunAPs=UINT32_MAX;
-    displayedTransmission[0]=0; displayedCycles=UINT32_MAX; displayedPage=255;
+    displayedTransmission[0]=0; displayedCycles=UINT32_MAX; displayedFooterTelemetry[0]=0; displayedPage=255;
     displayedLine1[0]=displayedLine2[0]=displayedLine3[0]=0;
     return;
   }
-  if (displayedCycles != cycles) {
-    tft.fillRect(263, 213, 48, 21, C_BG);
-    snprintf(buf, sizeof(buf), "H : %lu", (unsigned long)cycles);
-    tft.setTextColor(C_WHITE, C_BG);
-    tft.drawRightString(buf, 307, 219, 1);
-    displayedCycles = cycles;
+  // Footer telemetry: 3-second rotation, with SD errors taking priority.
+  // H retains the existing legacy coarse heartbeat (frames/100), not a true hop count.
+  char footer[24];
+  const FGStorageStats footerSD=FGStorage::snapshot();
+  const FGAPDB::Status footerDB=FGAPDB::status();
+  const uint32_t nowFooter=millis();
+  const bool sdFault=footerSD.errors>0 || footerDB.ioErrors>0;
+  if(sdFault) {
+    snprintf(footer,sizeof(footer),"SD : ERR");
+  } else {
+    switch((nowFooter/3000UL)%4UL) {
+      case 0: snprintf(footer,sizeof(footer),"H : %lu",(unsigned long)cycles); break;
+      case 1: snprintf(footer,sizeof(footer),"CH : %02u",(unsigned)state.channel); break;
+      case 2: snprintf(footer,sizeof(footer),"SD : %s",(footerSD.present || footerDB.mounted)?"OK":"--"); break;
+      default: snprintf(footer,sizeof(footer),"MEM : %luK",(unsigned long)(ESP.getFreeHeap()/1024UL)); break;
+    }
+  }
+  if(strcmp(displayedFooterTelemetry,footer)!=0 ||
+     (uint32_t)(nowFooter-lastFooterTelemetryPaint)>=3000UL) {
+    tft.fillRect(263,213,48,21,C_BG);
+    tft.setTextColor(sdFault?C_AMBER:C_WHITE,C_BG);
+    tft.drawRightString(footer,307,219,1);
+    snprintf(displayedFooterTelemetry,sizeof(displayedFooterTelemetry),"%s",footer);
+    lastFooterTelemetryPaint=nowFooter;
   }
 }
 
