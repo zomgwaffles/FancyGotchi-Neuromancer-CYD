@@ -1,11 +1,14 @@
 #include "fg_behavior.h"
 #include "fg_apdb.h"
 #include "fg_storage.h"
+#include "fg_wardrive.h"
 #include <cstring>
 #include <cstdio>
 
 namespace {
-constexpr uint32_t LINE_MS = 6000UL;   // original Neuromancer LINE_SECONDS
+constexpr uint32_t LINE_MS = 6000UL;
+constexpr uint32_t GRIN_MS = 2000UL;
+constexpr uint32_t LOOK_MS = 1100UL;   // original Neuromancer LINE_SECONDS
 constexpr uint8_t QUEUE_MAX = 3;       // original Neuromancer QUEUE_MAX
 constexpr uint32_t QUIET_AFTER_MS = 45000UL;
 constexpr uint32_t SLEEP_AFTER_MS = 180000UL;
@@ -38,6 +41,11 @@ uint32_t lastEapolNotice=0;
 uint32_t eventCounter=0;
 bool initialized=false;
 bool priorRunning=false;
+bool priorGridRunning=false;
+uint32_t grinUntil=0;
+uint32_t nextLookAt=0;
+uint32_t lookUntil=0;
+bool lookRight=false;
 
 // Literal lines from the original project's locale/neuromancer/LC_MESSAGES/voice.po.
 // These are only used for events that this passive ESP32 can actually observe.
@@ -80,6 +88,8 @@ void begin(){
   lastFrameAt=now; lastDiscoveryAt=now; shownAt=now-LINE_MS;
   startupUntil=now+3000UL;
   initialized=false; priorRunning=false;
+  priorGridRunning=false; grinUntil=0; lookUntil=0;
+  nextLookAt=now+12000UL;
   enqueue(bootLines[0]);
   Serial.println("[BEHAVIOR] original Neuromancer event queue active; hold=6s max=3");
 }
@@ -128,13 +138,34 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   lastUnique=s.discoveries;
   lastDrops=s.dropped;
 
+  // Grid running is a real logging session, not passive scanner activity.
+  const bool gridRunning=FGWardrive::status().logging;
+  if(gridRunning && !priorGridRunning) {
+    grinUntil=now+GRIN_MS;
+    lookUntil=0;
+    nextLookAt=now+GRIN_MS+6500UL;
+    Serial.println("[BEHAVIOR] GRID_START grin=2000ms");
+  } else if(!gridRunning && priorGridRunning) {
+    grinUntil=0;
+    lookUntil=0;
+    nextLookAt=now+12000UL;
+    Serial.println("[BEHAVIOR] GRID_STOP passive");
+  }
+  priorGridRunning=gridRunning;
+  if((int32_t)(now-nextLookAt)>=0) {
+    lookRight=!lookRight;
+    lookUntil=now+LOOK_MS;
+    nextLookAt=now+(gridRunning?8500UL:15000UL);
+  }
   const uint32_t idle=(uint32_t)(now-lastFrameAt);
   // CYD deterministic mapping. States without an authentic passive source
   // (SAD/LONELY/ANGRY/UPLOAD) are present as artwork but never falsely claimed.
-  if(!s.running) portrait="broken";
-  else if((int32_t)(dropPulseUntil-now)>0) portrait="angry"; // packet queue pressure
+  if(!s.running) portrait="broken"; // actual passive scanner stopped
+  else if((int32_t)(grinUntil-now)>0) portrait="grin";
+  else if((int32_t)(dropPulseUntil-now)>0) portrait="angry";
   else if((int32_t)(discoveryPulseUntil-now)>0) portrait="happy";
-  else if(idle>=SLEEP_AFTER_MS) portrait="sleep";
+  else if((int32_t)(lookUntil-now)>0) portrait=lookRight?"look_r":"look_l";
+  else if(!gridRunning && idle>=SLEEP_AFTER_MS) portrait="sleep";
   else if(idle>=QUIET_AFTER_MS) portrait="bored";
   else if((int32_t)(startupUntil-now)>0) portrait="look_r";
   else portrait="awake";
