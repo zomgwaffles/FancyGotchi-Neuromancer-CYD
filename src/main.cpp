@@ -118,9 +118,9 @@ static uint32_t lastFooterTelemetryPaint = 0;
 // Footer element positions mirror the editable Layout Lab JSON defaults.
 // Apply exported coordinates here when approving a revised layout.
 static constexpr int FOOTER_MESSAGE_X=12, FOOTER_MESSAGE_Y=219;
-static constexpr int FOOTER_H_X=154, FOOTER_CH_X=186, FOOTER_SD_X=222, FOOTER_MEM_RIGHT=307;
+static constexpr int FOOTER_CH_X=174, FOOTER_SD_X=211, FOOTER_MEM_RIGHT=307;
 static constexpr int FOOTER_TELEMETRY_Y=219;
-static constexpr int FOOTER_MESSAGE_MAX_PX=136;
+static constexpr int FOOTER_MESSAGE_MAX_PX=152;
 static int displayedScanning = -1;
 static int displayedGpsState = -1;
 static int displayedWardriveState = -1;
@@ -440,22 +440,20 @@ static void renderChanged() {
     displayedLine1[0]=displayedLine2[0]=displayedLine3[0]=0;
     return;
   }
-  // Four simultaneous, independently refreshed footer fields.
+  // Three simultaneous, independently refreshed footer fields.
   // Keep the runner-message region independent; no rotating display.
   const FGStorageStats footerSD=FGStorage::snapshot();
   const auto footerDB=FGAPDB::status();
   const bool sdFault=footerSD.errors>0 || footerDB.ioErrors>0;
   char footer[64];
-  snprintf(footer,sizeof(footer),"H:%lu|CH:%02u|SD:%s|MEM:%luK",
-    (unsigned long)cycles,(unsigned)state.channel,
+  snprintf(footer,sizeof(footer),"CH:%02u|SD:%s|MEM:%luK",
+    (unsigned)state.channel,
     sdFault?"ERR":((footerSD.present || footerDB.mounted)?"OK":"--"),
     (unsigned long)(ESP.getFreeHeap()/1024UL));
   if(strcmp(displayedFooterTelemetry,footer)!=0) {
-    tft.fillRect(FOOTER_H_X,213,311-FOOTER_H_X,21,C_BG);
+    tft.fillRect(FOOTER_CH_X,213,311-FOOTER_CH_X,21,C_BG);
     char value[24];
     tft.setTextColor(C_WHITE,C_BG);
-    snprintf(value,sizeof(value),"H:%lu",(unsigned long)cycles);
-    tft.drawString(value,FOOTER_H_X,FOOTER_TELEMETRY_Y,1);
     snprintf(value,sizeof(value),"CH:%02u",(unsigned)state.channel);
     tft.drawString(value,FOOTER_CH_X,FOOTER_TELEMETRY_Y,1);
     snprintf(value,sizeof(value),"SD:%s",sdFault?"ERR":((footerSD.present || footerDB.mounted)?"OK":"--"));
