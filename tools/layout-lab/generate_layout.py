@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-PAGES = ["RUN", "OVERALL", "HANDSHAKES", "GPS", "RADIO", "STORAGE"]
+PAGES = ["RUN", "OVERALL", "HANDSHAKES", "GPS", "RADIO", "STORAGE", "MODS_RADIO", "MODS_CAPTURE", "MODS_DISPLAY", "MODS_WEB", "MODS_DECK"]
 def color(v):
     if not isinstance(v, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", v):
         raise ValueError("Invalid RGB color: " + str(v))
