@@ -215,8 +215,10 @@ static void renderSettings() {
   const uint8_t sel=FGPlugins::settingsSelection();
   // Draw static chrome once; repaint rows only when their values or selection change.
   static uint8_t previousCategory=255, previousSelection=255;
+  static uint8_t previousWindow=255;
   static char previousRows[3][48]={{0}};
-  const bool initial=!wasSettings || previousCategory!=category;
+  const uint8_t windowStart=category==0 && sel>=4 ? (uint8_t)(sel-3) : 0;
+  const bool initial=!wasSettings || previousCategory!=category || previousWindow!=windowStart;
   if(initial){
     tft.fillScreen(C_BG);
     tft.drawRect(3,3,314,234,C_FG);
@@ -232,12 +234,16 @@ static void renderSettings() {
   snprintf(heading,sizeof(heading),"SYSTEM // %s",names[category]);
   if(initial){tft.setTextColor(C_FG,C_BG);tft.drawString(heading,10,9,2);}
   char row[48];
-  const uint8_t count=category==0||category==3?1:category==1||category==4?2:3;
+  const uint8_t count=category==0?4:category==3?1:category==1||category==4?2:3;
   for(uint8_t i=0;i<count;++i) {
-    const int y=54+i*42;
+    const int y=category==0?40+i*39:54+i*42;
+    const uint8_t option=category==0?(uint8_t)(windowStart+i):i;
     row[0]=0;
     switch(category) {
-      case 0: snprintf(row,sizeof(row),"HOP INTERVAL : %ums",(unsigned)FGPlugins::hopMs());break;
+      case 0:
+        if(option==0)snprintf(row,sizeof(row),"HOP INTERVAL : %ums",(unsigned)FGPlugins::hopMs());
+        else snprintf(row,sizeof(row),"CHANNEL %02u : %s",(unsigned)option,FGPlugins::channelEnabled(option)?"ON":"OFF");
+        break;
       case 1:
         if(i==0)snprintf(row,sizeof(row),"PCAP LOGGING : %s",FGPlugins::loggingEnabled()?"ON":"OFF");
         else snprintf(row,sizeof(row),"ICE NOTIFY : %s",FGIntrusion::enabled()?"ON":"OFF");
@@ -252,8 +258,8 @@ static void renderSettings() {
     }
     if(initial || strcmp(previousRows[i],row)!=0 || previousSelection!=sel){
       tft.fillRect(9,y-4,302,34,C_BG);
-      if(i==sel)tft.drawRect(9,y-4,302,34,C_FG);
-      tft.setTextColor(i==sel?C_GREEN:C_WHITE,C_BG);
+      if(option==sel)tft.drawRect(9,y-4,302,34,C_FG);
+      tft.setTextColor(option==sel?C_GREEN:C_WHITE,C_BG);
       tft.drawString(row,19,y,2);
       snprintf(previousRows[i],sizeof(previousRows[i]),"%s",row);
     }
@@ -262,6 +268,7 @@ static void renderSettings() {
     tft.setTextColor(C_DIM,C_BG);
     tft.drawString("TAP:NEXT  HOLD:CHANGE  X:CLOSE",11,219,1);
   }
+  previousWindow=windowStart;
   previousCategory=category;
   previousSelection=sel;
   wasSettings=true;
