@@ -8,7 +8,7 @@
 
 namespace {
 constexpr uint32_t LINE_MS = 6000UL;
-constexpr uint32_t GRIN_BLINK_MS = 2000UL;
+constexpr uint32_t GRIN_BLINK_MS = 3000UL;
 constexpr uint32_t GRIN_HOLD_MS = 500UL;
 constexpr uint32_t START_SMILE_MS = 750UL;
 constexpr uint32_t LOOK_MS = 1100UL;   // original Neuromancer LINE_SECONDS
@@ -211,7 +211,7 @@ void update(const FGSnapshot& s, bool presentationAllowed){
     smileUntil=grinUntil+START_SMILE_MS;
     lookUntil=0;
     nextLookAt=smileUntil+6500UL;
-    Serial.println("[BEHAVIOR] GRID_START blink=2000ms grin_hold=500ms smile=750ms");
+    Serial.println("[BEHAVIOR] GRID_START blink=3000ms grin_hold=500ms smile=750ms");
   } else if(!gridRunning && priorGridRunning) {
     pendingCount=0;
     enqueue("Good hunting, cowboy.",4);
