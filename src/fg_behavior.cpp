@@ -31,6 +31,7 @@ uint32_t lastQuietMessageAt=0;
 uint32_t lastBusyMessageAt=0;
 uint32_t lastRecoveryMessageAt=0;
 uint32_t lastBurstMessageAt=0;
+uint32_t lastRunDialogueAt=0;
 uint32_t dropPulseUntil=0;
 uint32_t startupUntil=0;
 uint32_t discoveryPulseUntil=0;
@@ -91,7 +92,7 @@ void enqueue(const char* s,uint8_t priority=1) {
 }
 void stepDisplay(uint32_t now) {
   if(!pendingCount) return;
-  if(displayed[0] && (uint32_t)(now-shownAt)<LINE_MS) return;
+  if(displayed[0] && queue[0].priority<4 && (uint32_t)(now-shownAt)<LINE_MS) return;
   const char* s=queue[0].text;
   for(uint8_t i=1;i<pendingCount;i++) queue[i-1]=queue[i];
   --pendingCount;
@@ -183,7 +184,9 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   // Grid running is a real logging session, not passive scanner activity.
   const bool gridRunning=FGWardrive::status().logging;
   if(gridRunning && !priorGridRunning) {
+    pendingCount=0; // discard stale idle dialogue at the session boundary
     enqueue("New run on the grid.",4);
+    lastRunDialogueAt=now;
     grinBlinkStart=now;
     grinUntil=now+GRIN_BLINK_MS+GRIN_HOLD_MS;
     smileUntil=grinUntil+START_SMILE_MS;
@@ -191,6 +194,7 @@ void update(const FGSnapshot& s, bool presentationAllowed){
     nextLookAt=smileUntil+6500UL;
     Serial.println("[BEHAVIOR] GRID_START blink=2000ms grin_hold=500ms smile=750ms");
   } else if(!gridRunning && priorGridRunning) {
+    pendingCount=0;
     enqueue("Good hunting, cowboy.",4);
     grinUntil=0;
     smileUntil=0;
@@ -199,6 +203,12 @@ void update(const FGSnapshot& s, bool presentationAllowed){
     Serial.println("[BEHAVIOR] GRID_STOP passive");
   }
   priorGridRunning=gridRunning;
+  // A running session deserves occasional context even when discovery thresholds
+  // are not reached. Never claim captures or discoveries that did not occur.
+  if(gridRunning && s.running && due(now,lastRunDialogueAt,20000UL) && !pendingCount){
+    enqueue(strcmp(displayed,scanningLines[0])==0 ? scanningLines[2] : scanningLines[0]);
+    lastRunDialogueAt=now;
+  }
   if((int32_t)(now-nextLookAt)>=0) {
     lookRight=!lookRight;
     lookUntil=now+LOOK_MS;
