@@ -90,7 +90,7 @@ void cycleBrightness() {
 }
 // SYSTEM category pages: RADIO, CAPTURE, DISPLAY, WEB, DECK.
 static uint8_t optionCount() {
-  switch(activePage) {case 0:return 12;case 1:return 2;case 2:return 3;case 3:return 1;default:return 2;}
+  switch(activePage) {case 0:return 12;case 1:return 1;case 2:return 3;case 3:return 1;default:return 2;}
 }
 void settingsNext() {
   selected=(selected+1)%optionCount();
@@ -107,8 +107,7 @@ bool settingsHold() {
         if(next){selectedChannels=next;FGCore::setChannelMask(selectedChannels);}}
       break;
     case 1:
-      if(selected==0){useLogging=!useLogging;FGStorage::setEnabled(useLogging);}
-      else FGIntrusion::setEnabled(!FGIntrusion::enabled());
+      useLogging=!useLogging;FGStorage::setEnabled(useLogging);
       break;
     case 2:
       if(selected==0){activeBrightness=(activeBrightness+1)%BRIGHTNESS_COUNT;setBrightness();}
@@ -166,7 +165,6 @@ FGPluginView render(const FGSnapshot& s) {
     case 1:
       snprintf(view.title,sizeof(view.title),"CAPTURE");
       snprintf(view.line1,sizeof(view.line1),"PCAP : %s",useLogging?"ON":"OFF");
-      snprintf(view.line2,sizeof(view.line2),"ICE : %s",FGIntrusion::enabled()?"ON":"OFF");
       snprintf(view.line3,sizeof(view.line3),"HOLD : CONFIGURE");
       break;
     case 2:
