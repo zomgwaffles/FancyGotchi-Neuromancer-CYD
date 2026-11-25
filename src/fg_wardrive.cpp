@@ -147,6 +147,7 @@ void toggleSimulation(){
 }
 void toggleRealSession(){
   if(st.logging){
+    st.elapsedMs=(uint32_t)(millis()-started);
     st.logging=false;
     Serial.printf("[WARDRIVE] REAL SESSION STOPPED file=%s observations=%lu errors=%lu\n",
       realPath,(unsigned long)st.observations,(unsigned long)st.errors);
@@ -158,7 +159,7 @@ void toggleRealSession(){
     Serial.println("[WARDRIVE] REAL SESSION BLOCKED: SD unavailable or filename allocation failed");
     return;
   }
-  st.logging=true;lastRealWrite=0;st.observations=0;savedCount=0;
+  st.logging=true;started=millis();st.elapsedMs=0;lastRealWrite=0;st.observations=0;savedCount=0;
   Serial.printf("[WARDRIVE] REAL SESSION STARTED path=%s gps=%s\n",realPath,FGGps::hasFreshFix()?"FIX":"WAITING");
 }
 void tick(const FGSnapshot& radio){
@@ -179,6 +180,7 @@ void tick(const FGSnapshot& radio){
   if(fresh){st.latitude=gps.latitude;st.longitude=gps.longitude;}
   else {st.latitude=0;st.longitude=0;}
   if(!st.logging)return;
+  st.elapsedMs=(uint32_t)(millis()-started);
   if(!fresh)return; // Logging pauses on loss of fix: NEVER write stale GPS.
   uint32_t now=millis();
   if(lastRealWrite && (uint32_t)(now-lastRealWrite)<LOG_INTERVAL_MS)return;
