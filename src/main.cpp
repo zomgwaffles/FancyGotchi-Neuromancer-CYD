@@ -593,23 +593,27 @@ void setup() {
   tft.fillScreen(C_BG);
   tft.drawRect(3,3,314,234,C_FG);
   tft.setTextColor(C_FG,C_BG);
-  // ASCII mark sampled from the supplied Ono-Sendai emblem (16 x 12 cells).
-  // Font 1 uses 6 x 8 cells: a 96 x 96 circular mark, no bitmap or heap buffer.
+  // Approved ASCII mark: hashes and negative space only.
   static const char* const onoSendai[] = {
-    "    .+###.+     ",
-    "  .######+#+#.  ",
-    " .####+##+#+##. ",
-    " ##++#+##+#.+## ",
-    "+## .#+##+#. ##+",
-    "##+ .#+##+#. +##",
-    "##+ .#+##+#. +##",
-    "+## .#+##+#. ##+",
-    " ##+.#+##+#.+## ",
-    " .##+#+##+####. ",
-    "  .#+#+######.  ",
-    "     +.###+.    "
+    "     #####      ",
+    "   ####### ###  ",
+    "  ######## ### #",
+    " ######### ### ##",
+    " ####  ### ### ##",
+    "#### # ### ### ###",
+    "###  # ### ### ###",
+    "### ## ### ### ###",
+    "### ## ### ### ###",
+    " ### ## ## ######",
+    "  ## ## ########",
+    "   # ## #######",
+    "     ## #####"
   };
-  for(uint8_t i=0;i<12;++i)tft.drawString(onoSendai[i],18,8+i*8,1);
+  for(uint8_t y=0;y<sizeof(onoSendai)/sizeof(onoSendai[0]);++y){
+    for(uint8_t x=0;onoSendai[y][x];++x){
+      if(onoSendai[y][x]=='#')tft.drawChar(16+(x*11)/2,8+(y*34)/5,'#',C_FG,C_BG,1);
+    }
+  }
   tft.drawCentreString("O N O - S E N D A I",211,22,1);
   tft.drawCentreString("GRID RUNNER",211,42,2);
   tft.setTextColor(C_WHITE,C_BG);
