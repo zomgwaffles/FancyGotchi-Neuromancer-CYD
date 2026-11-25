@@ -49,10 +49,10 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 String fingerprint(File& f) {
   unsigned char digest[32];
   mbedtls_sha256_context ctx;
-  mbedtls_sha256_init(&ctx);mbedtls_sha256_starts_ret(&ctx,0);
+  mbedtls_sha256_init(&ctx);mbedtls_sha256_starts(&ctx,0);
   uint8_t buf[512];f.seek(0);
-  while(f.available()) {size_t n=f.read(buf,sizeof(buf));if(!n)break;mbedtls_sha256_update_ret(&ctx,buf,n);}
-  mbedtls_sha256_finish_ret(&ctx,digest);mbedtls_sha256_free(&ctx);f.seek(0);
+  while(f.available()) {size_t n=f.read(buf,sizeof(buf));if(!n)break;mbedtls_sha256_update(&ctx,buf,n);}
+  mbedtls_sha256_finish(&ctx,digest);mbedtls_sha256_free(&ctx);f.seek(0);
   char out[65];for(int i=0;i<32;i++)sprintf(out+i*2,"%02x",digest[i]);out[64]=0;return String(out);
 }
 bool sendAll(WiFiClientSecure& client,const uint8_t* data,size_t len) {
@@ -67,9 +67,6 @@ bool sendAll(WiFiClientSecure& client,const uint8_t* data,size_t len) {
 }
 bool sendText(WiFiClientSecure& client,const String& s) {
   return sendAll(client,(const uint8_t*)s.c_str(),s.length());
-}
-String signature(const char* filename,uint32_t size) {
-  return String(filename)+":"+String(size);
 }
 bool validFile(const char* filename) {
   if(!filename || !*filename || strchr(filename,'/') || strchr(filename,'\\'))return false;
