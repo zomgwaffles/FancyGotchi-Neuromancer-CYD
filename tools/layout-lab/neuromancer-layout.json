@@ -1,0 +1,452 @@
+{
+  "schema": "neuromancer-layout-lab-v0.1",
+  "width": 320,
+  "height": 240,
+  "elements": [
+    {
+      "id": "main.title",
+      "text": "OPERATOR // NEUROMANCER",
+      "x": 10,
+      "y": 7,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left"
+    },
+    {
+      "id": "header.uptime.label",
+      "text": "UP-TIME",
+      "x": 307,
+      "y": 7,
+      "size": 1,
+      "color": "#e13fff",
+      "align": "right"
+    },
+    {
+      "id": "header.uptime.value",
+      "text": "00:12:48",
+      "x": 307,
+      "y": 17,
+      "size": 1,
+      "color": "#39ff79",
+      "align": "right"
+    },
+    {
+      "id": "operator.title",
+      "text": "UPLINK // ONLINE",
+      "x": 18,
+      "y": 40,
+      "size": 1,
+      "color": "#2dffff",
+      "align": "left"
+    },
+    {
+      "id": "rf.title",
+      "text": "GRID //",
+      "x": 137,
+      "y": 36,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left"
+    },
+    {
+      "id": "rf.name",
+      "text": "OVERVIEW",
+      "x": 211,
+      "y": 36,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left"
+    },
+    {
+      "id": "rf.ap",
+      "text": "AP : 28  TOTAL : 426",
+      "x": 136,
+      "y": 57,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left"
+    },
+    {
+      "id": "rf.new",
+      "text": "NEW : 8  RSSI : -53",
+      "x": 136,
+      "y": 76,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left"
+    },
+    {
+      "id": "rf.cap",
+      "text": "CAP : 164",
+      "x": 136,
+      "y": 95,
+      "size": 2,
+      "color": "#ffb000",
+      "align": "left"
+    },
+    {
+      "id": "mods.heading",
+      "text": "SYSTEM //",
+      "x": 136,
+      "y": 124,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left"
+    },
+    {
+      "id": "mods.name",
+      "text": "SETTINGS",
+      "x": 211,
+      "y": 124,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left"
+    },
+    {
+      "id": "mods.line1",
+      "text": "HOLD : OPEN SETTINGS",
+      "x": 136,
+      "y": 145,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left"
+    },
+    {
+      "id": "mods.line2",
+      "text": "HOP : 250ms",
+      "x": 136,
+      "y": 164,
+      "size": 2,
+      "color": "#e9f7fa",
+      "align": "left"
+    },
+    {
+      "id": "mods.line3",
+      "text": "TAP : NEXT PAGE",
+      "x": 136,
+      "y": 183,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left"
+    },
+    {
+      "id": "session.timer",
+      "text": "00:12:48",
+      "x": 39,
+      "y": 182,
+      "size": 2,
+      "color": "#39ff79",
+      "align": "left"
+    },
+    {
+      "id": "operator.button",
+      "text": "RUN THE GRID",
+      "x": 67,
+      "y": 163,
+      "size": 1,
+      "color": "#39ff79",
+      "align": "center"
+    },
+    {
+      "id": "footer.message",
+      "text": "case online. jacking in",
+      "x": 12,
+      "y": 219,
+      "size": 1,
+      "color": "#e9f7fa",
+      "align": "left"
+    },
+    {
+      "id": "footer.hops",
+      "text": "H : 120",
+      "x": 307,
+      "y": 219,
+      "size": 1,
+      "color": "#e9f7fa",
+      "align": "right"
+    }
+  ],
+  "frames": [
+    {
+      "id": "operator.frame",
+      "x": 10,
+      "y": 34,
+      "w": 112,
+      "h": 167,
+      "color": "#50626f",
+      "thickness": 1
+    },
+    {
+      "id": "rf.frame",
+      "x": 128,
+      "y": 34,
+      "w": 181,
+      "h": 80,
+      "color": "#50626f",
+      "thickness": 1
+    },
+    {
+      "id": "mods.frame",
+      "x": 128,
+      "y": 121,
+      "w": 181,
+      "h": 80,
+      "color": "#50626f",
+      "thickness": 1
+    },
+    {
+      "id": "operator.button.frame",
+      "x": 28,
+      "y": 158,
+      "w": 77,
+      "h": 18,
+      "color": "#39ff79",
+      "thickness": 1
+    },
+    {
+      "id": "operator.portrait.frame",
+      "x": 30,
+      "y": 65,
+      "w": 73,
+      "h": 89,
+      "color": "#50626f",
+      "thickness": 1
+    }
+  ],
+  "dividers": [
+    {
+      "id": "header.magenta",
+      "y": 27
+    },
+    {
+      "id": "operator.magenta",
+      "y": 52
+    },
+    {
+      "id": "operator.bottom",
+      "y": 180
+    },
+    {
+      "id": "rf.magenta",
+      "y": 53
+    },
+    {
+      "id": "mods.magenta",
+      "y": 141
+    },
+    {
+      "id": "footer",
+      "y": 210
+    }
+  ],
+  "gpsIcon": {
+    "x": 288,
+    "y": 37
+  },
+  "plugin": "SETTINGS",
+  "pluginWords": {
+    "SYSTEM": [
+      "DECK",
+      "CHIP : 42.1 C",
+      "LAT : 39.257104",
+      "LON : -76.519822"
+    ],
+    "RADIO": [
+      "SIGNAL",
+      "ACTIVE : 4  CH : 06",
+      "PROCESSED : 156782",
+      "DOMINATE : (hidden)"
+    ],
+    "TRAFFIC": [
+      "TRAFFIC",
+      "FRAMES : 2458",
+      "BEACON : 932",
+      "UNIQUE TOT : 17"
+    ],
+    "CAPTURES": [
+      "PACKETS",
+      "EAPOL : 12",
+      "PCAP:2  4WAY:0",
+      "PART:1 SD:OK LOG:ON"
+    ],
+    "WEB": [
+      "WEB",
+      "WEB : ON",
+      "IP : 192.168.4.1",
+      "HOLD : SETTINGS"
+    ],
+    "SETTINGS": [
+      "SETTINGS",
+      "HOLD : OPEN SETTINGS",
+      "HOP : 250ms",
+      "TAP : NEXT PAGE"
+    ],
+    "SESSION": [
+      "DATABASE",
+      "SD UNIQUE : 138",
+      "AP CACHE : 128",
+      "SD ERR:0 DROP:0"
+    ],
+    "NETWORK INTEL": [
+      "INTEL",
+      "COFFEE_SHOP_WIFI",
+      "CH:06  RSSI:-67",
+      "AA:BB:CC:DD:EE:FF"
+    ],
+    "CHANNEL APs": [
+      "SCANNER",
+      "CH01-04:4 2 0 3",
+      "CH05-08:0 7 0 1",
+      "09:0 10:0 11:5"
+    ],
+    "CAPTURE FILES": [
+      "FILES",
+      "NEURO0001.CSV",
+      "DATA : 72 KB",
+      "1/2 FREE:120MB"
+    ]
+  },
+  "bindings": {
+    "main.title": {
+      "type": "dynamic",
+      "source": "operator.name + \" // \" + deck.name"
+    },
+    "header.uptime.label": {
+      "type": "static",
+      "source": null
+    },
+    "header.uptime.value": {
+      "type": "dynamic",
+      "source": "system.uptime"
+    },
+    "operator.title": {
+      "type": "static",
+      "source": null
+    },
+    "rf.title": {
+      "type": "static",
+      "source": null
+    },
+    "rf.ap": {
+      "type": "dynamic",
+      "source": "topPage.line1"
+    },
+    "rf.new": {
+      "type": "dynamic",
+      "source": "topPage.line2"
+    },
+    "rf.cap": {
+      "type": "dynamic",
+      "source": "topPage.line3"
+    },
+    "mods.heading": {
+      "type": "static",
+      "source": null
+    },
+    "mods.name": {
+      "type": "dynamic",
+      "source": "plugin.title"
+    },
+    "mods.line1": {
+      "type": "dynamic",
+      "source": "plugin.line1"
+    },
+    "mods.line2": {
+      "type": "dynamic",
+      "source": "plugin.line2"
+    },
+    "mods.line3": {
+      "type": "dynamic",
+      "source": "plugin.line3"
+    },
+    "session.timer": {
+      "type": "dynamic",
+      "source": "wardrive.elapsed"
+    },
+    "operator.button": {
+      "type": "dynamic",
+      "source": "wardrive.logging"
+    },
+    "footer.message": {
+      "type": "static",
+      "source": null
+    },
+    "footer.hops": {
+      "type": "dynamic",
+      "source": "radio.cycles"
+    },
+    "rf.name": {
+      "type": "dynamic",
+      "source": "topPage.title"
+    }
+  },
+  "run": "idle",
+  "gps": "fix",
+  "portraitName": "awake",
+  "topPage": "OVERVIEW",
+  "topWords": {
+    "OVERVIEW": [
+      "OVERVIEW",
+      "AP : 28  TOTAL : 426",
+      "NEW : 8  RSSI : -53",
+      "CAP : 164"
+    ],
+    "HANDSHAKES": [
+      "HANDSHAKES",
+      "EAPOL : 12",
+      "PARTIAL : 1",
+      "4WAY : 0"
+    ],
+    "GPS": [
+      "GPS",
+      "FIX : YES  SAT : 7",
+      "LAT : 39.257104",
+      "LON : -76.519822"
+    ],
+    "RADIO": [
+      "RADIO",
+      "CH : 06  STA : 4",
+      "FRAMES : 156782",
+      "DROP : 0"
+    ],
+    "STORAGE": [
+      "STORAGE",
+      "SD : OK  LOG : ON",
+      "PCAP : 2",
+      "FREE : 120 MB"
+    ]
+  },
+  "controlPage": "SETTINGS",
+  "controlWords": {
+    "SETTINGS": [
+      "SETTINGS",
+      "HOLD : OPEN SETTINGS",
+      "HOP : 250ms",
+      "TAP : NEXT PAGE"
+    ],
+    "DISPLAY": [
+      "DISPLAY",
+      "BRIGHTNESS : 35%",
+      "MOODS : ON",
+      "LED : ON"
+    ],
+    "RADIO CTRL": [
+      "RADIO",
+      "HOP : 250ms",
+      "CAPTURE : ON",
+      "HOLD : CONFIGURE"
+    ],
+    "WEB": [
+      "WEB",
+      "WEB : ON",
+      "IP : 192.168.4.1",
+      "HOLD : SETTINGS"
+    ],
+    "CAPTURE CTRL": [
+      "CAPTURE",
+      "LOG : ON",
+      "SD : OK",
+      "HOLD : CONFIGURE"
+    ]
+  }
+}
