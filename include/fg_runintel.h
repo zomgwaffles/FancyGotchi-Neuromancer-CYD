@@ -6,6 +6,7 @@ void begin();
 bool start();
 void stop();
 void tick();
-void observeWiFi(const uint8_t* mac);
+uint32_t epoch();
+bool observeWiFi(const uint8_t* mac);
 Status status();
 }
