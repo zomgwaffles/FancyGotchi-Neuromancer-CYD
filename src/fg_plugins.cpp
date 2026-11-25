@@ -58,7 +58,7 @@ void begin() {
     activeHop = prefs.getUChar("hop", 0) % HOP_COUNT;
     selectedChannels=prefs.getUShort("channels",0x07FF)&0x07FF;
     if(!selectedChannels)selectedChannels=0x07FF;
-    useMoods = prefs.getBool("moods", true);
+    useMoods = true; // Case moods are permanent.
     useLed = prefs.getBool("led", true);
     useLogging = prefs.getBool("logging", false);
     useWeb = prefs.getBool("web", false);
@@ -90,7 +90,7 @@ void cycleBrightness() {
 }
 // SYSTEM category pages: RADIO, CAPTURE, DISPLAY, WEB, DECK.
 static uint8_t optionCount() {
-  switch(activePage) {case 0:return 12;case 1:return 1;case 2:return 3;case 3:return 1;default:return 2;}
+  switch(activePage) {case 0:return 12;case 1:return 1;case 2:return 2;case 3:return 1;default:return 2;}
 }
 void settingsNext() {
   selected=(selected+1)%optionCount();
@@ -111,7 +111,6 @@ bool settingsHold() {
       break;
     case 2:
       if(selected==0){activeBrightness=(activeBrightness+1)%BRIGHTNESS_COUNT;setBrightness();}
-      else if(selected==1)useMoods=!useMoods;
       else useLed=!useLed;
       break;
     case 3:
@@ -165,13 +164,13 @@ FGPluginView render(const FGSnapshot& s) {
     case 1:
       snprintf(view.title,sizeof(view.title),"CAPTURE");
       snprintf(view.line1,sizeof(view.line1),"PCAP : %s",useLogging?"ON":"OFF");
-      snprintf(view.line3,sizeof(view.line3),"HOLD : CONFIGURE");
+      snprintf(view.line3,sizeof(view.line3),"HOLD : TOGGLE");
       break;
     case 2:
       snprintf(view.title,sizeof(view.title),"DISPLAY");
       snprintf(view.line1,sizeof(view.line1),"BRIGHT : %u%%",(unsigned)brightnessPercent());
-      snprintf(view.line2,sizeof(view.line2),"MOODS : %s",useMoods?"ON":"OFF");
-      snprintf(view.line3,sizeof(view.line3),"LED : %s",useLed?"ON":"OFF");
+      snprintf(view.line2,sizeof(view.line2),"LED : %s",useLed?"ON":"OFF");
+      snprintf(view.line3,sizeof(view.line3),"HOLD : CONFIGURE");
       break;
     case 3:
       snprintf(view.title,sizeof(view.title),"WEB");
