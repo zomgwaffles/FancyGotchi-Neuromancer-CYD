@@ -237,7 +237,7 @@ static void renderChanged() {
   if (displayedFace != currentFace || displayedFaceVariant != wantsVariant) {
     // Case communicates mood through the original portrait alone.
     // Preserve the reserved lower COMMS area as clean negative space.
-    tft.fillRect(29,65,74,89,C_BG);
+    tft.fillRect(29,65,77,89,C_BG);
     drawFace(NEURO_ART[wantsVariant ? (size_t)faceByName("awake_2") : currentFace]);
     displayedFace = currentFace;
     displayedFaceVariant = wantsVariant;
@@ -395,7 +395,8 @@ static void pollCore() {
   if ((uint32_t)(now-lastFaceVariantAt)>=30000UL) {
     faceVariant=!faceVariant; lastFaceVariantAt=now;
   }
-  const char* mood = FGPlugins::moodsEnabled() ? FGBehavior::face() : "awake";
+  const char* behaviorFace=FGBehavior::face();
+  const char* mood = (FGPlugins::moodsEnabled() || strcmp(behaviorFace,"grin")==0) ? behaviorFace : "awake";
   currentFace = faceByName(mood);
   if ((uint32_t)(now-lastAPDBReport)>=30000UL) {
     const auto db=FGAPDB::status();
