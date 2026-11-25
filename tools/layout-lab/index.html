@@ -8,13 +8,13 @@ canvas{width:960px;height:720px;max-width:none;image-rendering:pixelated;cursor:
 .controls{width:320px;max-width:100%;background:#111b22;padding:16px;border:1px solid #35515b}
 label{display:block;margin:11px 0 4px;color:#9bd9e2}input,select,button{box-sizing:border-box;background:#081116;color:#dcf8fc;border:1px solid #456a73;border-radius:3px;padding:8px;font:inherit}input,select{width:100%}input[type=number]{width:100%}button{cursor:pointer;margin:4px 4px 4px 0}button:hover{border-color:#40f3a6}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.tiny{font-size:12px;color:#93abb3}.warn{color:#ffb35c}.ok{color:#6dff9b}code{color:#8df4ff}
 </style></head><body><h1>NEUROMANCER // LAYOUT LAB <small>V0.1</small></h1>
-<p class="note">320×240 native coordinate canvas displayed at 3×. Baseline pane geometry and text locations are extracted from <code>src/main.cpp</code> on <code>dev/v0.15</code>. Drag labels to reposition, or edit values precisely. Portraits are imported from the firmware bitmap arrays; browser fonts are still approximate TFT output. This tool never changes firmware.</p>
+<p class="note">320×240 native coordinate canvas displayed at 3×. Baseline pane geometry and text locations are extracted from <code>src/main.cpp</code> on <code>dev/v0.15</code>. Drag labels to reposition, or edit values precisely. Portraits and TFT font 1/2 glyphs are imported from firmware/upstream bitmap arrays. Font scale 3/4 are previews, not native TFT font numbers. This tool never changes firmware. This tool never changes firmware.</p>
 <main><div><div class="screen"><canvas id="screen" width="320" height="240" aria-label="CYD screen preview"></canvas></div>
-<p class="tiny">Click text to select • Drag to move • Resize boxes by dragging bottom-right corner • Arrow keys move selected label by 1 px (Shift = 5 px)</p>
+<p class="tiny">Click text to select • Drag empty frame interiors to move boxes • Resize via bottom-right corner • Arrow keys move selected label by 1 px (Shift = 5 px)</p>
 <div><button id="png">Export PNG (320×240)</button><button id="json">Export layout JSON</button><button id="load">Import JSON</button><input id="file" type="file" accept=".json,application/json" hidden><button id="reset">Reset baseline</button></div>
 <p class="tiny">PNG captures the preview; JSON preserves editable coordinates and labels. Save both for firmware implementation.</p></div>
 <section class="controls"><strong>ELEMENT INSPECTOR</strong>
-<label for="boxsel">Select frame / box</label><select id="boxsel"></select><div class="two"><div><label for="bx">X (px)</label><input id="bx" type="number" min="0" max="319"></div><div><label for="by">Y (px)</label><input id="by" type="number" min="0" max="239"></div><div><label for="bw">Width (px)</label><input id="bw" type="number" min="1" max="320"></div><div><label for="bh">Height (px)</label><input id="bh" type="number" min="1" max="240"></div></div><p class="tiny">Select a frame and drag its bottom-right corner to resize. Numeric edits are exact pixels. Frames are saved in JSON.</p><hr><label for="element">Select text element</label><select id="element"></select>
+<label for="boxsel">Select frame / box</label><select id="boxsel"></select><div class="two"><div><label for="bx">X (px)</label><input id="bx" type="number" min="0" max="319"></div><div><label for="by">Y (px)</label><input id="by" type="number" min="0" max="239"></div><div><label for="bw">Width (px)</label><input id="bw" type="number" min="1" max="320"></div><div><label for="bh">Height (px)</label><input id="bh" type="number" min="1" max="240"></div></div><p class="tiny">Select a frame and drag its interior to move, or its bottom-right corner to resize. Text stays at its own coordinates. Numeric edits are exact pixels. Frames are saved in JSON.</p><hr><label for="element">Select text element</label><select id="element"></select>
 <label for="text">Display text</label><input id="text" spellcheck="false">
 <div class="two"><div><label for="x">X (px)</label><input id="x" type="number" min="0" max="319"></div><div><label for="y">Y (px)</label><input id="y" type="number" min="0" max="239"></div></div>
 <div class="two"><div><label for="size">Font scale</label><select id="size"><option value="1">Small (approx TFT 1)</option><option value="2">Medium (approx TFT 2)</option><option value="3">Large</option><option value="4">XL</option></select></div>
@@ -24,7 +24,7 @@ label{display:block;margin:11px 0 4px;color:#9bd9e2}input,select,button{box-sizi
 <label for="runstate">Run state</label><select id="runstate"><option value="idle">Stopped</option><option value="running">Running</option></select>
 <label for="gps">GPS status</label><select id="gps"><option value="fix">Fix</option><option value="search">Searching</option><option value="offline">Offline</option></select>
 <p id="warning" class="tiny"></p><p class="tiny">Dynamic sample values are illustrative, not live readings. Label editing does not change underlying firmware data.</p></section></main>
-<script src="portrait-data.js"></script><script>
+<script src="portrait-data.js"></script><script src="tft-fonts.js"></script><script>
 'use strict';
 const W=320,H=240,canvas=document.getElementById('screen'),ctx=canvas.getContext('2d');
 const cyan='#2dffff',green='#39ff79',magenta='#e13fff',dim='#50626f',white='#e9f7fa';
@@ -52,9 +52,20 @@ let frames=structuredClone(baseFrames),frameSelected='operator.frame',elements=s
 const fs=()=>frames.find(f=>f.id===frameSelected);
 const $=id=>document.getElementById(id),sel=()=>elements.find(e=>e.id===selected);
 const font=e=>(e.size===1?'8px monospace':e.size===2?'bold 12px monospace':e.size===3?'bold 16px monospace':'bold 20px monospace');
-function width(e){ctx.font=font(e);return ctx.measureText(e.text).width}
-function bounds(e){const w=width(e),h=e.size===1?8:e.size===2?12:e.size===3?16:20;return {x:e.x-(e.align==='right'?w:e.align==='center'?w/2:0),y:e.y,w,h}}
-function drawText(e){ctx.font=font(e);ctx.textBaseline='top';ctx.textAlign=e.align;ctx.fillStyle=e.color;ctx.fillText(e.text,e.x,e.y)}
+function width(e){const f=window.TFT_BITMAP_FONTS;if(f&&e.size<=2)return [...e.text].reduce((n,ch)=>n+(e.size===1?6:(f.font2width[ch.charCodeAt(0)-32]||8)),0);ctx.font=font(e);return ctx.measureText(e.text).width}
+function bounds(e){const w=width(e),h=e.size===1?8:e.size===2?16:e.size===3?16:20;return {x:e.x-(e.align==='right'?w:e.align==='center'?w/2:0),y:e.y,w,h}}
+function drawText(e){
+ const f=window.TFT_BITMAP_FONTS;
+ if(!f||e.size>2){ctx.font=font(e);ctx.textBaseline='top';ctx.textAlign=e.align;ctx.fillStyle=e.color;ctx.fillText(e.text,e.x,e.y);return}
+ const w=width(e);let px=Math.round(e.x-(e.align==='right'?w:e.align==='center'?w/2:0));
+ ctx.fillStyle=e.color;
+ for(const ch of e.text){const cp=ch.charCodeAt(0),idx=cp>=32&&cp<=127?cp:63;
+ if(e.size===1){for(let col=0;col<5;col++){const bits=f.font1[idx*5+col]||0;for(let y=0;y<8;y++)if(bits&(1<<y))ctx.fillRect(px+col,e.y+y,1,1)}px+=6}
+ else{const gw=f.font2width[idx-32]||8,rows=f.font2[idx]||f.font2[63],stride=gw>8?2:1;
+ for(let y=0;y<16;y++){const bits=stride===2?((rows[y*2]||0)<<8)|(rows[y*2+1]||0):(rows[y]||0);for(let x=0;x<gw;x++)if(bits&(1<<(stride*8-1-x)))ctx.fillRect(px+x,e.y+y,1,1)}
+ px+=gw}
+ }
+}
 function box(x,y,w,h,color){ctx.strokeStyle=color;ctx.lineWidth=1;ctx.strokeRect(x+.5,y+.5,w-1,h-1)}
 function line(x,y,x2,y2,color){ctx.strokeStyle=color;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x+.5,y+.5);ctx.lineTo(x2+.5,y2+.5);ctx.stroke()}
 function draw(){ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
@@ -98,8 +109,8 @@ $('page').onchange=()=>{plugin=$('page').value;const get=id=>elements.find(e=>e.
 $('runstate').onchange=()=>{run=$('runstate').value;elements.find(e=>e.id==='operator.button').text=run==='running'?'END RUN':'RUN THE GRID';sync()};
 $('gps').onchange=()=>{gps=$('gps').value;draw()};
 function point(ev){const r=canvas.getBoundingClientRect();return {x:Math.round((ev.clientX-r.left)*W/r.width),y:Math.round((ev.clientY-r.top)*H/r.height)}}
-canvas.onpointerdown=ev=>{const p=point(ev);for(let i=frames.length-1;i>=0;i--){const f=frames[i];if(Math.abs(p.x-(f.x+f.w))<=7&&Math.abs(p.y-(f.y+f.h))<=7){frameSelected=f.id;drag={mode:'resize',px:p.x,py:p.y,w:f.w,h:f.h};canvas.setPointerCapture(ev.pointerId);syncFrame();return}}for(let i=elements.length-1;i>=0;i--){const e=elements[i],b=bounds(e);if(p.x>=b.x-3&&p.x<=b.x+b.w+3&&p.y>=b.y-3&&p.y<=b.y+b.h+3){selected=e.id;drag={px:p.x,py:p.y,x:e.x,y:e.y};canvas.setPointerCapture(ev.pointerId);sync();break}}};
-canvas.onpointermove=ev=>{if(!drag)return;const p=point(ev);if(drag.mode==='resize'){const f=fs();f.w=Math.max(1,Math.min(320-f.x,drag.w+p.x-drag.px));f.h=Math.max(1,Math.min(240-f.y,drag.h+p.y-drag.py));syncFrame();return}const e=sel();e.x=Math.max(0,Math.min(319,drag.x+p.x-drag.px));e.y=Math.max(0,Math.min(239,drag.y+p.y-drag.py));sync()};
+canvas.onpointerdown=ev=>{const p=point(ev);for(let i=frames.length-1;i>=0;i--){const f=frames[i];if(Math.abs(p.x-(f.x+f.w))<=7&&Math.abs(p.y-(f.y+f.h))<=7){frameSelected=f.id;drag={mode:'resize',px:p.x,py:p.y,w:f.w,h:f.h};canvas.setPointerCapture(ev.pointerId);syncFrame();return}}for(let i=elements.length-1;i>=0;i--){const e=elements[i],b=bounds(e);if(p.x>=b.x-3&&p.x<=b.x+b.w+3&&p.y>=b.y-3&&p.y<=b.y+b.h+3){selected=e.id;drag={mode:'text',px:p.x,py:p.y,x:e.x,y:e.y};canvas.setPointerCapture(ev.pointerId);sync();return}}for(let i=frames.length-1;i>=0;i--){const f=frames[i];if(p.x>=f.x&&p.x<f.x+f.w&&p.y>=f.y&&p.y<f.y+f.h){frameSelected=f.id;drag={mode:'frame',px:p.x,py:p.y,x:f.x,y:f.y};canvas.setPointerCapture(ev.pointerId);syncFrame();return}}};
+canvas.onpointermove=ev=>{if(!drag)return;const p=point(ev);if(drag.mode==='resize'){const f=fs();f.w=Math.max(1,Math.min(320-f.x,drag.w+p.x-drag.px));f.h=Math.max(1,Math.min(240-f.y,drag.h+p.y-drag.py));syncFrame();return}if(drag.mode==='frame'){const f=fs();f.x=Math.max(0,Math.min(320-f.w,drag.x+p.x-drag.px));f.y=Math.max(0,Math.min(240-f.h,drag.y+p.y-drag.py));syncFrame();return}const e=sel();e.x=Math.max(0,Math.min(319,drag.x+p.x-drag.px));e.y=Math.max(0,Math.min(239,drag.y+p.y-drag.py));sync()};
 canvas.onpointerup=()=>drag=null;canvas.onpointercancel=()=>drag=null;
 document.addEventListener('keydown',ev=>{if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(ev.key)||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName))return;ev.preventDefault();const e=sel(),n=ev.shiftKey?5:1;e.x=Math.max(0,Math.min(319,e.x+(ev.key==='ArrowRight'?n:ev.key==='ArrowLeft'?-n:0)));e.y=Math.max(0,Math.min(239,e.y+(ev.key==='ArrowDown'?n:ev.key==='ArrowUp'?-n:0)));sync()});
 function download(name,data,type){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
