@@ -316,7 +316,7 @@ static void renderChanged() {
     }
     tft.fillRect(190,35,96,17,C_BG); // title; preserve GPS icon at x288
     tft.setTextColor(C_FG,C_BG);
-    tft.drawString(names[gridPage],191,36,2);
+    tft.drawString(names[gridPage],191,gridPage==1?39:36,gridPage==1?1:2);
     drawWifiRow(57,a);
     drawWifiRow(76,b);
     drawWifiRow(95,c,C_AMBER);
