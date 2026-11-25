@@ -136,7 +136,7 @@ void tick(){
   const uint32_t now=millis();
   if(!initialized && (uint32_t)(now-lastRetry)<BACKOFF_MS)return;
   lastRetry=now;
-  if(!openCard()){++st.ioErrors;initialized=false;return;}
+  if(!openCard()){++st.ioErrors;st.fault=true;initialized=false;return;}
   File db=SD.open(DATA,"r+");
   if(!db)db=SD.open(DATA,"w+");
   File idx=SD.open(INDEX,"r+");
@@ -149,6 +149,7 @@ void tick(){
     if(good){FGCore::consumeDiscoveredAP();++processed;}
   }
   if(db)db.close();if(idx)idx.close();closeCard();
+  st.fault=!good;
   if(!good){++st.ioErrors;initialized=false;
     Serial.printf("[APDB] I/O error %lu; will retry\n",(unsigned long)st.ioErrors);
   }
