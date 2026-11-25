@@ -132,6 +132,7 @@ static void drawUptime(bool force=false) {
 static void renderFrame() {
   tft.fillScreen(C_BG);  // Static chrome, drawn once.
   tft.drawRect(3, 3, 314, 234, C_FG);
+  tft.drawFastHLine(4, 27, 312, C_MAGENTA);
   tft.drawFastHLine(4, 207, 312, C_DIM);
   // Low-contrast corner chips: terminal chrome, no display-content shift.
   tft.fillRect(4,4,3,3,C_MAGENTA);
