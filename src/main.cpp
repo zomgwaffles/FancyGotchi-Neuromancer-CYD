@@ -610,11 +610,11 @@ void setup() {
   for(int frame=0;frame<8;frame++){
     tft.drawRect(31+frame*4,148,258-frame*8,31,C_DIM);
     tft.fillRect(41,158,frame*34,11,C_FG);
-    delay(65);
+    delay(350);
   }
   tft.setTextColor(C_FG,C_BG);
   tft.drawCentreString("SYSTEM ONLINE",160,193,2);
-  delay(250);
+  delay(1200);
   renderFrame();
   renderChanged();
 }
