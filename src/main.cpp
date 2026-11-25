@@ -134,6 +134,16 @@ static char lastSettingsName[21] = {};
 static char lastSettingsOperator[21] = {};
 static uint32_t handshakeLedUntil = 0;
 static uint32_t previousHandshakeComplete = 0;
+// Both real saved-capture events and the diagnostic use this same notification path.
+static void notifyCompletedCapture(bool diagnostic, const char* ap) {
+  if (FGPlugins::ledEnabled()) handshakeLedUntil = millis() + 500UL;
+  if (diagnostic) {
+    Serial.println("[DIAG] SIMULATED_4WAY_NOTIFICATION no PCAP, no counter increment");
+    FGIntrusion::previewIce();
+  } else {
+    FGIntrusion::verifiedCapture(ap);
+  }
+}
 static bool faceVariant = false;
 static bool displayedFaceVariant = false;
 static char displayedDeck[21] = {};
@@ -411,7 +421,7 @@ static void pollCore() {
   const uint32_t completed = FGHandshake::status().complete;
   if (completed != previousHandshakeComplete) {
     previousHandshakeComplete = completed;
-    if (FGPlugins::ledEnabled()) handshakeLedUntil = now + 500UL;
+    // LED fires when the saved-completion event is consumed below, not from counters.
   }
   const bool captureFlash = FGPlugins::ledEnabled() &&
       handshakeLedUntil && (int32_t)(handshakeLedUntil - now) > 0;
@@ -499,7 +509,7 @@ void loop() {
       snprintf(name,sizeof(name),"%02X:%02X:%02X:%02X:%02X:%02X",
         bssid[0],bssid[1],bssid[2],bssid[3],bssid[4],bssid[5]);
       Serial.printf("[CAPTURE] COMPLETE_4WAY_SAVED AP=%s (not cryptographically authenticated)\n",name);
-      FGIntrusion::verifiedCapture(name);
+      notifyCompletedCapture(false,name);
     }
   }
   FGAPDB::tick();
@@ -540,7 +550,7 @@ void loop() {
     if (action == FGTouch::Action::LongHold) FGPlugins::closeSettings();
   } else if (action == FGTouch::Action::LongHold) {
     if (FGPlugins::page() == 9) FGFiles::refresh();
-    else if (FGPlugins::page() == 3) FGIntrusion::previewIce();
+    else if (FGPlugins::page() == 3 && !FGIntrusion::active()) notifyCompletedCapture(true,nullptr);
     if (FGPlugins::page() == 2) FGIntrusion::preview();
   } else if (action == FGTouch::Action::Tap) {
     int16_t tx=0,ty=0;
