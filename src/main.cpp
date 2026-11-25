@@ -20,6 +20,7 @@ static constexpr uint16_t C_RED = 0xF9A6;
 // Standard ESP32-2432S028R CYD RGB LED: active-low red GPIO4, green GPIO16.
 static constexpr uint8_t CYD_LED_RED = 4;
 static constexpr uint8_t CYD_LED_GREEN = 16;
+static constexpr uint8_t CYD_LED_ALT = 17;
 static constexpr uint16_t C_DIM = 0x31AB; // muted purple-gray outlines on black
 #include "fg_core.h"
 #include "fg_touch.h"
@@ -153,6 +154,14 @@ static char lastSettingsName[21] = {};
 static char lastSettingsOperator[21] = {};
 static uint32_t handshakeLedUntil = 0;
 static uint32_t redTestUntil = 0;
+static uint32_t altTestUntil = 0;
+static void updateAltLED(uint32_t now){
+  if(!altTestUntil)return;
+  if(!FGPlugins::ledEnabled() || (int32_t)(altTestUntil-now)<=0){
+    digitalWrite(CYD_LED_ALT,HIGH);altTestUntil=0;
+    Serial.println("[LED TEST] GPIO17 OFF");
+  }
+}
 static bool redOutputOn = false;
 static void updateRedLED(uint32_t now){
   const bool diagnostic=redTestUntil && (int32_t)(redTestUntil-now)>0;
@@ -599,6 +608,7 @@ static void pollCore() {
   digitalWrite(CYD_LED_GREEN, captureFlash ? LOW : HIGH);
   // Red LED tracks the same inverse phase as the portrait; never remains latched on.
   updateRedLED(now);
+  updateAltLED(now);
   FGBehavior::update(state, !FGIntrusion::active());
   if ((uint32_t)(now-lastFaceVariantAt)>=30000UL) {
     faceVariant=!faceVariant; lastFaceVariantAt=now;
@@ -852,13 +862,23 @@ static void tickUiTest(){
   else {stopUiTest();Serial.println("[UI TEST] sequence complete");}
 }
 static void uiTestCommand(const char* cmd){
-  if(!strcmp(cmd,"test help")){Serial.println("test moods | dialogue | incursion | incursions | molly | dixie | wintermute | neuromancer | ice | dissolve | blackice | storage | green | red | all | stop");return;}
-  if(!strcmp(cmd,"test stop")){redTestUntil=0;handshakeLedUntil=0;stopUiTest();updateRedLED(millis());return;}
+  if(!strcmp(cmd,"test help")){Serial.println("test moods | dialogue | incursion | incursions | molly | dixie | wintermute | neuromancer | ice | dissolve | blackice | storage | green | red | gpio17 | all | stop");return;}
+  if(!strcmp(cmd,"test stop")){redTestUntil=0;handshakeLedUntil=0;if(altTestUntil){digitalWrite(CYD_LED_ALT,HIGH);altTestUntil=0;}stopUiTest();updateRedLED(millis());return;}
   if(strncmp(cmd,"test ",5))return;
   if(FGWardrive::status().logging || FGPlugins::inSettings() || FGKeyboard::active() || FGIntrusion::active() || testSteps){
     Serial.println("[UI TEST] busy: end run, close settings or stop current test first");return;
   }
   const char* name=cmd+5;
+  if(!strcmp(name,"gpio17")){
+    Serial.printf("[LED TEST] GPIO17 enabled=%s (3s)\n",FGPlugins::ledEnabled()?"YES":"NO");
+    if(FGPlugins::ledEnabled()){
+      redTestUntil=0;handshakeLedUntil=0;updateRedLED(millis());digitalWrite(CYD_LED_GREEN,HIGH);
+      digitalWrite(CYD_LED_ALT,HIGH);pinMode(CYD_LED_ALT,OUTPUT);
+      altTestUntil=millis()+3000UL;digitalWrite(CYD_LED_ALT,LOW);
+      Serial.println("[LED TEST] GPIO17 ON");
+    }
+    return;
+  }
   if(!strcmp(name,"red")){
     Serial.printf("[LED TEST] RED GPIO=%u enabled=%s (2s)\n",(unsigned)CYD_LED_RED,FGPlugins::ledEnabled()?"YES":"NO");
     if(FGPlugins::ledEnabled()){redTestUntil=millis()+2000UL;pinMode(CYD_LED_RED,OUTPUT);updateRedLED(millis());}
