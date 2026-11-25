@@ -32,6 +32,11 @@ uint32_t lastBusyMessageAt=0;
 uint32_t lastRecoveryMessageAt=0;
 uint32_t lastBurstMessageAt=0;
 uint32_t lastRunDialogueAt=0;
+uint32_t lastOperatorAt=0,lastRunNewAt=0,lastSadAt=0,lastLonelyAt=0,iceUntil=0;
+uint32_t previousRunNew=0;
+bool sleeping=false;
+uint8_t dryState=0;
+const char* lastChoice=nullptr;
 uint32_t dropPulseUntil=0;
 uint32_t startupUntil=0;
 uint32_t discoveryPulseUntil=0;
@@ -56,7 +61,7 @@ void advanceRate(uint32_t now,uint32_t delta){
   else while(steps--){bucketIndex=(bucketIndex+1)%60;rateTotal-=rateBuckets[bucketIndex];rateBuckets[bucketIndex]=0;bucketAt+=1000UL;}
   rateBuckets[bucketIndex]+=delta;rateTotal+=delta;
 }
-template<size_t N> const char* choose(const char* const (&pool)[N]) {return pool[esp_random()%N];}
+template<size_t N> const char* choose(const char* const (&pool)[N]) {size_t n=esp_random()%N; if(N>1 && lastChoice && !strcmp(pool[n],lastChoice))n=(n+1+esp_random()%(N-1))%N; lastChoice=pool[n];return pool[n];}
 bool initialized=false;
 bool priorRunning=false;
 bool priorGridRunning=false;
@@ -72,10 +77,18 @@ bool lookRight=false;
 constexpr const char* bootLines[]={"Jacking in ... online!","Deck's hot. Go."};
 
 constexpr const char* scanningLines[]={"Scanning the grid","The matrix provides.","Console cowboy, riding.","This grid is mine now."};
-constexpr const char* quietLines[]={"NULL SIGNAL.","The sky is dead channel.","Grid's empty tonight.","Flatlined. Pure boredom.","Cold out here."};
-constexpr const char* overloadLines[]={"Bad day in Chiba.","Black ICE. I feel it.","That went badly."};
+constexpr const char* quietLines[]={"NULL SIGNAL.","The sky is dead channel.","Grid's empty tonight.","Flatlined. Pure boredom.","Cold out here.","Molly would've left by now.","Not even a ghost in here.","Dead air in Chiba."};
+constexpr const char* overloadLines[]={"Bad day in Chiba.","Black ICE. I feel it.","That went badly.","Cheap Chiba hardware.","This deck is choking.","Too much noise in the matrix."};
 
 constexpr const char* storageLines[]={"That went badly.","Cold out here.","Bad day in Chiba."};
+constexpr const char* sadLines[]={"Chiba blues.","Nothing but dead circuits.","The matrix feels cold.","Even the Sprawl goes quiet."};
+constexpr const char* lonelyLines[]={"Just me and the deck.","Anybody in the matrix?","Even Dixie would be company.","Alone in the Sprawl."};
+constexpr const char* sleepLines[]={"Drifting into simstim.","Later, cowboy.","Dreaming in cyberspace.","Going flatline for a while."};
+constexpr const char* wakeLines[]={"Back in the matrix.","Chiba never sleeps.","Jack me back in.","Simstim's over."};
+constexpr const char* iceLines[]={"ICE shattered.","Wintermute would approve.","Another layer of ICE gone.","Clean break, cowboy."};
+constexpr const char* happyLines[]={"The Sprawl is singing.","Pure cyberspace, cowboy.","Dixie, you seeing this?","The matrix is wide open."};
+constexpr const char* grinLines[]={"New run on the grid.","Chiba, here we come.","Let's ride the matrix.","Time to jack in, cowboy."};
+constexpr const char* brokenLines[]={"That went badly.","Flatlined in the Sprawl.","My deck's gone dark.","Get me out of simstim."};
 
 void enqueue(const char* s,uint8_t priority=1) {
   if(!s || !*s) return;
@@ -106,6 +119,7 @@ namespace FGBehavior {
 void begin(){
   pendingCount=0; displayed[0]='\0'; portrait="awake";
   uint32_t now=millis();
+  lastOperatorAt=lastRunNewAt=now; sleeping=false;dryState=0;iceUntil=0;
   lastFrameAt=now; lastDiscoveryAt=now; shownAt=now-LINE_MS;
   startupUntil=now+3000UL;
   bucketAt=now;bucketIndex=0;rateTotal=0;memset(rateBuckets,0,sizeof(rateBuckets));
@@ -118,6 +132,8 @@ void begin(){
   enqueue(bootLines[0]);
   Serial.println("[BEHAVIOR] original Neuromancer event queue active; hold=6s max=3");
 }
+void operatorActivity(){lastOperatorAt=millis();}
+void iceCompleted(){iceUntil=millis()+6000UL;enqueue(choose(iceLines),3);}
 void update(const FGSnapshot& s, bool presentationAllowed){
   const uint32_t now=millis();
   if(!initialized){
@@ -157,7 +173,7 @@ void update(const FGSnapshot& s, bool presentationAllowed){
     enqueue("Free the data.",2);lastOpenNotice=now;
   }
   if(rateTotal<400 && genericPending>=10 && delta && due(now,lastGeneric,30000UL)){
-    enqueue("My crime was curiosity.");lastGeneric=now;genericPending=0;
+    enqueue((esp_random()%2)? "My crime was curiosity." : choose(happyLines));lastGeneric=now;genericPending=0;
   }
   if(s.dropped>lastDrops && (uint32_t)(now-lastBusyMessageAt)>=BUSY_MESSAGE_GAP_MS){
     enqueue(choose(overloadLines),3);
@@ -172,7 +188,7 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   }
   lastSDProblems=sdProblems;
   if(!s.running && priorRunning && (uint32_t)(now-lastRecoveryMessageAt)>=RECOVERY_MESSAGE_GAP_MS){
-    enqueue("That went badly.",3); // original locale; no reboot falsely claimed
+    enqueue(choose(brokenLines),3); // scanner actually stopped
     lastRecoveryMessageAt=now;
   }
   if(s.running && !priorRunning) enqueue(scanningLines[0]);
@@ -182,10 +198,14 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   lastDrops=s.dropped;
 
   // Grid running is a real logging session, not passive scanner activity.
-  const bool gridRunning=FGWardrive::status().logging;
+  const auto run=FGWardrive::status();
+  const bool gridRunning=run.logging;
+  if(gridRunning && run.newAPs>previousRunNew){lastRunNewAt=now;dryState=0;}
+  previousRunNew=run.newAPs;
   if(gridRunning && !priorGridRunning) {
     pendingCount=0; // discard stale idle dialogue at the session boundary
-    enqueue("New run on the grid.",4);
+    enqueue(choose(grinLines),4);
+    lastRunNewAt=now;dryState=0;lastSadAt=now-120000UL;lastLonelyAt=now-180000UL;
     lastRunDialogueAt=now;
     grinBlinkStart=now;
     grinUntil=now+GRIN_BLINK_MS+GRIN_HOLD_MS;
@@ -203,9 +223,18 @@ void update(const FGSnapshot& s, bool presentationAllowed){
     Serial.println("[BEHAVIOR] GRID_STOP passive");
   }
   priorGridRunning=gridRunning;
+  const bool shouldSleep=!gridRunning && s.running && due(now,lastOperatorAt,SLEEP_AFTER_MS);
+  if(shouldSleep && !sleeping){enqueue(choose(sleepLines),2);sleeping=true;}
+  else if(!shouldSleep && sleeping){sleeping=false;enqueue(choose(wakeLines),2);}
+  const uint32_t dry=now-lastRunNewAt;
+  if(gridRunning && s.running){
+    if(dry>=180000UL && (dryState!=2 || due(now,lastLonelyAt,180000UL))){dryState=2;lastLonelyAt=now;enqueue(choose(lonelyLines),2);}
+    else if(dry>=90000UL && dry<180000UL && (dryState!=1 || due(now,lastSadAt,120000UL))){dryState=1;lastSadAt=now;enqueue(choose(sadLines),2);}
+    else if(dry<90000UL)dryState=0;
+  }else dryState=0;
   // A running session deserves occasional context even when discovery thresholds
   // are not reached. Never claim captures or discoveries that did not occur.
-  if(gridRunning && s.running && due(now,lastRunDialogueAt,20000UL) && !pendingCount){
+  if(gridRunning && s.running && !dryState && due(now,lastRunDialogueAt,20000UL) && !pendingCount){
     enqueue(strcmp(displayed,scanningLines[0])==0 ? scanningLines[2] : scanningLines[0]);
     lastRunDialogueAt=now;
   }
@@ -221,19 +250,22 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   else if((int32_t)(grinUntil-now)>0) portrait="grin";
   else if((int32_t)(smileUntil-now)>0) portrait="happy";
   else if((int32_t)(dropPulseUntil-now)>0) portrait="angry";
+  else if((int32_t)(iceUntil-now)>0) portrait="ice";
+  else if(sleeping) portrait="sleep";
   else if((int32_t)(discoveryPulseUntil-now)>0) portrait="happy";
+  else if(dryState==2) portrait="lonely";
+  else if(dryState==1) portrait="sad";
   else if((int32_t)(lookUntil-now)>0) portrait=lookRight?"look_r":"look_l";
-  else if(!gridRunning && idle>=SLEEP_AFTER_MS) portrait="sleep";
   else if(idle>=QUIET_AFTER_MS) portrait="bored";
   else if((int32_t)(startupUntil-now)>0) portrait="look_r";
   else portrait="awake";
 
-  if(s.running && idle>=QUIET_AFTER_MS && (uint32_t)(now-lastQuietMessageAt)>=QUIET_MESSAGE_GAP_MS){
+  if(s.running && !sleeping && !dryState && idle>=QUIET_AFTER_MS && (uint32_t)(now-lastQuietMessageAt)>=QUIET_MESSAGE_GAP_MS){
     enqueue(choose(quietLines));
     lastQuietMessageAt=now;
   }
   // Faint periodic scanning dialogue is event-/activity-gated, not unconditional 8s rotation.
-  if(gridRunning && s.running && s.frames!=0 && idle<QUIET_AFTER_MS &&
+  if(gridRunning && !dryState && s.running && s.frames!=0 && idle<QUIET_AFTER_MS &&
      rateTotal<400 && (uint32_t)(now-lastDiscoveryAt)>=BUSY_MESSAGE_GAP_MS &&
      (uint32_t)(now-lastBurstMessageAt)>=SCAN_GAP){
     enqueue(scanningLines[1 + esp_random()%((sizeof(scanningLines)/sizeof(scanningLines[0]))-1)]);
