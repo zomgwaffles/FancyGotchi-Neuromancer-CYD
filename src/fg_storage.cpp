@@ -115,7 +115,7 @@ void tick(){
   ++stats.attempts;
   const uint8_t result=writeBatch(pending,pendingCount);
   if(result!=1){
-    ++stats.errors;
+    ++stats.errors;stats.fault=true;
     if(result==2){
       // Partial append may have reached the card. Replay could duplicate or
       // worsen PCAP corruption: stop logging until user inspects the file.
@@ -134,6 +134,7 @@ void tick(){
     }
     return;
   }
+  stats.fault=false;
   // Count and classify only after the entire batch was handed to SD successfully.
   // Completeness is structural only; not cryptographic MIC verification.
   for(size_t i=0;i<pendingCount;++i){
