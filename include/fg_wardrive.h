@@ -12,6 +12,7 @@ struct Status {
  uint32_t observations=0; // successfully written WiGLE AP rows for this run
  uint32_t realObservations=0;
  uint32_t newAPs=0;
+ uint32_t fourWayCaptures=0; // complete saved exchanges during current/last GRID run
  uint32_t lifetimeRuns=0;
  uint64_t lifetimeCAP=0;
  uint64_t lifetimeElapsedMs=0;
