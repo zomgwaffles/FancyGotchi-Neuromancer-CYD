@@ -21,6 +21,8 @@ namespace FGPlugins {
   bool inSettings();
   uint8_t settingsSelection();
   uint16_t hopMs();
+  uint16_t channelsMask();
+  bool channelEnabled(uint8_t channel);
   bool moodsEnabled();
   bool ledEnabled();
   bool loggingEnabled();                   // Persists selected page in NVS.
