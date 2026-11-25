@@ -7,6 +7,9 @@
 #include <freertos/queue.h>
 #include <cstring>
 #include <atomic>
+#include <esp_heap_caps.h>
+#include <esp_attr.h>
+#include <esp_system.h>
 
 namespace {
 // Exact on-card hash chains. No fixed unique-device limit or Bloom false positives.
@@ -22,6 +25,11 @@ QueueHandle_t wq=nullptr,bq=nullptr;
 std::atomic<bool> active{false};
 std::atomic<uint32_t> drops{0};
 uint32_t lastTick=0,runEpoch=0;
+bool lifetimeLoaded=false;
+bool bleAttempted=false;
+constexpr uint32_t BLE_GUARD=0xB1E1A17UL;
+RTC_NOINIT_ATTR uint32_t bleInitGuard;
+bool bleQuarantined=false;
 bool mount(){FGTouch::beginStorageBus();if(SD.begin(5,FGTouch::storageSPI(),4000000))return true;FGTouch::endStorageBus();++st.errors;return false;}
 void unmount(){SD.end();FGTouch::endStorageBus();}
 uint32_t hash(const uint8_t* key){uint32_t h=2166136261UL;for(int i=0;i<7;++i){h^=key[i];h*=16777619UL;}return h%N;}
@@ -73,6 +81,54 @@ class Advertisements:public NimBLEAdvertisedDeviceCallbacks {
 } callback;
 NimBLEScan* scanner=nullptr;
 void scanEnded(NimBLEScanResults) {}
+void heapReport(const char* stage){
+  Serial.printf("[RUNINTEL] %s internal_free=%u largest=%u min_free=%u\n",stage,
+    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
+    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
+    (unsigned)ESP.getMinFreeHeap());
+  Serial.flush();
+}
+// Reading the record count requires no index rebuild and no SD writes.
+void loadLifetimeCount(){
+  if(lifetimeLoaded)return;
+  if(!mount())return;
+  if(!SD.exists(allBLE.data)){st.lifetimeBLE=0;st.lifetimeKnown=true;lifetimeLoaded=true;}
+  else {
+    File d=SD.open(allBLE.data,FILE_READ);
+    if(d){if(d.size()%sizeof(Entry)==0){st.lifetimeBLE=d.size()/sizeof(Entry);allBLE.count=st.lifetimeBLE;st.lifetimeKnown=true;lifetimeLoaded=true;}else ++st.errors;d.close();}
+    else ++st.errors;
+  }
+  unmount();
+}
+// Keep the BLE controller out of setup(). A failed attempt must not cause a boot loop.
+void startBLE(){
+  if(bleQuarantined){Serial.println("[RUNINTEL] BLE quarantined after interrupted initialization; WiFi-only run");return;}
+  if(!bq){++st.errors;return;}
+  if(!scanner){
+    if(bleAttempted)return;
+    heapReport("before BLE init");
+    if(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<64*1024 ||
+       heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<24*1024){
+      Serial.println("[RUNINTEL] BLE skipped: conservative internal heap guard; WiFi-only run");++st.errors;return;
+    }
+    bleAttempted=true;bleInitGuard=BLE_GUARD;
+    Serial.println("[RUNINTEL] NimBLE init begin");Serial.flush();
+    NimBLEDevice::init("");
+    heapReport("after BLE init");
+    scanner=NimBLEDevice::getScan();
+    if(scanner){scanner->setActiveScan(false);scanner->setInterval(100);scanner->setWindow(30);
+      scanner->setAdvertisedDeviceCallbacks(&callback,false);scanner->setMaxResults(0);}
+    bleInitGuard=0;
+  }
+  if(scanner){
+    bleInitGuard=BLE_GUARD;
+    scanner->clearResults();
+    st.bleReady=scanner->start(0,scanEnded,false);
+    bleInitGuard=0;
+    if(!st.bleReady)++st.errors;
+    heapReport(st.bleReady?"passive BLE scan started":"BLE scan start failed");
+  }
+}
 bool drain(QueueHandle_t q,Store& s,bool bluetooth,unsigned limit){
   Key k{};for(unsigned i=0;i<limit&&xQueuePeek(q,&k,0)==pdTRUE;++i){
     if(bluetooth&&!add(allBLE,k)){++st.errors;return false;}
@@ -84,20 +140,23 @@ bool drain(QueueHandle_t q,Store& s,bool bluetooth,unsigned limit){
 namespace FGRunIntel {
 void begin(){
   wq=xQueueCreate(128,sizeof(Key));bq=xQueueCreate(96,sizeof(Key));
-  if(!wq||!bq){++st.errors;return;}
-  if(mount()){if(!init(allBLE,false))++st.errors;st.lifetimeBLE=allBLE.count;unmount();}
-  NimBLEDevice::init("");
-  scanner=NimBLEDevice::getScan();
-  scanner->setActiveScan(false);scanner->setInterval(100);scanner->setWindow(30);
-  scanner->setAdvertisedDeviceCallbacks(&callback,true);scanner->setMaxResults(0);
-  st.bleReady=true;
+  if(!wq||!bq)++st.errors;
+  const auto reason=esp_reset_reason();
+  bleQuarantined=(bleInitGuard==BLE_GUARD && reason!=ESP_RST_POWERON);
+  if(bleQuarantined)Serial.println("[RUNINTEL] Previous BLE initialization interrupted; BLE quarantined until cold power cycle");
+  else bleInitGuard=0;
+  heapReport("boot: BLE deferred");
 }
 bool start(){
-  if(!wq||!bq||!mount())return false;
-  bool ok=init(wifi,true)&&init(ble,true);unmount();
+  if(!wq||!mount())return false;
+  bool ok=init(wifi,true);
+  bool bleStoreOK=bq&&init(ble,true);
+  if(!bleStoreOK)++st.errors;
+  unmount();
   if(!ok){++st.errors;return false;}
-  xQueueReset(wq);xQueueReset(bq);drops=0;st.wifi=st.ble=0;if(++runEpoch==0)++runEpoch;active=true;
-  if(scanner){st.bleReady=scanner->start(0,scanEnded,false);if(!st.bleReady)++st.errors;}
+  xQueueReset(wq);if(bq)xQueueReset(bq);drops=0;st.wifi=st.ble=0;st.bleReady=false;
+  if(++runEpoch==0)++runEpoch;active=true;
+  if(bleStoreOK)startBLE();
   return true;
 }
 uint32_t epoch(){return active.load()?runEpoch:0;}
@@ -106,21 +165,25 @@ bool observeWiFi(const uint8_t* mac){
   if(xQueueSend(wq,&k,0)!=pdTRUE){++drops;return false;}return true;
 }
 void tick(){
+  uint32_t now=millis();
+  if(!lifetimeLoaded && (uint32_t)(now-lastTick)>=5000){lastTick=now;loadLifetimeCount();}
   if(!active.load())return;
-  uint32_t now=millis();if((uint32_t)(now-lastTick)<250)return;lastTick=now;
-  if(!uxQueueMessagesWaiting(wq)&&!uxQueueMessagesWaiting(bq))return;
+  if((uint32_t)(now-lastTick)<250)return;lastTick=now;
+  if(!uxQueueMessagesWaiting(wq)&&(!bq||!uxQueueMessagesWaiting(bq)))return;
   if(!mount())return;
-  drain(wq,wifi,false,24);drain(bq,ble,true,16);unmount();
-  st.wifi=wifi.count;st.ble=ble.count;st.lifetimeBLE=allBLE.count;st.drops=drops.load();
+  drain(wq,wifi,false,24);if(bq&&st.bleReady)drain(bq,ble,true,16);unmount();
+  st.wifi=wifi.count;st.ble=ble.count;
+  if(allBLE.ready){st.lifetimeBLE=allBLE.count;st.lifetimeKnown=true;lifetimeLoaded=true;}st.drops=drops.load();
 }
 void stop(){
   active=false;if(scanner&&scanner->isScanning())scanner->stop();
-  if(wq&&bq&&(uxQueueMessagesWaiting(wq)||uxQueueMessagesWaiting(bq))){
-    if(mount()){drain(wq,wifi,false,128);drain(bq,ble,true,96);unmount();}
-    drops+=uxQueueMessagesWaiting(wq)+uxQueueMessagesWaiting(bq);
-    xQueueReset(wq);xQueueReset(bq);
+  if(wq&&(uxQueueMessagesWaiting(wq)||(bq&&uxQueueMessagesWaiting(bq)))){
+    if(mount()){drain(wq,wifi,false,128);if(bq&&st.bleReady)drain(bq,ble,true,96);unmount();}
+    drops+=uxQueueMessagesWaiting(wq)+(bq?uxQueueMessagesWaiting(bq):0);
+    xQueueReset(wq);if(bq)xQueueReset(bq);
   }
-  st.wifi=wifi.count;st.ble=ble.count;st.lifetimeBLE=allBLE.count;st.drops=drops.load();
+  st.wifi=wifi.count;st.ble=ble.count;
+  if(allBLE.ready){st.lifetimeBLE=allBLE.count;st.lifetimeKnown=true;lifetimeLoaded=true;}st.drops=drops.load();
   Serial.printf("[RUNINTEL] WIFI=%lu BLE=%lu drops=%lu errors=%lu\n",(unsigned long)st.wifi,(unsigned long)st.ble,(unsigned long)st.drops,(unsigned long)st.errors);
 }
 Status status(){return st;}
