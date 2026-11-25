@@ -154,7 +154,7 @@ static void renderFrame() {
   tft.drawFastHLine(COMMS_X + 1, COMMS_Y + 17, COMMS_W - 2, C_MAGENTA);
   tft.drawFastHLine(COMMS_X + 1, COMMS_Y + COMMS_H - 20, COMMS_W - 2, C_DIM);
   tft.setTextColor(C_FG, C_BG);
-  tft.drawString("OPERATOR", COMMS_X + 6, COMMS_Y + 4, 1);
+  tft.drawString("OPERATOR // ONLINE", COMMS_X + 6, COMMS_Y + 4, 1);
   tft.fillRect(COMMS_X+COMMS_W-9,COMMS_Y+6,3,3,C_MAGENTA);
   // Small terminal registration marks.
   tft.drawFastHLine(COMMS_X - 2, COMMS_Y - 4, 11, C_DIM);
