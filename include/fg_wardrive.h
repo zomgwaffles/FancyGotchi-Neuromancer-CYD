@@ -10,6 +10,10 @@ struct Status {
  uint8_t satellites=0;
  float speedKph=0;
  uint32_t observations=0; // successfully written WiGLE AP rows for this run
+ uint32_t realObservations=0;
+ uint32_t newAPs=0;
+ uint32_t lifetimeRuns=0;
+ uint64_t lifetimeElapsedMs=0;
  uint32_t elapsedMs=0; // elapsed wall time of current/most recent real run
  uint32_t errors=0;
 };
