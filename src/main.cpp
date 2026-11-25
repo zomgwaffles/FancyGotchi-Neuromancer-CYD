@@ -216,9 +216,11 @@ static void renderSettings() {
   // Draw static chrome once; repaint rows only when their values or selection change.
   static uint8_t previousCategory=255, previousSelection=255;
   static uint8_t previousWindow=255;
+  static uint16_t previousMask=0xFFFF;
+  static uint16_t previousHop=0xFFFF;
   static char previousRows[4][48]={{0}};
   const uint8_t windowStart=category==0 && sel>=4 ? (uint8_t)(sel-3) : 0;
-  const bool initial=!wasSettings || previousCategory!=category || previousWindow!=windowStart;
+  const bool initial=!wasSettings || previousCategory!=category || (category!=0 && previousWindow!=windowStart);
   if(initial){
     tft.fillScreen(C_BG);
     tft.drawRect(3,3,314,234,C_FG);
@@ -233,6 +235,40 @@ static void renderSettings() {
   char heading[40];
   snprintf(heading,sizeof(heading),"SYSTEM // %s",names[category]);
   if(initial){tft.setTextColor(C_FG,C_BG);tft.drawString(heading,10,9,2);}
+  if(category==0){
+    // RADIO: direct touch channel grid. Cyan = enabled, dark blue = disabled.
+    const uint16_t mask=FGPlugins::channelsMask();
+    const uint16_t hop=FGPlugins::hopMs();
+    if(initial || hop!=previousHop){
+      tft.fillRect(13,35,294,30,C_BG);
+      tft.drawRect(13,35,294,30,C_FG);
+      char label[40];
+      snprintf(label,sizeof(label),"HOP : %ums   TAP TO CHANGE",(unsigned)hop);
+      tft.setTextColor(C_WHITE,C_BG);
+      tft.drawCentreString(label,160,42,2);
+    }
+    for(uint8_t ch=1;ch<=11;++ch){
+      const uint16_t bit=(uint16_t)(1U<<(ch-1));
+      if(!initial && ((mask^previousMask)&bit)==0)continue;
+      const int x=21+((ch-1)%4)*71;
+      const int y=75+((ch-1)/4)*44;
+      const bool enabled=(mask&bit)!=0;
+      const uint16_t fill=enabled?C_FG:0x0863; // cyan / dark blue
+      tft.fillRoundRect(x,y,62,36,5,fill);
+      tft.drawRoundRect(x,y,62,36,5,enabled?C_WHITE:C_DIM);
+      char label[5];snprintf(label,sizeof(label),"%u",(unsigned)ch);
+      tft.setTextColor(enabled?C_BG:C_WHITE,fill);
+      tft.drawCentreString(label,x+31,y+10,2);
+    }
+    if(initial){
+      tft.setTextColor(C_DIM,C_BG);
+      tft.drawString("TAP CHANNEL TO TOGGLE   X:CLOSE",12,218,1);
+    }
+    previousMask=mask;previousHop=hop;
+    previousWindow=0;previousCategory=category;previousSelection=sel;
+    wasSettings=true;
+    return;
+  }
   char row[48];
   const uint8_t count=category==0?4:category==3?1:category==1||category==4?2:3;
   for(uint8_t i=0;i<count;++i) {
@@ -631,13 +667,23 @@ void loop() {
       int16_t tx=0,ty=0;
       if(FGTouch::screenPoint(tx,ty) && tx>=277 && ty<=30)
         FGPlugins::closeSettings();
+      else if(FGPlugins::page()==0 && FGTouch::screenPoint(tx,ty)){
+        if(ty>=35 && ty<65 && tx>=13 && tx<307)FGPlugins::nextHopInterval();
+        else if(ty>=75 && ty<199 && tx>=21 && tx<296){
+          const int col=(tx-21)/71;
+          const int row=(ty-75)/44;
+          const int bx=21+col*71, by=75+row*44;
+          const uint8_t ch=(uint8_t)(row*4+col+1);
+          if(ch<=11 && tx<bx+62 && ty<by+36)FGPlugins::toggleChannel(ch);
+        }
+      }
       else FGPlugins::settingsNext();
     }
     else if(action==FGTouch::Action::Hold){
       int16_t tx=0,ty=0;
       if(FGTouch::screenPoint(tx,ty) && tx>=277 && ty<=30){
         FGPlugins::closeSettings();
-      }else{
+      }else if(FGPlugins::page()!=0){
       const uint8_t category=FGPlugins::page();
       const uint8_t selected=FGPlugins::settingsSelection();
       FGPlugins::settingsHold();
