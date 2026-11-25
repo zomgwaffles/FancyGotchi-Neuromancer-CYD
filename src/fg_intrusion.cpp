@@ -301,24 +301,41 @@ void dissolveIce(TFT_eSPI& tft,uint8_t step){
 }
 
 // Static popup chrome is painted once. Only the X or a narrow glitch strip changes.
-void drawBlackIceArt(TFT_eSPI& tft){
+void drawBlackIceArt(TFT_eSPI& tft,int dx=0){
  const uint16_t bg=0x1001,edge=TFT_RED;
  for(int y=70;y<174;y+=13)tft.drawFastHLine(48,y,224,0x3004);
- tft.fillTriangle(160,70,105,91,160,120,0x4804);
- tft.fillTriangle(160,70,215,91,160,120,0x2802);
- tft.fillTriangle(105,91,121,148,160,120,0x2002);
- tft.fillTriangle(215,91,199,148,160,120,0x5005);
- tft.fillTriangle(121,148,160,172,160,120,0x3803);
- tft.fillTriangle(199,148,160,172,160,120,0x1802);
+ tft.fillTriangle(160+dx,70,105+dx,91,160+dx,120,0x4804);
+ tft.fillTriangle(160+dx,70,215+dx,91,160+dx,120,0x2802);
+ tft.fillTriangle(105+dx,91,121+dx,148,160+dx,120,0x2002);
+ tft.fillTriangle(215+dx,91,199+dx,148,160+dx,120,0x5005);
+ tft.fillTriangle(121+dx,148,160+dx,172,160+dx,120,0x3803);
+ tft.fillTriangle(199+dx,148,160+dx,172,160+dx,120,0x1802);
  const int xs[]={160,105,121,160,199,215,160},ys[]={70,91,148,172,148,91,70};
- for(int i=0;i<6;++i){tft.drawLine(xs[i],ys[i],xs[i+1],ys[i+1],edge);tft.drawLine(xs[i],ys[i],160,120,0xA004);}
+ for(int i=0;i<6;++i){tft.drawLine(xs[i]+dx,ys[i],xs[i+1]+dx,ys[i+1],edge);tft.drawLine(xs[i]+dx,ys[i],160+dx,120,0xA004);}
  tft.fillRect(118,112,84,17,bg);tft.setTextColor(edge,bg);tft.drawCentreString("BLACK ICE",160,113,2);
 }
-int previousGlitchY=-1;
+struct GlitchBand {int y,h;};
+GlitchBand previousGlitches[2]={{-1,0},{-1,0}};
+void paintGlitchBand(TFT_eSPI& tft,int y,int h,int dx,uint8_t step){
+  // Only the narrow shield slice is repainted; no popup chrome or status text.
+  tft.setViewport(76,y,168,h,false);
+  tft.fillRect(76,y,168,h,0x1001);
+  drawBlackIceArt(tft,dx);
+  if(dx){
+    tft.drawFastHLine(82+(step*11)%38,y+1,30+(step*7)%37,TFT_RED);
+    tft.drawFastHLine(176+(step*3)%22,y+h-2,36,0xF986);
+    for(int i=0;i<8;++i){
+      const int x=80+(step*29+i*41)%158;
+      tft.drawFastHLine(x,y+(i*3+step)%h,2+(i%5),i%3==0?TFT_WHITE:0xA004);
+    }
+  }
+  tft.resetViewport();
+}
+
 void drawFault(TFT_eSPI& tft,uint8_t step){
  const uint16_t bg=storageFault?0x1080:0x1001,edge=storageFault?0xFD20:TFT_RED;
  if(step==0){
-   previousGlitchY=-1;
+   for(auto& band:previousGlitches)band={-1,0};
    tft.fillRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,bg);
    tft.drawRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,edge);
    tft.fillRect(WINDOW_X+3,WINDOW_Y+3,WINDOW_W-6,25,storageFault?0x5940:0x7803);
@@ -340,21 +357,19 @@ void drawFault(TFT_eSPI& tft,uint8_t step){
      for(int i=-1;i<=1;++i){tft.drawLine(140+i,116,180+i,148,xColor);tft.drawLine(180+i,116,140+i,148,xColor);}
    }
  }else{
-   if(previousGlitchY>=0){
-     // Restore just the damaged strip, including the original shield facets.
-     tft.setViewport(84,previousGlitchY,148,5,false);
-     tft.fillRect(84,previousGlitchY,148,5,bg);
-     drawBlackIceArt(tft);
-     tft.resetViewport();
-     previousGlitchY=-1;
+   for(auto& band:previousGlitches){
+     if(band.y>=0)paintGlitchBand(tft,band.y,band.h,0,step);
+     band={-1,0};
    }
-   if(step%4==1 || step%5==2){
-     // Avoid the fixed BLACK ICE label; tear only the shield artwork.
-     const int y=step%2?82+(step*7)%24:134+(step*7)%30;
-     tft.fillRect(92,y,136,3,bg);
-     tft.drawFastHLine(84,y+3,42,edge);
-     tft.drawFastHLine(184,y+1,48,0x7803);
-     previousGlitchY=y;
+   // Repeated short bursts of two independently displaced shield slices.
+   // The central BLACK ICE label (112..128), border and title stay fixed.
+   if(step>0 && step%6!=0 && step%6!=5){
+     const int y1=76+(step*7)%24,y2=133+(step*11)%24;
+     const int h1=7+(step%4),h2=6+((step+2)%5);
+     const int dx=(step%2?1:-1)*(8+(step*5)%11);
+     paintGlitchBand(tft,y1,h1,dx,step);
+     paintGlitchBand(tft,y2,h2,-dx,step);
+     previousGlitches[0]={y1,h1};previousGlitches[1]={y2,h2};
    }
  }
 }
@@ -418,7 +433,7 @@ bool tick(TFT_eSPI& tft) {
     if(mode==Mode::IDLE) return false;
   }
   if(mode==Mode::FAULT){
-    if(!transitionAt || now-transitionAt>=200UL){transitionAt=now;drawFault(tft,frame++);}
+    if(!transitionAt || now-transitionAt>=(storageFault?200UL:90UL)){transitionAt=now;drawFault(tft,frame++);}
     if(now-faultAt>=2400UL){mode=Mode::FAULT_DISSOLVE;frame=0;transitionAt=0;}
     return true;
   }
