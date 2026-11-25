@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neuromancer Layout Lab V0.1</title>
+<style>
+:root{color-scheme:dark;font:14px system-ui;background:#090d12;color:#d4e9ed}body{margin:0;padding:22px}h1{font-size:21px;color:#47e8f4;margin:0 0 6px}.note{color:#93abb3;max-width:950px;line-height:1.5}
+main{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}.screen{max-width:100%;overflow:auto;padding:10px;background:#151f27;border:1px solid #39515a}
+canvas{width:960px;height:720px;max-width:none;image-rendering:pixelated;cursor:crosshair;display:block;background:#000}
+.controls{width:320px;max-width:100%;background:#111b22;padding:16px;border:1px solid #35515b}
+label{display:block;margin:11px 0 4px;color:#9bd9e2}input,select,button{box-sizing:border-box;background:#081116;color:#dcf8fc;border:1px solid #456a73;border-radius:3px;padding:8px;font:inherit}input,select{width:100%}input[type=number]{width:100%}button{cursor:pointer;margin:4px 4px 4px 0}button:hover{border-color:#40f3a6}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.tiny{font-size:12px;color:#93abb3}.warn{color:#ffb35c}.ok{color:#6dff9b}code{color:#8df4ff}
+</style></head><body><h1>NEUROMANCER // LAYOUT LAB <small>V0.1</small></h1>
+<p class="note">320×240 native coordinate canvas displayed at 3×. Baseline pane geometry and text locations are extracted from <code>src/main.cpp</code> on <code>dev/v0.15</code>. Drag labels to reposition, or edit values precisely. Browser fonts and placeholder portrait are NOT exact TFT output. This tool never changes firmware.</p>
+<main><div><div class="screen"><canvas id="screen" width="320" height="240" aria-label="CYD screen preview"></canvas></div>
+<p class="tiny">Click text to select • Drag to move • Arrow keys move selected label by 1 px (Shift = 5 px)</p>
+<div><button id="png">Export PNG (320×240)</button><button id="json">Export layout JSON</button><button id="load">Import JSON</button><input id="file" type="file" accept=".json,application/json" hidden><button id="reset">Reset baseline</button></div>
+<p class="tiny">PNG captures the preview; JSON preserves editable coordinates and labels. Save both for firmware implementation.</p></div>
+<section class="controls"><strong>ELEMENT INSPECTOR</strong>
+<label for="element">Select element</label><select id="element"></select>
+<label for="text">Display text</label><input id="text" spellcheck="false">
+<div class="two"><div><label for="x">X (px)</label><input id="x" type="number" min="0" max="319"></div><div><label for="y">Y (px)</label><input id="y" type="number" min="0" max="239"></div></div>
+<div class="two"><div><label for="size">Font scale</label><select id="size"><option value="1">Small (approx TFT 1)</option><option value="2">Medium (approx TFT 2)</option><option value="3">Large</option><option value="4">XL</option></select></div>
+<div><label for="color">Text color</label><input id="color" type="color"></div></div>
+<label for="align">Text anchor</label><select id="align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select>
+<label for="page">Plugin sample</label><select id="page"><option>SYSTEM</option><option>RADIO</option><option>TRAFFIC</option><option>CAPTURES</option><option>WEB</option><option>SETTINGS</option><option>SESSION</option><option>NETWORK INTEL</option><option>CHANNEL APs</option><option>CAPTURE FILES</option></select>
+<label for="runstate">Run state</label><select id="runstate"><option value="idle">Stopped</option><option value="running">Running</option></select>
+<label for="gps">GPS status</label><select id="gps"><option value="fix">Fix</option><option value="search">Searching</option><option value="offline">Offline</option></select>
+<p id="warning" class="tiny"></p><p class="tiny">Dynamic sample values are illustrative, not live readings. Label editing does not change underlying firmware data.</p></section></main>
+<script>
+'use strict';
+const W=320,H=240,canvas=document.getElementById('screen'),ctx=canvas.getContext('2d');
+const cyan='#2dffff',green='#39ff79',magenta='#e13fff',dim='#50626f',white='#e9f7fa';
+const item=(id,text,x,y,size=1,color=cyan,align='left')=>({id,text,x,y,size,color,align});
+const baseline=[
+item('main.title','OPERATOR // NEUROMANCER',10,6,2),
+item('header.uptime.label','UP-TIME',307,4,1,magenta,'right'),
+item('header.uptime.value','00:12:48',307,15,1,green,'right'),
+item('operator.title','OPERATOR // ONLINE',16,48),
+item('rf.title','RF // SAT',138,40),
+item('rf.ap','AP : 28  TOTAL : 426',139,59,1,green),
+item('rf.new','NEW : 8  RSSI : -53',139,76,1,green),
+item('rf.cap','CAP : 164',237,76,1,'#ffb000'),
+item('mods.heading','SYS MODS',137,107,2),
+item('mods.name','SYSTEM',302,107,2,cyan,'right'),
+item('mods.line1','CHIP : 42.1 C',138,130,2,green),
+item('mods.line2','LAT : 39.257104',138,153,2,white),
+item('mods.line3','LON : -76.519822',138,176,2,cyan),
+item('session.timer','00:12:48',12,184,2,green),
+item('operator.button','RUN THE GRID',66,166,1,green,'center'),
+item('footer.message','case online. jacking in',12,217,1,white),
+item('footer.hops','H : 120',307,217,1,white,'right')];
+let elements=structuredClone(baseline),selected='operator.title',plugin='SYSTEM',run='idle',gps='fix',drag=null;
+const $=id=>document.getElementById(id),sel=()=>elements.find(e=>e.id===selected);
+const font=e=>(e.size===1?'8px monospace':e.size===2?'bold 12px monospace':e.size===3?'bold 16px monospace':'bold 20px monospace');
+function width(e){ctx.font=font(e);return ctx.measureText(e.text).width}
+function bounds(e){const w=width(e),h=e.size===1?8:e.size===2?12:e.size===3?16:20;return {x:e.x-(e.align==='right'?w:e.align==='center'?w/2:0),y:e.y,w,h}}
+function drawText(e){ctx.font=font(e);ctx.textBaseline='top';ctx.textAlign=e.align;ctx.fillStyle=e.color;ctx.fillText(e.text,e.x,e.y)}
+function box(x,y,w,h,color){ctx.strokeStyle=color;ctx.lineWidth=1;ctx.strokeRect(x+.5,y+.5,w-1,h-1)}
+function line(x,y,x2,y2,color){ctx.strokeStyle=color;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x+.5,y+.5);ctx.lineTo(x2+.5,y2+.5);ctx.stroke()}
+function draw(){ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
+box(3,3,314,234,cyan);line(4,27,315,27,magenta);line(6,30,90,30,cyan);line(4,207,315,207,dim);
+box(10,44,112,136,cyan);line(11,61,120,61,magenta);line(11,160,120,160,dim);
+box(130,35,180,62,dim);line(131,52,308,52,magenta);
+box(130,102,180,98,dim);line(131,125,308,125,magenta);
+ctx.fillStyle='#10252b';ctx.fillRect(29,65,74,89);box(29,65,74,89,dim);
+ctx.fillStyle='#86a2a9';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='8px monospace';ctx.fillText('PORTRAIT',66,103);ctx.fillText('ASSET PREVIEW',66,114);
+box(17,162,98,15,run==='running'?'#ffb000':green);
+const sat=['..............#...','.............###..','............#..#..','...........#..#...','..........#..#....','.........####.....','........####......','.......####.......','......####........','.....####.........','....#..#..........','...#..#...........','....##............'];
+ctx.fillStyle=gps==='fix'?green:gps==='search'?'#ffb000':'#ff5555';
+sat.forEach((s,y)=>[...s].forEach((c,x)=>{if(c==='#')ctx.fillRect(289+x,35+y,1,1)}));
+for(const e of elements)drawText(e);
+const e=sel();if(e){const b=bounds(e);ctx.strokeStyle='#ffce65';ctx.setLineDash([2,2]);ctx.strokeRect(Math.round(b.x)-2,Math.round(b.y)-2,Math.ceil(b.w)+4,b.h+4);ctx.setLineDash([])}
+const issues=elements.filter(e=>{const b=bounds(e);return b.x<3||b.y<3||b.x+b.w>317||b.y+b.h>237||(['operator.title','operator.button'].includes(e.id)&&(b.x<11||b.x+b.w>121))||(['mods.heading','mods.name','mods.line1','mods.line2','mods.line3','rf.title','rf.ap','rf.new','rf.cap'].includes(e.id)&&(b.x<131||b.x+b.w>309))});
+const warning=$('warning');warning.textContent=issues.length?'Potential clipping: '+issues.map(e=>e.id).join(', '):'No canvas-edge clipping detected (font approximation).';warning.className=issues.length?'tiny warn':'tiny ok';
+}
+function refresh(){const list=$('element');list.replaceChildren();for(const e of elements){const o=document.createElement('option');o.value=e.id;o.textContent=e.id;list.append(o)}list.value=selected;sync()}
+function sync(){const e=sel();if(!e)return;$('element').value=selected;$('text').value=e.text;$('x').value=e.x;$('y').value=e.y;$('size').value=e.size;$('color').value=e.color;$('align').value=e.align;draw()}
+$('element').onchange=e=>{selected=e.target.value;sync()};
+for(const key of ['text','x','y','size','color','align'])$(key).addEventListener('input',()=>{const e=sel();if(!e)return;e.text=$('text').value;e.x=Number($('x').value);e.y=Number($('y').value);e.size=Number($('size').value);e.color=$('color').value;e.align=$('align').value;draw()});
+const samples={
+'SYSTEM':['CHIP : 42.1 C','LAT : 39.257104','LON : -76.519822'],
+'RADIO':['STA : 4  CH : 06','PK : 156782','TOP : (hidden)'],
+'TRAFFIC':['DATA : 2458','BCN : 932','UNIQUE STA : 17'],
+'CAPTURES':['EAPOL : 12','PCAP:2  4WAY:0','PART:1 SD:OK LOG:ON'],
+'WEB':['WEB : ON','IP : 192.168.4.1','HOLD : SETTINGS'],
+'SETTINGS':['HOLD : OPEN SETTINGS','HOP : 250ms','TAP : NEXT PAGE'],
+'SESSION':['SD UNIQUE : 138','AP CACHE : 128','SD ERR:0 DROP:0'],
+'NETWORK INTEL':['COFFEE_SHOP_WIFI','CH:06  RSSI:-67','AA:BB:CC:DD:EE:FF'],
+'CHANNEL APs':['CH01-04:4 2 0 3','CH05-08:0 7 0 1','09:0 10:0 11:5'],
+'CAPTURE FILES':['NEURO0001.CSV','SIZE : 72 KB','1/2 FREE:120MB']};
+const aliases={'NETWORK INTEL':'INTEL','CHANNEL APs':'CHANNEL','CAPTURE FILES':'FILES'};
+$('page').onchange=()=>{plugin=$('page').value;const get=id=>elements.find(e=>e.id===id);get('mods.name').text=aliases[plugin]||plugin;['line1','line2','line3'].forEach((id,i)=>get('mods.'+id).text=samples[plugin][i]);sync()};
+$('runstate').onchange=()=>{run=$('runstate').value;elements.find(e=>e.id==='operator.button').text=run==='running'?'END RUN':'RUN THE GRID';sync()};
+$('gps').onchange=()=>{gps=$('gps').value;draw()};
+function point(ev){const r=canvas.getBoundingClientRect();return {x:Math.round((ev.clientX-r.left)*W/r.width),y:Math.round((ev.clientY-r.top)*H/r.height)}}
+canvas.onpointerdown=ev=>{const p=point(ev);for(let i=elements.length-1;i>=0;i--){const e=elements[i],b=bounds(e);if(p.x>=b.x-3&&p.x<=b.x+b.w+3&&p.y>=b.y-3&&p.y<=b.y+b.h+3){selected=e.id;drag={px:p.x,py:p.y,x:e.x,y:e.y};canvas.setPointerCapture(ev.pointerId);sync();break}}};
+canvas.onpointermove=ev=>{if(!drag)return;const p=point(ev),e=sel();e.x=Math.max(0,Math.min(319,drag.x+p.x-drag.px));e.y=Math.max(0,Math.min(239,drag.y+p.y-drag.py));sync()};
+canvas.onpointerup=()=>drag=null;canvas.onpointercancel=()=>drag=null;
+document.addEventListener('keydown',ev=>{if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(ev.key)||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName))return;ev.preventDefault();const e=sel(),n=ev.shiftKey?5:1;e.x=Math.max(0,Math.min(319,e.x+(ev.key==='ArrowRight'?n:ev.key==='ArrowLeft'?-n:0)));e.y=Math.max(0,Math.min(239,e.y+(ev.key==='ArrowDown'?n:ev.key==='ArrowUp'?-n:0)));sync()});
+function download(name,data,type){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+$('png').onclick=()=>{const a=document.createElement('a');a.href=canvas.toDataURL('image/png');a.download='neuromancer-layout-preview.png';a.click()};
+$('json').onclick=()=>download('neuromancer-layout.json',JSON.stringify({schema:'neuromancer-layout-lab-v0.1',width:320,height:240,elements,plugin,run,gps},null,2),'application/json');
+$('load').onclick=()=>$('file').click();
+$('file').onchange=async ev=>{try{const d=JSON.parse(await ev.target.files[0].text());if(d.schema!=='neuromancer-layout-lab-v0.1'||!Array.isArray(d.elements)||d.width!==320||d.height!==240)throw Error('Unsupported layout JSON');const expected=baseline.map(e=>e.id).sort().join('|');if(d.elements.map(e=>e.id).sort().join('|')!==expected)throw Error('Element IDs differ from baseline');for(const e of d.elements){if(typeof e.text!=='string'||e.text.length>128||!Number.isInteger(e.x)||!Number.isInteger(e.y)||e.x<0||e.x>319||e.y<0||e.y>239||![1,2,3,4].includes(e.size)||!/^#[0-9a-f]{6}$/i.test(e.color)||!['left','right','center'].includes(e.align))throw Error('Invalid element '+e.id)}elements=d.elements;plugin=d.plugin||'SYSTEM';run=d.run||'idle';gps=d.gps||'fix';$('page').value=plugin;$('runstate').value=run;$('gps').value=gps;selected='operator.title';refresh()}catch(err){alert('Import failed: '+err.message)}ev.target.value=''};
+$('reset').onclick=()=>{if(!confirm('Reset all edits to firmware-derived baseline?'))return;elements=structuredClone(baseline);plugin='SYSTEM';run='idle';gps='fix';$('page').value=plugin;$('runstate').value=run;$('gps').value=gps;selected='operator.title';refresh()};
+refresh();
+</script></body></html>
