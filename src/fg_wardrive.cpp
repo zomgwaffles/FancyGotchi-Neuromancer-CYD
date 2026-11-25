@@ -1,6 +1,8 @@
 #include "fg_wardrive.h"
 #include "fg_gps.h"
 #include "fg_touch.h"
+#include "fg_apdb.h"
+#include <Preferences.h>
 #include <SD.h>
 #include <SPI.h>
 #include <math.h>
@@ -20,6 +22,31 @@ size_t savedCount=0;
 char realPath[32]="";
 constexpr uint32_t LOG_INTERVAL_MS=5000;
 constexpr uint32_t REPEAT_BSSID_MS=60000;
+constexpr uint32_t CHECKPOINT_MS=60000;
+uint32_t runAPBase=0,lastLifetimeCheckpoint=0;
+uint64_t lifetimeBaseMs=0;
+struct LifetimeRecord { uint64_t elapsedMs; uint32_t runs; uint32_t version; };
+void saveLifetime(){
+  Preferences p;
+  const LifetimeRecord r={st.lifetimeElapsedMs,st.lifetimeRuns,1};
+  if(!p.begin("fg-run-stats",false)){Serial.println("[WARDRIVE] lifetime NVS open failed");return;}
+  if(p.putBytes("stats",&r,sizeof(r))!=sizeof(r))Serial.println("[WARDRIVE] lifetime NVS write failed");
+  p.end();
+}
+void loadLifetime(){
+  Preferences p; LifetimeRecord r{};
+  if(p.begin("fg-run-stats",true)){
+    if(p.getBytesLength("stats")==sizeof(r) && p.getBytes("stats",&r,sizeof(r))==sizeof(r) && r.version==1){st.lifetimeElapsedMs=r.elapsedMs;st.lifetimeRuns=r.runs;}
+    p.end();
+  }
+  lifetimeBaseMs=st.lifetimeElapsedMs;
+}
+void updateRun(uint32_t now,bool checkpoint){
+  st.elapsedMs=(uint32_t)(now-started);
+  st.newAPs=FGAPDB::status().newThisBoot-runAPBase;
+  st.lifetimeElapsedMs=lifetimeBaseMs+st.elapsedMs;
+  if(checkpoint && (uint32_t)(now-lastLifetimeCheckpoint)>=CHECKPOINT_MS){saveLifetime();lastLifetimeCheckpoint=now;}
+}
 
 void error(const char*why) {
   ++st.errors;
@@ -120,6 +147,7 @@ bool realRows(const FGNmea::Fix &gps){
       (int)ap.rssi,gps.latitude,gps.longitude,altitude);
     if(!f.println(row)){allOk=false;error("real write");break;}
     ++st.observations;
+    ++st.realObservations;
     if(ix<0){
       if(savedCount<128)ix=(int)savedCount++;
       else ix=(int)(st.observations%128); // ring replaces oldest registry slot
@@ -132,6 +160,7 @@ bool realRows(const FGNmea::Fix &gps){
 namespace FGWardrive {
 void begin(){
   st=Status{};
+  loadLifetime();
   Serial.println("[WARDRIVE] V0.14 GPS UART on GPIO35; WiGLE real logging requires valid GPS fix");
   Serial.println("[WARDRIVE] Simulation stays in /NEURO_SIM.CSV; real WiGLE requires valid GPS UTC+fix");
 }
@@ -147,8 +176,10 @@ void toggleSimulation(){
 }
 void toggleRealSession(){
   if(st.logging){
-    st.elapsedMs=(uint32_t)(millis()-started);
+    updateRun(millis(),false);
     st.logging=false;
+    ++st.lifetimeRuns;
+    saveLifetime();
     Serial.printf("[WARDRIVE] REAL SESSION STOPPED file=%s observations=%lu errors=%lu\n",
       realPath,(unsigned long)st.observations,(unsigned long)st.errors);
     return;
@@ -159,7 +190,9 @@ void toggleRealSession(){
     Serial.println("[WARDRIVE] REAL SESSION BLOCKED: SD unavailable or filename allocation failed");
     return;
   }
-  st.logging=true;started=millis();st.elapsedMs=0;lastRealWrite=0;st.observations=0;savedCount=0;
+  st.logging=true;started=millis();st.elapsedMs=0;lastRealWrite=0;st.observations=0;st.realObservations=0;st.newAPs=0;savedCount=0;
+  runAPBase=FGAPDB::status().newThisBoot;
+  lifetimeBaseMs=st.lifetimeElapsedMs;lastLifetimeCheckpoint=started;
   Serial.printf("[WARDRIVE] REAL SESSION STARTED path=%s gps=%s\n",realPath,FGGps::hasFreshFix()?"FIX":"WAITING");
 }
 void tick(const FGSnapshot& radio){
@@ -180,7 +213,7 @@ void tick(const FGSnapshot& radio){
   if(fresh){st.latitude=gps.latitude;st.longitude=gps.longitude;}
   else {st.latitude=0;st.longitude=0;}
   if(!st.logging)return;
-  st.elapsedMs=(uint32_t)(millis()-started);
+  updateRun(millis(),true);
   if(!fresh)return; // Logging pauses on loss of fix: NEVER write stale GPS.
   uint32_t now=millis();
   if(lastRealWrite && (uint32_t)(now-lastRealWrite)<LOG_INTERVAL_MS)return;
