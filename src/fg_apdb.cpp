@@ -8,6 +8,9 @@
 #include <SPI.h>
 #include <cstring>
 #include <cstdio>
+#if __has_include("fg_intel_local.h")
+#include "fg_intel_local.h"
+#endif
 #ifndef FG_INTEL_AUTHORIZED_BSSID
 #define FG_INTEL_AUTHORIZED_BSSID ""
 #endif
@@ -38,6 +41,7 @@ struct IntelPending { uint8_t mac[6]; uint8_t level; uint32_t since; };
 IntelPending intelQueue[INTEL_QUEUE]={};
 size_t intelCount=0;
 uint32_t lastIntelTry=0;
+uint8_t scopeMac[6]={};
 
 uint32_t bucket(const uint8_t mac[6]) {
   uint32_t h=2166136261UL;
@@ -227,13 +231,19 @@ bool commit(File& db,File& idx,const FGAccessPoint& ap) {
 }
 }
 namespace FGAPDB {
-void begin(){lastRetry=millis()-BACKOFF_MS;initialized=false;st.intelReady=false;intelCount=0;lastIntelTry=millis()-INTEL_RETRY_MS;}
-bool intelAuthorized(const uint8_t bssid[6]){
+void begin(){
+  lastRetry=millis()-BACKOFF_MS;initialized=false;st.intelReady=false;intelCount=0;lastIntelTry=millis()-INTEL_RETRY_MS;
   unsigned v[6]={};char extra=0;
-  if(!bssid || sscanf(FG_INTEL_AUTHORIZED_BSSID,"%2x:%2x:%2x:%2x:%2x:%2x%c",
-      &v[0],&v[1],&v[2],&v[3],&v[4],&v[5],&extra)!=6)return false;
-  for(unsigned i=0;i<6;++i)if(v[i]!=bssid[i])return false;
-  return true;
+  const char* scope=FG_INTEL_AUTHORIZED_BSSID;
+  st.intelScopeConfigured=strlen(scope)==17 &&
+    sscanf(scope,"%2x:%2x:%2x:%2x:%2x:%2x%c",&v[0],&v[1],&v[2],&v[3],&v[4],&v[5],&extra)==6;
+  uint8_t nonzero=0;
+  for(unsigned i=0;i<6;++i){scopeMac[i]=(uint8_t)v[i];nonzero|=scopeMac[i];}
+  st.intelScopeConfigured=st.intelScopeConfigured && nonzero && !(scopeMac[0]&1);
+  Serial.println(st.intelScopeConfigured?"[APINTEL] authorized test AP configured":"[APINTEL] AP discovery only; capture scope not configured");
+}
+bool intelAuthorized(const uint8_t bssid[6]){
+  return st.intelScopeConfigured && bssid && !memcmp(bssid,scopeMac,6);
 }
 void observeIntel(const uint8_t bssid[6],uint8_t level){
   if(level<1 || level>4 || !intelAuthorized(bssid))return;
