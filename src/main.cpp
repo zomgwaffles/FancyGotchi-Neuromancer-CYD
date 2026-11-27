@@ -137,7 +137,7 @@ static char displayedTransmission[48] = {};
 static uint32_t displayedFrames = UINT32_MAX;
 static uint32_t lastPluginPaint = 0;
 static uint8_t displayedPage = 255;
-static uint8_t gridPage = 0; // RUN, OVERALL, HANDSHAKES, SAT LINK, SCANNER, STORAGE
+static uint8_t gridPage = 0; // RUN, OVERALL, HANDSHAKES, SAT LINK, SCANNER, STORAGE, AP INTEL
 static uint8_t displayedGridPage = 255;
 static uint32_t lastGridPaint = 0;
 static char displayedLine1[32] = {};
@@ -407,7 +407,7 @@ static void renderChanged() {
   // Page-specific live values; each statistic has an independent layout ID.
   if(displayedGridPage!=gridPage || (uint32_t)(millis()-lastGridPaint)>=1000UL) {
     if(displayedGridPage!=gridPage){
-      for(unsigned i=0;i<LT_COUNT;++i)if(L_TEXT[i].page>=0 && L_TEXT[i].page<6)clearLayoutText((LayoutTextId)i);
+      for(unsigned i=0;i<LT_COUNT;++i)if(L_TEXT[i].page>=0 && L_TEXT[i].page<7)clearLayoutText((LayoutTextId)i);
     }
     const auto hs=FGHandshake::status();
     const auto sd=FGStorage::snapshot();
@@ -462,13 +462,23 @@ static void renderChanged() {
         drawLayoutFormat(LT_rf_radio_frames,"FRAMES : %lu",(unsigned long)state.frames);
         drawLayoutFormat(LT_rf_radio_drop,"DROP : %lu",(unsigned long)state.dropped);
         break;
-      default:
+      case 5:
         drawLayoutText(LT_rf_storage_name);
         drawLayoutFormat(LT_rf_storage_sd,"SD : %s",hudSDStatus(sd,db));
         drawLayoutFormat(LT_rf_storage_log,"LOG : %s",sd.enabled?"ON":"OFF");
         drawLayoutFormat(LT_rf_storage_saved,"SAVED : %lu",(unsigned long)sd.saved);
         drawLayoutFormat(LT_rf_storage_errors,"ERRORS : %lu",(unsigned long)sd.errors);
         break;
+      case 6: {
+        drawLayoutText(LT_rf_intel_name);
+        const LayoutTextId ids[]={LT_rf_intel_l0,LT_rf_intel_l1,LT_rf_intel_l2,LT_rf_intel_l3,LT_rf_intel_l4};
+        for(unsigned i=0;i<5;++i){
+          if(db.intelReady)drawLayoutFormat(ids[i],"L%u : %lu",i,(unsigned long)db.intelLevels[i]);
+          else drawLayoutFormat(ids[i],"L%u : --",i);
+        }
+        drawLayoutText(LT_rf_intel_state,db.intelFault?"INTEL ERR":db.intelReady?"READY":"LOADING");
+        break;
+      }
     }
     displayedGridPage=gridPage;lastGridPaint=millis();
   }
@@ -528,7 +538,7 @@ static void renderChanged() {
   drawLayoutText(LT_footer_message,transmission,messageLimit);
   if(displayedPage!=FGPlugins::page() || (uint32_t)(millis()-lastPluginPaint)>=1000UL){
     const FGPluginView view=FGPlugins::render(state);
-    if(displayedPage!=FGPlugins::page())for(unsigned i=0;i<LT_COUNT;++i)if(L_TEXT[i].page>=6)clearLayoutText((LayoutTextId)i);
+    if(displayedPage!=FGPlugins::page())for(unsigned i=0;i<LT_COUNT;++i)if(L_TEXT[i].page>=7)clearLayoutText((LayoutTextId)i);
     switch(FGPlugins::page()) {
       case 0:
         drawLayoutText(LT_mods_radio_name);
@@ -744,6 +754,7 @@ void setup() {
   bootLine("SAT LINK / RECEIVER INIT");
   FGWardrive::begin();
   FGAPDB::begin();
+  FGHandshake::setIntelObserver(FGAPDB::observeIntel);
   FGRunIntel::begin();
   FGFiles::begin();
   FGUpload::begin();
@@ -1045,7 +1056,7 @@ void loop() {
       if(tx>=L_BUTTON.x&&tx<L_BUTTON.x+L_BUTTON.w&&ty>=L_BUTTON.y&&ty<L_BUTTON.y+L_BUTTON.h)
         FGWardrive::toggleRealSession();
       else if(tx>=L_RF.x&&tx<L_RF.x+L_RF.w&&ty>=L_RF.y&&ty<L_RF.y+L_RF.h){
-        gridPage=(gridPage+1)%6;displayedGridPage=255;
+        gridPage=(gridPage+1)%7;displayedGridPage=255;
       }else if(tx>=L_MODS.x&&tx<L_MODS.x+L_MODS.w&&ty>=L_MODS.y&&ty<L_MODS.y+L_MODS.h)
         FGPlugins::next();
     }
