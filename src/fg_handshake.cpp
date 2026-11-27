@@ -13,6 +13,7 @@ struct Exchange {
 };
 Exchange slots[SLOT_COUNT] = {};
 FGHandshake::Status counts;
+FGHandshake::IntelObserver intelObserver=nullptr;
 uint8_t pending[6] = {};
 bool hasPending=false;
 inline uint16_t be16(const uint8_t*p) {return (uint16_t(p[0])<<8)|p[1];}
@@ -57,6 +58,7 @@ bool parse(const uint8_t* f,size_t n,KeyPacket &out) {
 namespace FGHandshake {
 void reset(){for(auto &s:slots)s={};counts={};hasPending=false;}
 Status status(){return counts;}
+void setIntelObserver(IntelObserver observer){intelObserver=observer;}
 bool takeCompleted(uint8_t ap[6]){
   if(!hasPending || !ap)return false;
   memcpy(ap,pending,6);hasPending=false;return true;
@@ -67,6 +69,7 @@ void acceptSaved(const uint8_t*bytes,size_t len,size_t originalLen,uint32_t rece
   KeyPacket p{};
   if(!parse(bytes,len,p)){++counts.rejected;return;}
   ++counts.eapolKey;
+  if(intelObserver)intelObserver(p.ap,1);
   Exchange* slot=nullptr;
   for(auto &s:slots) {
     if(s.flags && uint32_t(receivedMs-s.first)<=WINDOW_MS &&
@@ -96,6 +99,13 @@ void acceptSaved(const uint8_t*bytes,size_t len,size_t originalLen,uint32_t rece
     case 4:
       if((slot->flags&7)!=7 || p.replay!=slot->replay34) {++counts.partial;return;}
       slot->flags|=8;break;
+  }
+  // Metadata only: report the highest correlated structural progress in
+  // this exchange. The receiver enforces authorization and persistence.
+  if(intelObserver){
+    uint8_t level=0;
+    for(uint8_t i=0;i<4;++i)if(slot->flags&(1U<<i))++level;
+    if(level>1)intelObserver(p.ap,level);
   }
   if(slot->flags==15 && !slot->emitted) {
     slot->emitted=true; ++counts.complete;
