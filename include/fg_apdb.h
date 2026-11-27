@@ -10,6 +10,7 @@ struct Status {
   uint32_t queueDrops=0;
   uint32_t intelLevels[5]={};
   uint32_t intelDrops=0;
+  bool intelScopeConfigured=false;
   bool intelReady=false;
   bool intelFault=false;
   bool mounted=false;
