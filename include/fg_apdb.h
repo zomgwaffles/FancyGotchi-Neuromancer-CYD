@@ -8,10 +8,17 @@ struct Status {
   uint32_t openNewThisBoot=0;
   uint32_t ioErrors=0;
   uint32_t queueDrops=0;
+  uint32_t intelLevels[5]={};
+  uint32_t intelDrops=0;
+  bool intelReady=false;
+  bool intelFault=false;
   bool mounted=false;
   bool fault=false;
 };
 void begin();
 void tick();
+// Main-loop only; non-authorized BSSIDs are ignored.
+void observeIntel(const uint8_t bssid[6], uint8_t level);
+bool intelAuthorized(const uint8_t bssid[6]);
 Status status();
 }
