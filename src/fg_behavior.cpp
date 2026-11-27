@@ -2,6 +2,7 @@
 #include "fg_apdb.h"
 #include "fg_storage.h"
 #include "fg_wardrive.h"
+#include "fg_intrusion.h"
 #include <cstring>
 #include <cstdio>
 #include <esp_system.h>
@@ -12,6 +13,7 @@ constexpr uint32_t GRIN_BLINK_MS = 3000UL;
 constexpr uint32_t GRIN_HOLD_MS = 500UL;
 constexpr uint32_t START_SMILE_MS = 750UL;
 constexpr uint32_t LOOK_MS = 1100UL;   // original Neuromancer LINE_SECONDS
+constexpr uint32_t GLOBAL_GAP_MS = 15000UL;
 constexpr uint8_t QUEUE_MAX = 3;       // original Neuromancer QUEUE_MAX
 constexpr uint32_t QUIET_AFTER_MS = 45000UL;
 constexpr uint32_t SLEEP_AFTER_MS = 180000UL;
@@ -25,6 +27,9 @@ uint8_t pendingCount=0;
 char displayed[48] = {};
 const char* portrait="awake";
 uint32_t shownAt=0;
+uint32_t lastFault[2]={}, lastStorageRecovery=0,lastOverload=0,lastIce=0;
+uint32_t takeoverEndedAt=0;
+bool takeoverSeen=false, postTakeover=false;
 uint32_t lastFrameAt=0;
 uint32_t lastDiscoveryAt=0;
 uint32_t lastQuietMessageAt=0;
@@ -90,22 +95,25 @@ constexpr const char* happyLines[]={"The Sprawl is singing.","Pure cyberspace, c
 constexpr const char* grinLines[]={"New run on the grid.","Chiba, here we come.","Let's ride the matrix.","Time to jack in, cowboy."};
 constexpr const char* brokenLines[]={"That went badly.","Flatlined in the Sprawl.","My deck's gone dark.","Get me out of simstim."};
 
-void enqueue(const char* s,uint8_t priority=1) {
-  if(!s || !*s) return;
-  for(uint8_t i=0;i<pendingCount;++i) if(strcmp(queue[i].text,s)==0)return;
-  if(!pendingCount && strcmp(displayed,s)==0 && priority<4)return;
+bool enqueue(const char* s,uint8_t priority=1) {
+  const uint32_t now=millis();
+  if(priority<4 && (FGIntrusion::active() || takeoverSeen || (postTakeover && !due(now,takeoverEndedAt,GLOBAL_GAP_MS)) || (displayed[0] && !due(now,shownAt,GLOBAL_GAP_MS)) || pendingCount)) return false;
+  if(!s || !*s) return false;
+  for(uint8_t i=0;i<pendingCount;++i) if(strcmp(queue[i].text,s)==0)return false;
+  if(strcmp(displayed,s)==0)return false;
   if(pendingCount==QUEUE_MAX){
-    if(priority<queue[pendingCount-1].priority)return;
+    if(priority<queue[pendingCount-1].priority)return false;
     --pendingCount;
   }
   uint8_t pos=pendingCount;
   while(pos && queue[pos-1].priority<priority){queue[pos]=queue[pos-1];--pos;}
   queue[pos]={s,priority};++pendingCount;
   Serial.printf("[BEHAVIOR] queued=%s depth=%u\n",s,(unsigned)pendingCount);
+  return true;
 }
 void stepDisplay(uint32_t now) {
   if(!pendingCount) return;
-  if(displayed[0] && queue[0].priority<4 && (uint32_t)(now-shownAt)<LINE_MS) return;
+  if(displayed[0] && queue[0].priority<4 && !due(now,shownAt,GLOBAL_GAP_MS)) return;
   const char* s=queue[0].text;
   for(uint8_t i=1;i<pendingCount;i++) queue[i-1]=queue[i];
   --pendingCount;
@@ -119,13 +127,15 @@ namespace FGBehavior {
 void begin(){
   pendingCount=0; displayed[0]='\0'; portrait="awake";
   uint32_t now=millis();
+  lastFault[0]=lastFault[1]=lastStorageRecovery=lastOverload=lastIce=now-60000UL;
+  takeoverSeen=postTakeover=false;
   lastOperatorAt=lastRunNewAt=now; sleeping=false;dryState=0;iceUntil=0;
   lastFrameAt=now; lastDiscoveryAt=now; shownAt=now-LINE_MS;
   startupUntil=now+3000UL;
   bucketAt=now;bucketIndex=0;rateTotal=0;memset(rateBuckets,0,sizeof(rateBuckets));
   lastNew=0;lastOpen=0;genericPending=0;
   lastArchitecture=now-120000UL;lastHeavy=now-60000UL;lastExtreme=now-60000UL;
-  lastOpenNotice=now-30000UL;lastGeneric=now-30000UL;
+  lastOpenNotice=now-60000UL;lastGeneric=now-30000UL;
   initialized=false; priorRunning=false;
   priorGridRunning=false; grinUntil=0; smileUntil=0; lookUntil=0;
   nextLookAt=now+12000UL;
@@ -134,14 +144,21 @@ void begin(){
 }
 void operatorActivity(){lastOperatorAt=millis();}
 void faultCompleted(bool storage){
-  if(storage){storagePulseUntil=millis()+5500UL;enqueue(choose(storageLines),4);}
-  else {dropPulseUntil=millis()+5500UL;enqueue("Black ICE. I feel it.",4);}
+  const uint32_t now=millis();
+  if(storage) storagePulseUntil=now+5500UL;
+  else dropPulseUntil=now+5500UL;
+  const unsigned i=storage?1:0;
+  if(due(now,lastFault[i],60000UL) && enqueue(storage?choose(storageLines):"Black ICE. I feel it.",4)) lastFault[i]=now;
 }
-void storageRecovered(){enqueue("Deck's back online.",3);}
-void packetOverload(){dropPulseUntil=millis()+5500UL;enqueue(choose(overloadLines),3);}
-void iceCompleted(){iceUntil=millis()+6000UL;enqueue(choose(iceLines),3);}
+void storageRecovered(){const auto now=millis();if(due(now,lastStorageRecovery,60000UL) && enqueue("Deck's back online.",3))lastStorageRecovery=now;}
+void packetOverload(){const auto now=millis();dropPulseUntil=now+5500UL;if(due(now,lastOverload,60000UL) && enqueue(choose(overloadLines),3))lastOverload=now;}
+void iceCompleted(){const auto now=millis();iceUntil=now+6000UL;if(due(now,lastIce,60000UL) && enqueue(choose(iceLines),3))lastIce=now;}
 void update(const FGSnapshot& s, bool presentationAllowed){
   const uint32_t now=millis();
+  const bool takeover=FGIntrusion::active();
+  if(takeover){takeoverSeen=true;pendingCount=0;}
+  else if(takeoverSeen){takeoverSeen=false;postTakeover=true;takeoverEndedAt=now;}
+  if(postTakeover && due(now,takeoverEndedAt,GLOBAL_GAP_MS))postTakeover=false;
   if(!initialized){
     lastFrames=s.frames; lastUnique=s.discoveries; lastDrops=s.dropped;
     lastEapol=s.eapolObserved;
@@ -175,7 +192,7 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   if(s.running && s.activeAPs>=50 && due(now,lastArchitecture,120000UL)){
     enqueue("Curious architecture.",2);lastArchitecture=now;
   }
-  if(openDelta && due(now,lastOpenNotice,30000UL)){
+  if(openDelta && due(now,lastOpenNotice,60000UL)){
     enqueue("Free the data.",2);lastOpenNotice=now;
   }
   if(rateTotal<400 && genericPending>=10 && delta && due(now,lastGeneric,30000UL)){
@@ -203,7 +220,7 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   previousRunNew=run.newAPs;
   if(gridRunning && !priorGridRunning) {
     pendingCount=0; // discard stale idle dialogue at the session boundary
-    enqueue(choose(grinLines),4);
+    enqueue(choose(grinLines),2);
     lastRunNewAt=now;dryState=0;lastSadAt=now-120000UL;lastLonelyAt=now-180000UL;
     lastRunDialogueAt=now;
     grinBlinkStart=now;
@@ -214,7 +231,7 @@ void update(const FGSnapshot& s, bool presentationAllowed){
     Serial.println("[BEHAVIOR] GRID_START blink=3000ms grin_hold=500ms smile=750ms");
   } else if(!gridRunning && priorGridRunning) {
     pendingCount=0;
-    enqueue("Good hunting, cowboy.",4);
+    enqueue("Good hunting, cowboy.",2);
     grinUntil=0;
     smileUntil=0;
     lookUntil=0;
@@ -233,7 +250,7 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   }else dryState=0;
   // A running session deserves occasional context even when discovery thresholds
   // are not reached. Never claim captures or discoveries that did not occur.
-  if(gridRunning && s.running && !dryState && due(now,lastRunDialogueAt,20000UL) && !pendingCount){
+  if(gridRunning && s.running && !dryState && due(now,lastRunDialogueAt,30000UL) && !pendingCount){
     enqueue(strcmp(displayed,scanningLines[0])==0 ? scanningLines[2] : scanningLines[0]);
     lastRunDialogueAt=now;
   }
@@ -272,7 +289,7 @@ void update(const FGSnapshot& s, bool presentationAllowed){
     lastBurstMessageAt=now;
   }
   // Don't consume pending lines while a takeover obscures the footer.
-  if(presentationAllowed) stepDisplay(now);
+  if(presentationAllowed && !takeover && (!postTakeover || (pendingCount && queue[0].priority>=4))) stepDisplay(now);
 }
 const char* face(){return portrait;}
 bool grinBlinkInverse(){
