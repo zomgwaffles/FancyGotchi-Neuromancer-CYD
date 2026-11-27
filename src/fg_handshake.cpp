@@ -14,6 +14,7 @@ struct Exchange {
 Exchange slots[SLOT_COUNT] = {};
 FGHandshake::Status counts;
 FGHandshake::IntelObserver intelObserver=nullptr;
+FGHandshake::CaptureScope captureScope=nullptr;
 uint8_t pending[6] = {};
 bool hasPending=false;
 inline uint16_t be16(const uint8_t*p) {return (uint16_t(p[0])<<8)|p[1];}
@@ -59,6 +60,11 @@ namespace FGHandshake {
 void reset(){for(auto &s:slots)s={};counts={};hasPending=false;}
 Status status(){return counts;}
 void setIntelObserver(IntelObserver observer){intelObserver=observer;}
+void setCaptureScope(CaptureScope scope){captureScope=scope;}
+bool captureAllowed(const uint8_t* bytes,size_t len,size_t originalLen){
+  KeyPacket p{};
+  return captureScope && len==originalLen && parse(bytes,len,p) && captureScope(p.ap);
+}
 bool takeCompleted(uint8_t ap[6]){
   if(!hasPending || !ap)return false;
   memcpy(ap,pending,6);hasPending=false;return true;
