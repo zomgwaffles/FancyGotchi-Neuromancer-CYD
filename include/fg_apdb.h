@@ -21,5 +21,7 @@ void tick();
 // Main-loop only; non-authorized BSSIDs are ignored.
 void observeIntel(const uint8_t bssid[6], uint8_t level);
 bool intelAuthorized(const uint8_t bssid[6]);
+struct BrowserRow { char ssid[33]; uint8_t bssid[6]; int8_t rssi; uint8_t channel; uint8_t level; };
+bool browse(uint32_t offset, BrowserRow* out, size_t capacity, size_t& count, uint32_t& total);
 Status status();
 }
