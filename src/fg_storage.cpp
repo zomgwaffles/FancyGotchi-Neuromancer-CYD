@@ -109,7 +109,12 @@ void tick(){
   if((uint32_t)(now-lastWrite)<(pendingCount?RETRY_GAP_MS:WRITE_GAP_MS))return;
   lastWrite=now;
   if(!pendingCount){
-    while(pendingCount<BATCH_LIMIT && FGCore::popSample(pending[pendingCount]))++pendingCount;
+    // Bounded work; do not write samples outside the explicitly authorized AP.
+    for(unsigned i=0;i<12 && pendingCount<BATCH_LIMIT && FGCore::popSample(pending[pendingCount]);++i){
+      const auto& f=pending[pendingCount];
+      if(f.savedLength<=FG_CAPTURE_SNAPLEN && FGHandshake::captureAllowed(f.frame,f.savedLength,f.originalLength))++pendingCount;
+      else ++stats.filteredByScope;
+    }
   }
   if(!pendingCount)return;
   ++stats.attempts;
