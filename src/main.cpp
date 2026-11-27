@@ -476,7 +476,7 @@ static void renderChanged() {
           if(db.intelReady)drawLayoutFormat(ids[i],"L%u : %lu",i,(unsigned long)db.intelLevels[i]);
           else drawLayoutFormat(ids[i],"L%u : --",i);
         }
-        drawLayoutText(LT_rf_intel_state,db.intelFault?"INTEL ERR":db.intelReady?"READY":"LOADING");
+        drawLayoutText(LT_rf_intel_state,db.intelFault?"INTEL ERR":!db.intelReady?"LOADING":db.intelScopeConfigured?"READY":"AP ONLY");
         break;
       }
     }
@@ -755,6 +755,7 @@ void setup() {
   FGWardrive::begin();
   FGAPDB::begin();
   FGHandshake::setIntelObserver(FGAPDB::observeIntel);
+  FGHandshake::setCaptureScope(FGAPDB::intelAuthorized);
   FGRunIntel::begin();
   FGFiles::begin();
   FGUpload::begin();
