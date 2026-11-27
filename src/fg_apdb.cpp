@@ -7,6 +7,10 @@
 #include <SD.h>
 #include <SPI.h>
 #include <cstring>
+#include <cstdio>
+#ifndef FG_INTEL_AUTHORIZED_BSSID
+#define FG_INTEL_AUTHORIZED_BSSID ""
+#endif
 
 namespace {
 constexpr uint32_t MAGIC=0x4E415031UL; // NAP1
@@ -27,6 +31,13 @@ FGAPDB::Status st{};
 uint32_t lastRetry=0;
 bool initialized=false;
 uint32_t entries=0;
+constexpr char INTEL[]="/NEURO.INT1";
+constexpr uint32_t INTEL_RETRY_MS=1000;
+constexpr size_t INTEL_QUEUE=16;
+struct IntelPending { uint8_t mac[6]; uint8_t level; uint32_t since; };
+IntelPending intelQueue[INTEL_QUEUE]={};
+size_t intelCount=0;
+uint32_t lastIntelTry=0;
 
 uint32_t bucket(const uint8_t mac[6]) {
   uint32_t h=2166136261UL;
@@ -91,6 +102,93 @@ bool initialize(File& db,File& idx) {
   return true;
 }
 
+// One encoded byte per stable, one-based AP record number. Missing tail
+// bytes are implicit L0. Existing APS/IDX formats remain untouched.
+bool loadIntel(File& f){
+  uint32_t counts[5]={};
+  const size_t size=f.size();
+  if(size>entries)return false;
+  if(size && !f.seek(0))return false;
+  uint8_t block[256];
+  size_t left=size;
+  while(left){
+    const size_t n=left<sizeof(block)?left:sizeof(block);
+    if(f.read(block,n)!=n)return false;
+    for(size_t i=0;i<n;++i){
+      const uint8_t b=block[i];
+      if(b==0)++counts[0];
+      else if(b>=0xA1 && b<=0xA4)++counts[b-0xA0];
+      else return false; // preserve invalid file, never silently reset
+    }
+    left-=n;
+  }
+  counts[0]+=entries-size;
+  memcpy(st.intelLevels,counts,sizeof(counts));
+  st.intelReady=true;st.intelFault=false;
+  return true;
+}
+bool findRecord(File& db,File& idx,const uint8_t mac[6],uint32_t& cursor){
+  if(!readAt(idx,sizeof(Header)+4*bucket(mac),&cursor,4))return false;
+  uint32_t hops=0;
+  while(cursor){
+    if(cursor>entries || ++hops>entries)return false;
+    Record r{};
+    if(!readAt(db,(cursor-1)*sizeof(Record),&r,sizeof(r)))return false;
+    if(!memcmp(r.mac,mac,6))return true;
+    cursor=r.previous;
+  }
+  return true;
+}
+bool promoteIntel(File& f,uint32_t record,uint8_t level){
+  if(!record || record>entries || level<1 || level>4)return false;
+  const uint32_t off=record-1;
+  uint8_t old=0;
+  if(off<f.size()){
+    if(!readAt(f,off,&old,1))return false;
+    if(old && (old<0xA1 || old>0xA4))return false;
+  }
+  const uint8_t oldLevel=old?old-0xA0:0;
+  if(oldLevel>=level)return true;
+  if(!st.intelLevels[oldLevel])return false;
+  if(off>=f.size()){
+    size_t gap=off-f.size();
+    uint8_t zeros[256]={};
+    if(!f.seek(f.size()))return false;
+    while(gap){
+      const size_t n=gap<sizeof(zeros)?gap:sizeof(zeros);
+      if(f.write(zeros,n)!=n)return false;
+      gap-=n;
+    }
+  }
+  const uint8_t encoded=0xA0+level;
+  if(!writeAt(f,off,&encoded,1))return false;
+  f.flush();
+  uint8_t check=0;
+  if(!readAt(f,off,&check,1) || check!=encoded)return false;
+  --st.intelLevels[oldLevel];++st.intelLevels[level];
+  return true;
+}
+void serviceIntel(File& db,File& idx,uint32_t now){
+  lastIntelTry=now;
+  const bool exists=SD.exists(INTEL);
+  File f=SD.open(INTEL,exists?"r+":"w+");
+  bool good=bool(f);
+  if(good && !st.intelReady)good=loadIntel(f);
+  if(good){
+    size_t i=0;
+    while(i<intelCount){
+      uint32_t record=0;
+      if(!findRecord(db,idx,intelQueue[i].mac,record)){good=false;break;}
+      if(!record && uint32_t(now-intelQueue[i].since)<30000UL){++i;continue;}
+      if(record && !promoteIntel(f,record,intelQueue[i].level)){good=false;break;}
+      if(!record)++st.intelDrops;
+      for(size_t j=i+1;j<intelCount;++j)intelQueue[j-1]=intelQueue[j];
+      --intelCount;
+    }
+  }
+  if(f)f.close();
+  if(!good){st.intelReady=false;st.intelFault=true;Serial.println("[APINTEL] metadata unavailable; existing AP records retained");}
+}
 bool commit(File& db,File& idx,const FGAccessPoint& ap) {
   const uint32_t off=sizeof(Header)+4*bucket(ap.bssid);
   uint32_t head=0;
@@ -119,6 +217,7 @@ bool commit(File& db,File& idx,const FGAccessPoint& ap) {
   if(!writeAt(idx,0,&h,sizeof(h)))return false;
   idx.flush();
   entries=newHead;
+  if(st.intelReady)++st.intelLevels[0];
   ++st.newThisBoot;
   if(ap.openNetwork) ++st.openNewThisBoot;
   st.uniqueCommitted=entries;st.recordsCommitted=entries;
@@ -128,29 +227,50 @@ bool commit(File& db,File& idx,const FGAccessPoint& ap) {
 }
 }
 namespace FGAPDB {
-void begin(){lastRetry=millis()-BACKOFF_MS;initialized=false;}
+void begin(){lastRetry=millis()-BACKOFF_MS;initialized=false;st.intelReady=false;intelCount=0;lastIntelTry=millis()-INTEL_RETRY_MS;}
+bool intelAuthorized(const uint8_t bssid[6]){
+  unsigned v[6]={};char extra=0;
+  if(!bssid || sscanf(FG_INTEL_AUTHORIZED_BSSID,"%2x:%2x:%2x:%2x:%2x:%2x%c",
+      &v[0],&v[1],&v[2],&v[3],&v[4],&v[5],&extra)!=6)return false;
+  for(unsigned i=0;i<6;++i)if(v[i]!=bssid[i])return false;
+  return true;
+}
+void observeIntel(const uint8_t bssid[6],uint8_t level){
+  if(level<1 || level>4 || !intelAuthorized(bssid))return;
+  for(size_t i=0;i<intelCount;++i){
+    if(!memcmp(intelQueue[i].mac,bssid,6)){
+      if(level>intelQueue[i].level)intelQueue[i].level=level;
+      return;
+    }
+  }
+  if(intelCount==INTEL_QUEUE){++st.intelDrops;return;}
+  IntelPending& p=intelQueue[intelCount++];
+  memcpy(p.mac,bssid,6);p.level=level;p.since=millis();
+}
 Status status(){st.queueDrops=FGCore::snapshot().apPersistenceDrops;return st;}
 void tick(){
   FGAccessPoint pending{};
-  if(initialized && !FGCore::peekDiscoveredAP(pending))return;
   const uint32_t now=millis();
+  const bool intelDue=(!st.intelReady || intelCount) && uint32_t(now-lastIntelTry)>=INTEL_RETRY_MS;
+  if(initialized && !FGCore::peekDiscoveredAP(pending) && !intelDue)return;
   if(!initialized && (uint32_t)(now-lastRetry)<BACKOFF_MS)return;
   lastRetry=now;
-  if(!openCard()){++st.ioErrors;st.fault=true;initialized=false;return;}
+  if(!openCard()){++st.ioErrors;st.fault=true;initialized=false;st.intelReady=false;return;}
   File db=SD.open(DATA,"r+");
   if(!db)db=SD.open(DATA,"w+");
   File idx=SD.open(INDEX,"r+");
   if(!idx)idx=SD.open(INDEX,"w+");
   bool good=db && idx;
-  if(good && !initialized)good=initialize(db,idx);
+  if(good && !initialized){st.intelReady=false;good=initialize(db,idx);}
   uint32_t processed=0;
   while(good && processed<8 && FGCore::peekDiscoveredAP(pending)) {
     good=commit(db,idx,pending);
     if(good){FGCore::consumeDiscoveredAP();++processed;}
   }
+  if(good && ((!st.intelReady && intelDue) || (intelCount && intelDue)))serviceIntel(db,idx,now);
   if(db)db.close();if(idx)idx.close();closeCard();
   st.fault=!good;
-  if(!good){++st.ioErrors;initialized=false;
+  if(!good){++st.ioErrors;initialized=false;st.intelReady=false;
     Serial.printf("[APDB] I/O error %lu; will retry\n",(unsigned long)st.ioErrors);
   }
 }
