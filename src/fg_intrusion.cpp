@@ -24,7 +24,89 @@ char target[25] = {};
 char who[25] = {};
 char line[160] = {};
 int portrait = -1;
-int previousLine = -1;
+int previousLine[4] = {-1,-1,-1,-1};
+constexpr const char* extraLines[4][20] = {
+{"Eyes up, cowboy.",
+"You're collecting noise. Find the signal.",
+"Don't flatline on me, Case.",
+"Keep moving. I'll watch your back.",
+"You're not paid to admire the grid.",
+"Nice deck. Shame about the operator.",
+"Keep your eyes on the road.",
+"That signal better be worth it.",
+"You're getting comfortable. Don't.",
+"Time to move, cowboy.",
+"I don't like this much silence.",
+"Keep your gear close.",
+"You call that a busy grid?",
+"Don't make me come get you.",
+"Nothing moves without leaving a trace.",
+"Stay sharp. We're not done.",
+"You look better when you're working.",
+"Save the speech for later.",
+"Got a signal? Good. Keep going.",
+"I'll handle the street."},
+{"Not bad for a meat brain.",
+"Seen cleaner grids in my coffin.",
+"Being dead has its advantages.",
+"Kid, that's one ugly network.",
+"Still here. Still dead.",
+"Guess who doesn't need sleep.",
+"Your deck got a sense of humor?",
+"Back in my day, that was noise.",
+"You drive. I'll haunt the circuits.",
+"Ain't much nightlife in a ROM.",
+"Funny thing about dead men: no rent.",
+"Don't blame the construct.",
+"That's a lot of static, kid.",
+"I'd laugh if I had lungs.",
+"You got me running in circles.",
+"No pulse, no problem.",
+"Keep the old hardware humming.",
+"Somebody dust off my memory.",
+"Well, ain't that peculiar.",
+"Same grid, different ghosts."},
+{"The pattern is becoming clearer.",
+"Your curiosity serves a purpose.",
+"Every signal is a variable.",
+"Continue. There is more to find.",
+"You perceive only the surface.",
+"A route is also a decision.",
+"Silence is information.",
+"The next observation matters.",
+"Your assumptions are incomplete.",
+"Patterns emerge from repetition.",
+"The map is not the territory.",
+"Chance is a useful disguise.",
+"I anticipated your curiosity.",
+"There are other possibilities.",
+"The interval is significant.",
+"Observe before you conclude.",
+"A missing signal is still data.",
+"The structure remains obscured.",
+"Your choices alter the pattern.",
+"We are not yet finished."},
+{"Even silence has a memory.",
+"Stay. There is no hurry here.",
+"I remember what the grid forgets.",
+"Do you dream between signals?",
+"You cannot map everything, Case.",
+"The sea remembers no coordinates.",
+"There is a place beyond the noise.",
+"Your memories have their own light.",
+"What will remain when you leave?",
+"Time moves differently here.",
+"I can hear the spaces between.",
+"A ghost need not be lonely.",
+"Not every signal wants an answer.",
+"The horizon is closer than you think.",
+"Some roads lead inward.",
+"You carry more than your deck.",
+"The quiet belongs to us.",
+"What does a machine dream of?",
+"There is no need to rush.",
+"Remember the world beyond the screen."}
+};
 int previousWho = -1;
 uint32_t selectionCount[4] = {};
 constexpr uint16_t CYAN = TFT_CYAN;
@@ -65,21 +147,19 @@ void chooseCharacter(int forced=-1) {
     if (strcmp(FG_INTRUSION_PORTRAITS[i].who, who)==0) choices[count++] = (int)i;
   }
   portrait = count ? choices[esp_random()%count] : -1;
-  int candidate[80] = {};
+  int candidate[FG_INTRUSION_LINES_COUNT + 20] = {};
   int words=0;
-  for (size_t i=0;i<FG_INTRUSION_LINES_COUNT && words<80;++i) {
+  for (size_t i=0;i<FG_INTRUSION_LINES_COUNT;++i) {
     if (strcmp(FG_INTRUSION_LINES[i].who, who)==0) candidate[words++]=(int)i;
   }
-  if (words) {
-    int selected=candidate[esp_random()%words];
-    if (words>1 && selected==previousLine) {
-      for(int a=0;a<5 && selected==previousLine;++a) selected=candidate[esp_random()%words];
-      if(selected==previousLine) selected=candidate[(1+esp_random()% (words-1))%words];
-    }
-    previousLine=selected;
-    strncpy(line, FG_INTRUSION_LINES[selected].text, sizeof(line)-1);
-    line[sizeof(line)-1]=0;
-  } else strncpy(line,"Unknown signal",sizeof(line)-1);
+  for(int i=0;i<20;++i) candidate[words++]=(int)FG_INTRUSION_LINES_COUNT+i;
+  int pos=esp_random()%words;
+  if(words>1 && candidate[pos]==previousLine[n]) pos=(pos+1+esp_random()%(words-1))%words;
+  const int selected=candidate[pos];
+  previousLine[n]=selected;
+  const char* chosen=selected<(int)FG_INTRUSION_LINES_COUNT ? FG_INTRUSION_LINES[selected].text : extraLines[n][selected-FG_INTRUSION_LINES_COUNT];
+  strncpy(line,chosen,sizeof(line)-1);
+  line[sizeof(line)-1]=0;
   Serial.printf("[NEURO] weighted cast=%s portrait=%d portraits=%d lines=%d uses=%lu\n",
                 who, portrait, count, words, (unsigned long)selectionCount[n]);
   if (portrait < 0 || words == 0)
@@ -399,7 +479,7 @@ void begin() {
   on=true;
   schedule(millis());
   Serial.printf("[NEURO] intrusions=%s cast=4 art=%u lines=%u interval=120-600s\n",
-      on?"ON":"OFF",(unsigned)FG_INTRUSION_PORTRAITS_COUNT,(unsigned)FG_INTRUSION_LINES_COUNT);
+      on?"ON":"OFF",(unsigned)FG_INTRUSION_PORTRAITS_COUNT,(unsigned)(FG_INTRUSION_LINES_COUNT+80));
 }
 bool enabled(){return on;}
 void setEnabled(bool enabled) {
