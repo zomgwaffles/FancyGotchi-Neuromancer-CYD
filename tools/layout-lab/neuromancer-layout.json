@@ -694,6 +694,83 @@
       "align": "left",
       "hide": false,
       "page": "MODS_DISPLAY"
+    },
+    {
+      "id": "rf.intel.name",
+      "text": "AP INTEL",
+      "x": 191,
+      "y": 36,
+      "size": 2,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "AP_INTEL"
+    },
+    {
+      "id": "rf.intel.l0",
+      "text": "L0 : 0",
+      "x": 136,
+      "y": 59,
+      "size": 1,
+      "color": "#8495a7",
+      "align": "left",
+      "hide": false,
+      "page": "AP_INTEL"
+    },
+    {
+      "id": "rf.intel.l1",
+      "text": "L1 : 0",
+      "x": 222,
+      "y": 59,
+      "size": 1,
+      "color": "#52a2ff",
+      "align": "left",
+      "hide": false,
+      "page": "AP_INTEL"
+    },
+    {
+      "id": "rf.intel.l2",
+      "text": "L2 : 0",
+      "x": 136,
+      "y": 77,
+      "size": 1,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "AP_INTEL"
+    },
+    {
+      "id": "rf.intel.l3",
+      "text": "L3 : 0",
+      "x": 222,
+      "y": 77,
+      "size": 1,
+      "color": "#ffb000",
+      "align": "left",
+      "hide": false,
+      "page": "AP_INTEL"
+    },
+    {
+      "id": "rf.intel.l4",
+      "text": "L4 : 0",
+      "x": 136,
+      "y": 95,
+      "size": 1,
+      "color": "#39ff79",
+      "align": "left",
+      "hide": false,
+      "page": "AP_INTEL"
+    },
+    {
+      "id": "rf.intel.state",
+      "text": "READY",
+      "x": 222,
+      "y": 95,
+      "size": 1,
+      "color": "#2dffff",
+      "align": "left",
+      "hide": false,
+      "page": "AP_INTEL"
     }
   ],
   "frames": [
