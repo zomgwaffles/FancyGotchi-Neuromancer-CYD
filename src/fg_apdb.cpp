@@ -257,6 +257,32 @@ void observeIntel(const uint8_t bssid[6],uint8_t level){
   IntelPending& p=intelQueue[intelCount++];
   memcpy(p.mac,bssid,6);p.level=level;p.since=millis();
 }
+bool browse(uint32_t offset,BrowserRow* out,size_t capacity,size_t& count,uint32_t& total){
+  count=0;total=entries;
+  if(!initialized || !st.intelReady || !out || capacity>32)return false;
+  if(!openCard())return false;
+  File db=SD.open(DATA,FILE_READ);
+  File intel=SD.open(INTEL,FILE_READ);
+  bool good=db && intel && db.size()==entries*sizeof(Record);
+  while(good && count<capacity && offset<entries){
+    Record r{};
+    good=readAt(db,offset*sizeof(Record),&r,sizeof(r));
+    uint8_t level=0;
+    if(good && offset<intel.size()){
+      good=readAt(intel,offset,&level,1) && (level==0 || (level>=0xA1 && level<=0xA4));
+    }
+    if(!good)break;
+    auto& row=out[count++];
+    memcpy(row.ssid,r.ssid,33);row.ssid[32]=0;
+    memcpy(row.bssid,r.mac,6);row.rssi=r.rssi;row.channel=r.channel;
+    row.level=level?level-0xA0:0;
+    ++offset;
+  }
+  if(db)db.close();
+  if(intel)intel.close();
+  closeCard();
+  return good;
+}
 Status status(){st.queueDrops=FGCore::snapshot().apPersistenceDrops;return st;}
 void tick(){
   FGAccessPoint pending{};
