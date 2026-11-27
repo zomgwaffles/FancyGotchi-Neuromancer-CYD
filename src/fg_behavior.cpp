@@ -37,6 +37,7 @@ uint32_t lastBusyMessageAt=0;
 uint32_t lastRecoveryMessageAt=0;
 uint32_t lastBurstMessageAt=0;
 uint32_t lastRunDialogueAt=0;
+uint32_t lastPassiveDialogueAt=0;
 uint32_t lastOperatorAt=0,lastRunNewAt=0,lastSadAt=0,lastLonelyAt=0,iceUntil=0;
 uint32_t previousRunNew=0;
 bool sleeping=false;
@@ -129,7 +130,8 @@ void begin(){
   uint32_t now=millis();
   lastFault[0]=lastFault[1]=lastStorageRecovery=lastOverload=lastIce=now-60000UL;
   takeoverSeen=postTakeover=false;
-  lastOperatorAt=lastRunNewAt=now; sleeping=false;dryState=0;iceUntil=0;
+  lastOperatorAt=lastRunNewAt=now;
+  lastPassiveDialogueAt=now; sleeping=false;dryState=0;iceUntil=0;
   lastFrameAt=now; lastDiscoveryAt=now; shownAt=now-LINE_MS;
   startupUntil=now+3000UL;
   bucketAt=now;bucketIndex=0;rateTotal=0;memset(rateBuckets,0,sizeof(rateBuckets));
@@ -140,7 +142,7 @@ void begin(){
   priorGridRunning=false; grinUntil=0; smileUntil=0; lookUntil=0;
   nextLookAt=now+12000UL;
   enqueue(bootLines[0]);
-  Serial.println("[BEHAVIOR] original Neuromancer event queue active; hold=6s max=3");
+  Serial.println("[BEHAVIOR] dialogue scheduler active; global=15s passive=30s");
 }
 void operatorActivity(){lastOperatorAt=millis();}
 void faultCompleted(bool storage){
@@ -182,21 +184,21 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   genericPending+=delta;
   if(s.running && rateTotal>=800){
     if(delta && due(now,lastExtreme,60000UL)){
-      enqueue("So much data out there!",3);lastExtreme=now;lastHeavy=now;
+      if(enqueue("So much data out there!",3)){lastExtreme=now;lastHeavy=now;}
     }
   }else if(s.running && rateTotal>=400){
     if(delta && due(now,lastHeavy,60000UL)){
-      enqueue("This deck sings.",2);lastHeavy=now;
+      if(enqueue("This deck sings.",2))lastHeavy=now;
     }
   }
   if(s.running && s.activeAPs>=50 && due(now,lastArchitecture,120000UL)){
-    enqueue("Curious architecture.",2);lastArchitecture=now;
+    if(enqueue("Curious architecture.",2))lastArchitecture=now;
   }
   if(openDelta && due(now,lastOpenNotice,60000UL)){
-    enqueue("Free the data.",2);lastOpenNotice=now;
+    if(enqueue("Free the data.",2))lastOpenNotice=now;
   }
-  if(rateTotal<400 && genericPending>=10 && delta && due(now,lastGeneric,30000UL)){
-    enqueue((esp_random()%2)? "My crime was curiosity." : choose(happyLines));lastGeneric=now;genericPending=0;
+  if(rateTotal<400 && genericPending>=10 && due(now,lastGeneric,30000UL)){
+    if(enqueue((esp_random()%2)? "My crime was curiosity." : choose(happyLines))){lastGeneric=now;genericPending=0;}
   }
 
   lastEapol=s.eapolObserved;
@@ -204,8 +206,7 @@ void update(const FGSnapshot& s, bool presentationAllowed){
 
   lastSDProblems=sdProblems;
   if(!s.running && priorRunning && (uint32_t)(now-lastRecoveryMessageAt)>=RECOVERY_MESSAGE_GAP_MS){
-    enqueue(choose(brokenLines),3); // scanner actually stopped
-    lastRecoveryMessageAt=now;
+    if(enqueue(choose(brokenLines),3))lastRecoveryMessageAt=now; // scanner actually stopped
   }
   if(s.running && !priorRunning) enqueue(scanningLines[0]);
   priorRunning=s.running;
@@ -251,8 +252,7 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   // A running session deserves occasional context even when discovery thresholds
   // are not reached. Never claim captures or discoveries that did not occur.
   if(gridRunning && s.running && !dryState && due(now,lastRunDialogueAt,30000UL) && !pendingCount){
-    enqueue(strcmp(displayed,scanningLines[0])==0 ? scanningLines[2] : scanningLines[0]);
-    lastRunDialogueAt=now;
+    if(enqueue(strcmp(displayed,scanningLines[0])==0 ? scanningLines[2] : scanningLines[0]))lastRunDialogueAt=now;
   }
   if((int32_t)(now-nextLookAt)>=0) {
     lookRight=!lookRight;
@@ -278,15 +278,22 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   else portrait="awake";
 
   if(s.running && !sleeping && !dryState && idle>=QUIET_AFTER_MS && (uint32_t)(now-lastQuietMessageAt)>=QUIET_MESSAGE_GAP_MS){
-    enqueue(choose(quietLines));
-    lastQuietMessageAt=now;
+    if(enqueue(choose(quietLines)))lastQuietMessageAt=now;
   }
   // Faint periodic scanning dialogue is event-/activity-gated, not unconditional 8s rotation.
   if(gridRunning && !dryState && s.running && s.frames!=0 && idle<QUIET_AFTER_MS &&
      rateTotal<400 && (uint32_t)(now-lastDiscoveryAt)>=BUSY_MESSAGE_GAP_MS &&
      (uint32_t)(now-lastBurstMessageAt)>=SCAN_GAP){
-    enqueue(scanningLines[1 + esp_random()%((sizeof(scanningLines)/sizeof(scanningLines[0]))-1)]);
-    lastBurstMessageAt=now;
+    if(enqueue(scanningLines[1 + esp_random()%((sizeof(scanningLines)/sizeof(scanningLines[0]))-1)]))lastBurstMessageAt=now;
+  }
+  // Passive monitoring is independent of GPS and real logging.
+  // A contextual fallback also replaces stale startup text on quiet desks.
+  if(!gridRunning && s.running && due(now,lastPassiveDialogueAt,30000UL) &&
+     due(now,shownAt,30000UL) && !pendingCount) {
+    const char* line = sleeping ? choose(sleepLines) :
+      (idle>=QUIET_AFTER_MS ? choose(quietLines) :
+        (strcmp(displayed,bootLines[0])==0 ? bootLines[1] : choose(scanningLines)));
+    if(enqueue(line))lastPassiveDialogueAt=now;
   }
   // Don't consume pending lines while a takeover obscures the footer.
   if(presentationAllowed && !takeover && (!postTakeover || (pendingCount && queue[0].priority>=4))) stepDisplay(now);
