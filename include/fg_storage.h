@@ -12,6 +12,7 @@ struct FGStorageStats {
   uint32_t retries = 0;
   uint32_t truncated = 0;
   uint32_t droppedWhileOff = 0;
+  uint32_t filteredByScope = 0;
 };
 namespace FGStorage {
   void begin(bool enabled);
