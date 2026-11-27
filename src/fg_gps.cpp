@@ -1,5 +1,6 @@
 #include "fg_gps.h"
 #include <cstring>
+
 namespace {
 FGNmea::Parser parser;
 uint32_t lastGpsByte=0;
@@ -10,14 +11,15 @@ unsigned diagnosticLength=0;
 bool diagnosticCollect=false;
 #endif
 }
+
 namespace FGGps {
 void begin(){
 #if FG_GPS_UART_ENABLED
-  // Verified on hardware: NEO-6M TX -> CYD GPIO35. GPS RX not connected.
   Serial2.begin(9600,SERIAL_8N1,35,-1);
   diagnosticStart=diagnosticLast=millis();
   diagnosticBytes=diagnosticSentences=diagnosticLength=0;
   diagnosticCollect=false;
+  lastGpsByte=0;
   Serial.println("[GPS TEST] raw UART diagnostic active for 120 seconds");
   Serial.println("[GPS] UART enabled RX=35 TX=disabled baud=9600");
 #else
@@ -26,7 +28,6 @@ void begin(){
 }
 void tick(){
 #if FG_GPS_UART_ENABLED
-  // Bounded work per loop iteration; never block passive scanning.
   const uint32_t now=millis();
   const bool diagnostic=(uint32_t)(now-diagnosticStart)<120000UL;
   for(unsigned i=0;i<192 && Serial2.available();i++){
@@ -37,23 +38,15 @@ void tick(){
     lastGpsByte=now;
     if(!diagnostic)continue;
     ++diagnosticBytes;
-    if(c=='
-#endif
-}
-FGNmea::Fix snapshot(){return parser.fix();}
-bool hasFreshFix(){return parser.fresh(millis());}
-bool receiving(){return lastGpsByte!=0 && (uint32_t)(millis()-lastGpsByte)<5000UL;}
-}
-){diagnosticCollect=true;diagnosticLength=0;}
+    if(raw==36){diagnosticCollect=true;diagnosticLength=0;}
     if(!diagnosticCollect)continue;
-    if(c=='\n'){
+    if(raw==10){
       diagnosticLine[diagnosticLength]=0;
       ++diagnosticSentences;
-      // Only status/fix-quality sentences without position coordinates are echoed.
       if(diagnosticLength>=6 && (strncmp(diagnosticLine+3,"GSV",3)==0 || strncmp(diagnosticLine+3,"GSA",3)==0))
         Serial.printf("[GPS RAW] %s\n",diagnosticLine);
       diagnosticCollect=false;
-    } else if(c!='\r'){
+    } else if(raw!=13){
       if(diagnosticLength+1<sizeof(diagnosticLine))diagnosticLine[diagnosticLength++]=c;
       else diagnosticCollect=false;
     }
