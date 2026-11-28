@@ -65,12 +65,14 @@ void start(){
   scanner->setMaxResults(0);
   ready=true;initGuard=0;
  }
- packets.store(0);lastSeen.store(0);nextScan=0;enabled.store(true);
+ packets.store(0);lastSeen.store(0);nextScan=0;
+ portENTER_CRITICAL(&reportMux);reportAt=0;portEXIT_CRITICAL(&reportMux);
+ enabled.store(true);
  Serial.println("[DUAL] heartbeat monitor enabled");
 }
 void stop(){enabled.store(false);if(scanner&&scanner->isScanning())scanner->stop();Serial.println("[DUAL] heartbeat monitor stopped");}
 void tick(){
  if(enabled.load()&&scanner&&!scanner->isScanning()&&(int32_t)(millis()-nextScan)>=0){nextScan=millis()+1000;if(!scanner->start(0,false,true))Serial.println("[DUAL] scan start failed");}
 }
-Status status(){Status s;s.enabled=enabled.load();s.ready=ready;s.count=packets.load();s.lastSeen=lastSeen.load();s.rssi=linkRssi.load();s.keyReady=FG_DUAL_KEY_READY;portENTER_CRITICAL(&reportMux);s.reports=reports;s.reportAt=reportAt;s.verified=s.enabled&&reports&&(uint32_t)(millis()-reportAt)<35000;s.scanOk=s.verified&&(latest.flags&1);s.dualBand=s.verified&&(latest.flags&2);if(s.scanOk){s.ap24=latest.ap24;s.ap5=latest.ap5;}portEXIT_CRITICAL(&reportMux);return s;}
+Status status(){Status s;s.enabled=enabled.load();s.ready=ready;s.count=packets.load();s.lastSeen=lastSeen.load();s.rssi=linkRssi.load();s.keyReady=FG_DUAL_KEY_READY;portENTER_CRITICAL(&reportMux);s.reports=reports;s.reportAt=reportAt;s.verified=s.enabled&&reports&&reportAt&&(uint32_t)(millis()-reportAt)<35000;s.scanOk=s.verified&&(latest.flags&1);s.dualBand=s.verified&&(latest.flags&2);if(s.scanOk){s.ap24=latest.ap24;s.ap5=latest.ap5;}portEXIT_CRITICAL(&reportMux);return s;}
 }
