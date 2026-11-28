@@ -57,6 +57,7 @@ bool parse(const uint8_t* f,size_t n,KeyPacket &out) {
 }
 }
 namespace FGHandshake {
+void discardIncomplete(){for(auto &s:slots)s={};}
 void reset(){for(auto &s:slots)s={};counts={};hasPending=false;}
 Status status(){return counts;}
 void setIntelObserver(IntelObserver observer){intelObserver=observer;}
