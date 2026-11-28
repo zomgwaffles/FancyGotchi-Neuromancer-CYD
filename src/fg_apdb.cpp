@@ -42,6 +42,7 @@ IntelPending intelQueue[INTEL_QUEUE]={};
 size_t intelCount=0;
 uint32_t lastIntelTry=0;
 uint8_t scopeMac[6]={};
+bool gpsAllowed=false;
 
 uint32_t bucket(const uint8_t mac[6]) {
   uint32_t h=2166136261UL;
@@ -245,7 +246,9 @@ void begin(){
 bool intelAuthorized(const uint8_t bssid[6]){
   return st.intelScopeConfigured && bssid && !memcmp(bssid,scopeMac,6);
 }
+void setGpsLoggingAllowed(bool allowed){gpsAllowed=allowed;if(!allowed){st.intelDrops+=intelCount;intelCount=0;}}
 void observeIntel(const uint8_t bssid[6],uint8_t level){
+  if(!gpsAllowed)return;
   if(level<1 || level>4 || !intelAuthorized(bssid))return;
   for(size_t i=0;i<intelCount;++i){
     if(!memcmp(intelQueue[i].mac,bssid,6)){
@@ -299,7 +302,7 @@ void tick(){
   bool good=db && idx;
   if(good && !initialized){st.intelReady=false;good=initialize(db,idx);}
   uint32_t processed=0;
-  while(good && processed<8 && FGCore::peekDiscoveredAP(pending)) {
+  while(gpsAllowed && good && processed<8 && FGCore::peekDiscoveredAP(pending)) {
     good=commit(db,idx,pending);
     if(good){FGCore::consumeDiscoveredAP();++processed;}
   }
