@@ -26,6 +26,7 @@ namespace FGPlugins {
   bool channelEnabled(uint8_t channel);
   void toggleChannel(uint8_t channel);
   void nextHopInterval();
+  bool configureRadio(uint16_t mask,uint16_t hop,uint8_t brightness);
   bool moodsEnabled();
   bool ledEnabled();
   bool loggingEnabled();                   // Persists selected page in NVS.
