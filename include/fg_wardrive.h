@@ -5,7 +5,12 @@ namespace FGWardrive {
 struct Status {
  bool simulated=false;
  bool validFix=false; // never true for simulated data
- bool logging=false;
+ bool logging=false; // session remains open during HOLD
+ bool suspended=false;
+ bool gpsLoggingAllowed=false;
+ uint32_t warningSequence=0;
+ uint8_t warning=0; // 1 denied, 2 lost, 3 restored
+
  double latitude=0, longitude=0;
  uint8_t satellites=0;
  float speedKph=0;
@@ -21,6 +26,7 @@ struct Status {
 };
 void begin();
 void tick(const FGSnapshot& radio);
+void checkGps();
 void toggleSimulation();
 void toggleRealSession(); // start/stop; GPS fix required for CSV rows
 Status status();
