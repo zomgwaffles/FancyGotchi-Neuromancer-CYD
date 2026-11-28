@@ -674,6 +674,8 @@ static void pollCore() {
   }
 }
 
+static bool touchCalibrationRequested=false;
+static bool touchTrace=false;
 void setup() {
   Serial.begin(115200);
   Serial.printf("[BOOT] reset_reason=%d free_heap=%u\n",(int)esp_reset_reason(),(unsigned)ESP.getFreeHeap());
@@ -903,6 +905,12 @@ static void tickUiTest(){
   else {stopUiTest();Serial.println("[UI TEST] sequence complete");}
 }
 static void uiTestCommand(const char* cmd){
+  if(!strcmp(cmd,"touch status")){Serial.printf("[TOUCH] calibration=%s\n",FGTouch::calibrated()?"VALID":"MISSING");return;}
+  if(!strcmp(cmd,"touch trace")){touchTrace=!touchTrace;Serial.printf("[TOUCH] trace=%s\n",touchTrace?"ON":"OFF");return;}
+  if(!strcmp(cmd,"touch calibrate")){
+    if(FGWardrive::status().logging){Serial.println("[TOUCH] End run before recalibrating");return;}
+    touchCalibrationRequested=true;Serial.println("[TOUCH] Calibration requested; follow on-screen targets");return;
+  }
   if(!strcmp(cmd,"test help")){Serial.println("test moods | dialogue | incursion | incursions | molly | dixie | wintermute | neuromancer | ice | dissolve | blackice | storage | green | red | blue | gpio17 | all | stop");return;}
   if(!strcmp(cmd,"test stop")){redTestUntil=0;handshakeLedUntil=0;if(blueLedUntil){digitalWrite(CYD_LED_BLUE,HIGH);blueLedUntil=0;}stopUiTest();updateRedLED(millis());return;}
   if(strncmp(cmd,"test ",5))return;
@@ -1745,6 +1753,62 @@ static bool standaloneUI(FGTouch::Action action){
   if(toolPage>=3&&toolPage<=8)detailFooter();
   return true;
 }
+// Recover missing calibration without relying on screenPoint(), which requires it.
+// Only raw tap events are accepted. A third target validates the two-point mapping.
+static bool touchCalibrationUI(FGTouch::Action action){
+  static bool active=false;
+  static uint8_t stage=0;
+  static int16_t x1=0,y1=0,x2=0,y2=0;
+  static const char* hint="Tap the crosshair, then release.";
+  if(!active){
+    if(FGTouch::calibrated()&&!touchCalibrationRequested)return false;
+    if(FGWardrive::status().logging)return false;
+    touchCalibrationRequested=false;active=true;stage=0;
+    if(toolPage==8||toolPage==15||FGDualCore::status().enabled)FGDualCore::stop();
+    if(FGKeyboard::active())FGKeyboard::cancel();
+    if(FGPlugins::inSettings())FGPlugins::closeSettings();
+    toolPage=0;terminalShown=terminalTarget=0;terminalFrame=255;paintedTool=255;
+    FGWardrive::setStandaloneTools(true);
+    Serial.println("[TOUCH] Calibration wizard started");
+  }else if(action==FGTouch::Action::Tap){
+    int16_t x=0,y=0;
+    if(FGTouch::rawPoint(x,y)){
+      Serial.printf("[TOUCH] calibration target %u raw=%d,%d\n",stage+1,x,y);
+      if(stage==0){x1=x;y1=y;stage=1;hint="Tap the second crosshair.";}
+      else if(stage==1){
+        if(abs(x-x1)>400&&abs(y-y1)>400){x2=x;y2=y;stage=2;hint="Tap center to verify alignment.";}
+        else{stage=0;hint="Points too close. Start again.";}
+      }else{
+        const long px=30L+(long)(x-x1)*260L/(x2-x1);
+        const long py=40L+(long)(y-y1)*160L/(y2-y1);
+        if(abs(px-160L)<=30&&abs(py-120L)<=30&&FGTouch::setCalibration(x1,y1,x2,y2)){
+          active=false;FGWardrive::setStandaloneTools(false);
+          Serial.println("[TOUCH] Calibration saved and verified");
+          renderFrame();displayedFace=SIZE_MAX;displayedGpsState=-1;displayedWardriveState=-1;
+          displayedPage=255;displayedGridPage=255;displayedDeck[0]=0;wasSettings=false;
+          renderChanged();return true;
+        }
+        stage=0;hint="Verify/save failed. Start again.";
+      }
+    }
+  }
+  static uint8_t drawnStage=255;
+  static uint32_t lastDraw=0;
+  if(drawnStage!=stage||action==FGTouch::Action::Tap||millis()-lastDraw>=5000){
+    drawnStage=stage;lastDraw=millis();
+    tft.fillScreen(C_BG);tft.drawRect(3,3,314,234,C_FG);
+    tft.setTextSize(1);tft.setTextDatum(TL_DATUM);
+    tft.setTextColor(C_FG,C_BG);tft.drawCentreString("TOUCH // CALIBRATION",160,10,2);
+    const int tx=stage==0?30:stage==1?290:160;
+    const int ty=stage==0?40:stage==1?200:120;
+    tft.drawCircle(tx,ty,11,C_AMBER);
+    tft.drawFastHLine(tx-15,ty,31,C_AMBER);tft.drawFastVLine(tx,ty-15,31,C_AMBER);
+    char b[24];snprintf(b,sizeof(b),"TARGET %u / 3",stage+1);
+    tft.setTextColor(C_WHITE,C_BG);tft.drawCentreString(b,160,stage==2?155:92,2);
+    tft.drawCentreString(hint,160,stage==2?177:114,1);
+  }
+  return true;
+}
 void loop() {
 #ifdef FG_UI_TEST
   pollUiTestSerial();
@@ -1779,7 +1843,13 @@ void loop() {
   matrixTick();
   const FGTouch::Action action = FGTouch::tick();
   if(action!=FGTouch::Action::None)FGBehavior::operatorActivity();
+  if(touchTrace&&action!=FGTouch::Action::None){
+    int16_t rx=0,ry=0,sx=0,sy=0;
+    const bool raw=FGTouch::rawPoint(rx,ry),mapped=FGTouch::screenPoint(sx,sy);
+    Serial.printf("[TOUCH] action=%u raw=%d %d,%d mapped=%d %d,%d\n",(unsigned)action,raw,rx,ry,mapped,sx,sy);
+  }
   if(presentGpsWarning()){paintedTool=255;delay(20);return;}
+  if(touchCalibrationUI(action)){delay(20);return;}
   if(!FGIntrusion::active() && standaloneUI(action)){delay(20);return;}
   pollFaultAlerts(!FGPlugins::inSettings() && !FGKeyboard::active()
 #ifdef FG_UI_TEST
