@@ -997,15 +997,15 @@ static bool presentGpsWarning(){
     tft.setTextColor(C_WHITE,recovery?0x0320:0x7800);
     tft.drawCentreString(recovery?"SYSTEM // RECOVERY":"SYSTEM // WARNING",218,42,2);
     tft.setTextColor(edge,C_BG);
-    tft.drawCentreString(recovery?"SAT LINK RESTORED":gpsWarningCode==1?"SAT LINK OFFLINE":"SAT LINK LOST",218,75,2);
-    tft.drawCentreString(recovery?"GRID RUN RESUMED":gpsWarningCode==1?"GRID RUN DENIED":"GRID RUN SUSPENDED",218,99,1);
+    tft.drawCentreString(recovery?"SAT LINK RESTORED":gpsWarningCode==4?"LINK BLOCKED":gpsWarningCode==1?"SAT LINK OFFLINE":"SAT LINK LOST",218,75,2);
+    tft.drawCentreString(recovery?"GRID RUN RESUMED":gpsWarningCode==4?"GRID RUN STILL OPEN":gpsWarningCode==1?"GRID RUN DENIED":"GRID RUN SUSPENDED",218,99,1);
     tft.drawFastHLine(137,120,162,edge);
-    tft.drawCentreString(recovery?"COORDINATES LOCKED":"LOGGING HALTED",218,133,2);
-    tft.drawCentreString(recovery?"BACK ON THE GRID":gpsWarningCode==1?"ERR_GPS_001":"ERR_GPS_002",218,160,1);
-    tft.drawCentreString(recovery?"SESSION RESUMED":"AWAITING SATELLITES",218,181,1);
+    tft.drawCentreString(recovery?"COORDINATES LOCKED":gpsWarningCode==4?"END RUN FIRST":"LOGGING HALTED",218,133,2);
+    tft.drawCentreString(recovery?"BACK ON THE GRID":gpsWarningCode==4?"ERR_LINK_001":gpsWarningCode==1?"ERR_GPS_001":"ERR_GPS_002",218,160,1);
+    tft.drawCentreString(recovery?"SESSION RESUMED":gpsWarningCode==4?"THEN ENABLE WEB":"AWAITING SATELLITES",218,181,1);
     tft.fillRect(10,216,300,20,C_BG);
     tft.setTextColor(edge,C_BG);
-    tft.drawString(recovery?"CASE // Back in the matrix.":gpsWarningCode==1?"CASE // No coordinates. No run.":"CASE // We've lost our coordinates.",12,219,1);
+    tft.drawString(recovery?"CASE // Back in the matrix.":gpsWarningCode==4?"CASE // Close the run first.":gpsWarningCode==1?"CASE // No coordinates. No run.":"CASE // We've lost our coordinates.",12,219,1);
   }
   if(gpsWarningActive()){
     const int phase=gpsRedPhase(millis())?1:0;
