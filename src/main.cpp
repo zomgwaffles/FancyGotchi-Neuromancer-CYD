@@ -1126,6 +1126,29 @@ static void terminalCard(int x,int y,int w,int h,const char* code,const char* na
   tft.setTextColor(C_WHITE,panel);tft.drawString(name,x+8,y+16,2);
   tft.setTextColor(accent,panel);tft.drawString(desc,x+8,y+35,1);
 }
+// Sense/Net is a fictional local deck skin, never a remote connection.
+static bool senseNetTool(uint8_t p){return p>=2 && p<=14;}
+static void senseNetGlyph(int x,int y,uint8_t i,uint16_t color){
+  // Small wireframe data-fortress marks, drawn with TFT primitives only.
+  tft.drawLine(x,y+10,x+8,y,color);
+  tft.drawLine(x+8,y,x+16,y+10,color);
+  tft.drawLine(x+16,y+10,x+8,y+14,color);
+  tft.drawLine(x+8,y+14,x,y+10,color);
+  tft.drawLine(x+8,y,x+8,y+14,color);
+  if(i==3)tft.drawFastHLine(x+3,y+7,11,color);
+}
+static void senseNetSector(int x,int y,uint8_t i,const char* name,const char* desc,uint16_t color,bool pending){
+  const uint16_t panel=0x0862;
+  tft.fillRect(x,y,98,51,panel);
+  tft.drawRect(x,y,98,51,C_DIM);
+  tft.drawFastHLine(x,y,20,color);tft.drawFastVLine(x,y,9,color);
+  tft.drawFastHLine(x+78,y+50,20,color);tft.drawFastVLine(x+97,y+42,9,color);
+  char id[16];snprintf(id,sizeof(id),"S%02u %s",i+1,pending?"LOCKED":"LOCAL");
+  tft.setTextColor(color,panel);tft.drawString(id,x+6,y+5,1);
+  senseNetGlyph(x+76,y+4,i,color);
+  tft.setTextColor(pending?C_DIM:C_WHITE,panel);tft.drawString(name,x+6,y+21,1);
+  tft.setTextColor(color,panel);tft.drawString(desc,x+6,y+37,1);
+}
 static void bootEntry(int y,const char* code,const char* name,const char* desc,uint16_t accent){
   const uint16_t panel=0x0862;
   tft.fillRect(12,y,296,32,panel);tft.drawRect(12,y,296,32,C_DIM);
@@ -1149,7 +1172,7 @@ static void detailFooter(){
   tft.drawFastHLine(12,207,296,C_DIM);
   toolButton(12,211,60,22,"^",detailPage?C_FG:C_DIM);
   toolButton(248,211,60,22,"v",detailPage+1<total?C_FG:C_DIM);
-  char b[32];snprintf(b,sizeof(b),"INTEL // %u / %u",detailPage+1,total);
+  char b[32];snprintf(b,sizeof(b),"LAYER // %u / %u",detailPage+1,total);
   tft.setTextColor(terminalAccent(toolPage),C_BG);tft.drawCentreString(b,160,217,1);
 }
 static void detailRows(){
@@ -1314,12 +1337,16 @@ static bool standaloneUI(FGTouch::Action action){
     tft.fillRect(4,4,312,30,panel);
     tft.fillRect(4,4,3,30,accent);
     tft.setTextColor(accent,panel);
-    tft.drawString(toolPage==2?"ONO-SENDAI // NETRUNNER":terminalNames[windowPage(toolPage)],12,7,2);
+    if(toolPage==2)tft.drawString("SENSE/NET // NETRUNNER",12,7,2);
+    else if(senseNetTool(toolPage)){
+      char title[48];snprintf(title,sizeof(title),"S/N // %s",terminalNames[windowPage(toolPage)]);
+      tft.drawString(title,12,7,2);
+    }else tft.drawString(terminalNames[windowPage(toolPage)],12,7,2);
     tft.setTextColor(C_WHITE,panel);
-    const char* tags[]={"","DECK // BOOT CONTROL","LOCAL NODE // PROGRAM BANK","RF // CHANNEL TELEMETRY","RF // ANOMALY MONITOR","RF // SIGNAL TELEMETRY","GPS // RECEIVER STATUS","INTEL // LOCAL DATABASE","BLE // REMOTE NODE","RF // VOLATILE SURVEY","SD // READ ONLY","RF // SESSION COUNTERS","DECK // CONFIGURATION","NETWORK // LOCAL STATUS","AUDIT // PASSIVE REVIEW","AUTONOMOUS // PASSIVE MONITOR","BLE // PENDING"};
+    const char* tags[]={"","DECK // BOOT CONTROL","ONO-SENDAI // LOCAL SIM / PASSIVE","RF // CHANNEL TELEMETRY","RF // ANOMALY MONITOR","RF // SIGNAL TELEMETRY","GPS // RECEIVER STATUS","INTEL // LOCAL DATABASE","BLE // REMOTE NODE","RF // VOLATILE SURVEY","SD // READ ONLY","RF // SESSION COUNTERS","DECK // CONFIGURATION","NETWORK // LOCAL STATUS","AUDIT // PASSIVE REVIEW","AUTONOMOUS // PASSIVE MONITOR","BLE // PENDING"};
     if(groupTabs(toolPage)>1){
       const char* sub=toolPage==3?"SPECTRUM":toolPage==5?"SIGNAL":toolPage==9?"LIVE APS":toolPage==7?"DATABASE":toolPage==14?"SECURITY":toolPage==12?"CONTROLS":"LINK STATUS";
-      char b[48];snprintf(b,sizeof(b),"TAB %u/%u // %s  [NEXT >]",groupIndex(toolPage)+1,groupTabs(toolPage),sub);
+      char b[48];snprintf(b,sizeof(b),"LAYER %u/%u // %s [NEXT >]",groupIndex(toolPage)+1,groupTabs(toolPage),sub);
       tft.drawString(b,12,24,1);
     }else tft.drawString(tags[toolPage],12,24,1);
     if(toolPage!=1)toolButton(274,6,38,25,"X",C_RED);
@@ -1330,23 +1357,19 @@ static bool standaloneUI(FGTouch::Action action){
   tft.fillRect(8,38,304,193,C_BG);
   if(toolPage==1){
     bootEntry(42,"01","GRID RUNNER","GPS / WARDRIVE / LOCAL DATABASE",C_FG);
-    bootEntry(77,"02","NETRUNNER","FIELD INTELLIGENCE / PROGRAM BANK",C_MAGENTA);
+    bootEntry(77,"02","NETRUNNER","SENSE/NET // LOCAL MATRIX SIM",C_MAGENTA);
     bootEntry(112,"03","BLACK ICE // OVERWATCH","AUTONOMOUS PASSIVE MONITOR",C_AMBER);
     bootEntry(147,"04","COMMAND LINK",FGWeb::active()?"WEB MANAGEMENT // ONLINE":"WEB MANAGEMENT // OFFLINE",C_FG);
     bootEntry(182,"05","OFFLINE",toolOffline?"PASSIVE MONITOR // DISABLED":"PASSIVE MONITOR // ENABLED",C_WHITE);
     tft.setTextColor(modeError?C_RED:C_WHITE,C_BG);tft.drawCentreString(modeError?modeError:FGWeb::active()?"192.168.4.1 // WIFI GRID-RUNNER":"SELECT OPERATING MODE",160,220,1);
   }else if(toolPage==2){
-    const char* desc[]={"Spectrum/RSSI","AP/DB/Audit","RF alerts","Coming soon","GPS / position","RF survey","SD inventory","C5 heartbeat","Radio/display"};
-    for(int i=0;i<9;++i){
+    const char* desc[]={"Matrix traffic","Archive intel","ICE telemetry","Not installed","Physical link","Recon sweep","ROM archive","Remote core","Deck systems"};
+    for(uint8_t i=0;i<9;++i){
       const uint8_t p=programs[i];const int x=10+101*(i%3),y=42+56*(i/3);
-      const uint16_t color=p==16?C_DIM:terminalAccent(p),panel=0x0862;
-      tft.fillRect(x,y,98,51,panel);tft.drawRect(x,y,98,51,C_DIM);tft.fillRect(x,y,3,51,color);
-      char code[12];snprintf(code,sizeof(code),"%02u %s",i+1,p==16?"PENDING":"READY");
-      tft.setTextColor(color,panel);tft.drawString(code,x+7,y+5,1);
-      tft.setTextColor(p==16?C_DIM:C_WHITE,panel);tft.drawString(terminalNames[p],x+7,y+19,1);
-      tft.setTextColor(color,panel);tft.drawString(desc[i],x+7,y+35,1);
+      senseNetSector(x,y,i,terminalNames[p],desc[i],p==16?C_DIM:terminalAccent(p),p==16);
     }
-    tft.drawFastHLine(12,215,296,C_DIM);tft.setTextColor(C_FG,C_BG);tft.drawString("CASE@GRID:~$ SELECT PROGRAM_",12,221,1);
+    tft.drawFastHLine(12,215,296,C_DIM);
+    tft.setTextColor(C_FG,C_BG);tft.drawString("CASE // JACKED IN. SELECT A SECTOR_",12,221,1);
   }else if(detailPage && toolPage<=8){
     detailRows();
   }else if(toolPage==3){
