@@ -17,4 +17,5 @@ void acceptSaved(const uint8_t* bytes, size_t len, size_t originalLen, uint32_t 
 bool takeCompleted(uint8_t ap[6]);
 Status status();
 void reset();
+void discardIncomplete();
 }
