@@ -413,7 +413,9 @@ static void renderChanged() {
   // Page-specific live values; each statistic has an independent layout ID.
   if(displayedGridPage!=gridPage || (uint32_t)(millis()-lastGridPaint)>=1000UL) {
     if(displayedGridPage!=gridPage){
-      if(displayedGridPage==7)tft.fillRect(L_RF.x+3,LD_rf_magenta+2,L_RF.w-6,L_RF.y+L_RF.h-LD_rf_magenta-4,C_BG);
+      // A page invalidation may set displayedGridPage to 255 before rendering.
+      // Always clear the RF content area on transitions, including raw graph pixels.
+      tft.fillRect(L_RF.x+3,LD_rf_magenta+2,L_RF.w-6,L_RF.y+L_RF.h-LD_rf_magenta-4,C_BG);
       for(unsigned i=0;i<LT_COUNT;++i)if(L_TEXT[i].page>=0 && L_TEXT[i].page<7)clearLayoutText((LayoutTextId)i);
     }
     const auto hs=FGHandshake::status();
