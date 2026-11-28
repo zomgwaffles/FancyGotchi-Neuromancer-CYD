@@ -413,6 +413,7 @@ static void renderChanged() {
   // Page-specific live values; each statistic has an independent layout ID.
   if(displayedGridPage!=gridPage || (uint32_t)(millis()-lastGridPaint)>=1000UL) {
     if(displayedGridPage!=gridPage){
+      if(displayedGridPage==7)tft.fillRect(L_RF.x+3,LD_rf_magenta+2,L_RF.w-6,L_RF.y+L_RF.h-LD_rf_magenta-4,C_BG);
       for(unsigned i=0;i<LT_COUNT;++i)if(L_TEXT[i].page>=0 && L_TEXT[i].page<7)clearLayoutText((LayoutTextId)i);
     }
     const auto hs=FGHandshake::status();
@@ -471,7 +472,7 @@ static void renderChanged() {
       case 5:
         drawLayoutText(LT_rf_storage_name);
         drawLayoutFormat(LT_rf_storage_sd,"SD : %s",hudSDStatus(sd,db));
-        drawLayoutFormat(LT_rf_storage_log,"LOG : %s",sd.enabled?"ON":"OFF");
+        drawLayoutFormat(LT_rf_storage_log,"LOG : %s",sd.enabled?(run.gpsLoggingAllowed?"ON":"HOLD"):"OFF");
         drawLayoutFormat(LT_rf_storage_saved,"SAVED : %lu",(unsigned long)sd.saved);
         drawLayoutFormat(LT_rf_storage_errors,"ERRORS : %lu",(unsigned long)sd.errors);
         break;
@@ -485,6 +486,22 @@ static void renderChanged() {
         drawLayoutText(LT_rf_intel_state,db.intelFault?"INTEL ERR":!db.intelReady?"LOADING":db.intelScopeConfigured?"READY":"AP ONLY");
         break;
       }
+    }
+    if(gridPage==7){
+      const auto rf=FGCore::rfView();
+      const int x=L_RF.x+5,y=LD_rf_magenta+3,w=L_RF.w-10,h=L_RF.y+L_RF.h-y-3;
+      tft.fillRect(x,y,w,h,C_BG);
+      tft.setTextColor(C_FG,C_BG);tft.drawString("SPECTRAL INTEL",x,y,1);
+      uint32_t rates[11]={},peak=1;
+      for(unsigned i=0;i<11;++i){const auto& c=rf.channel[i];if(c.dwellMs)rates[i]=(uint64_t)c.frames*1000/c.dwellMs;if(rates[i]>peak)peak=rates[i];}
+      const int barW=w/11,barH=max(1,h-30);
+      for(unsigned i=0;i<11;++i){
+        const int bh=(uint64_t)rates[i]*barH/peak;
+        if(bh)tft.fillRect(x+i*barW,y+11+barH-bh,max(1,barW-2),bh,rf.channel[i].disconnects>=20?C_RED:C_FG);
+        tft.setTextColor(C_WHITE,C_BG);tft.drawString(String(i+1),x+i*barW,y+12+barH,1);
+      }
+      tft.setTextColor(rf.alerts?C_AMBER:C_FG,C_BG);
+      tft.drawString(rf.paused?"FROZEN / WEB":!rf.elapsedMs?"SAMPLING...":String("ICE WATCH: ")+rf.alerts,x,y+h-8,1);
     }
     displayedGridPage=gridPage;lastGridPaint=millis();
   }
@@ -669,7 +686,7 @@ void setup() {
   tft.setRotation(1);
   tft.invertDisplay(false); // ACCEPTED CYD ILI9341 hardware result
   currentFace = faceByName("awake");
-  Serial.println("[GRID RUNNER] V0.17.1 SAT LINK FAILSAFE");
+  Serial.println("[GRID RUNNER] V0.18 SPECTRAL INTEL");
   // Boot terminal: real initialization stages plus cosmetic deck dialogue.
   FGDeck::begin();
   FGPlugins::begin();
@@ -1113,7 +1130,7 @@ void loop() {
       if(tx>=L_BUTTON.x&&tx<L_BUTTON.x+L_BUTTON.w&&ty>=L_BUTTON.y&&ty<L_BUTTON.y+L_BUTTON.h)
         FGWardrive::toggleRealSession();
       else if(tx>=L_RF.x&&tx<L_RF.x+L_RF.w&&ty>=L_RF.y&&ty<L_RF.y+L_RF.h){
-        gridPage=(gridPage+1)%7;displayedGridPage=255;
+        gridPage=(gridPage+1)%8;displayedGridPage=255;
       }else if(tx>=L_MODS.x&&tx<L_MODS.x+L_MODS.w&&ty>=L_MODS.y&&ty<L_MODS.y+L_MODS.h)
         FGPlugins::next();
     }
