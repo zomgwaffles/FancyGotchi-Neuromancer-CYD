@@ -155,6 +155,12 @@ static char lastSettingsOperator[21] = {};
 static uint32_t handshakeLedUntil = 0;
 static uint32_t redTestUntil = 0;
 static uint32_t blueLedUntil = 0;
+static uint32_t gpsWarningSeen=0,gpsWarningAt=0;
+static uint8_t gpsWarningCode=0;
+static bool gpsWarningDrawn=false;
+static int gpsWarningPhase=-1;
+static bool gpsWarningActive(){return gpsWarningCode && uint32_t(millis()-gpsWarningAt)<3000UL;}
+static bool gpsRedPhase(uint32_t now){return gpsWarningCode && gpsWarningCode!=3 && uint32_t(now-gpsWarningAt)<1500UL && ((now-gpsWarningAt)/250UL)%2==0;}
 static void updateBlueLED(uint32_t now){
   if(!blueLedUntil)return;
   if(!FGPlugins::ledEnabled() || (int32_t)(blueLedUntil-now)<=0){
@@ -167,7 +173,7 @@ static void updateRedLED(uint32_t now){
   const bool diagnostic=redTestUntil && (int32_t)(redTestUntil-now)>0;
   const bool fault=FGIntrusion::faultRedLED();
   const bool grin=!FGIntrusion::active() && FGBehavior::grinBlinkInverse();
-  const bool lit=FGPlugins::ledEnabled() && (diagnostic || fault || grin);
+  const bool lit=FGPlugins::ledEnabled() && (gpsWarningActive()?gpsRedPhase(now):(diagnostic || fault || grin));
   if(lit!=redOutputOn){
     pinMode(CYD_LED_RED,OUTPUT);
     Serial.printf("[LED] RED GPIO=%u %s diagnostic=%u fault=%u grin=%u\n",(unsigned)CYD_LED_RED,lit?"ON":"OFF",(unsigned)diagnostic,(unsigned)fault,(unsigned)grin);
@@ -483,7 +489,7 @@ static void renderChanged() {
     displayedGridPage=gridPage;lastGridPaint=millis();
   }
   // Home-screen GPS indicator, independent of the selected plugin.
-  const int gpsState = FGGps::hasFreshFix() ? 2 : (FGGps::receiving() ? 1 : 0);
+  const int gpsState = FGWardrive::status().suspended?0:FGGps::hasFreshFix() ? 2 : (FGGps::receiving() ? 1 : 0);
   if (displayedGpsState != gpsState) {
     // Diagonal 18x13 satellite bitmap: outlined solar arrays, central bus.
     // No disconnected dot; each pixel is explicitly authored.
@@ -512,16 +518,16 @@ static void renderChanged() {
   }
   // The button keeps its live touch action even if its text is hidden.
   const auto run=FGWardrive::status();
-  const int wdState=run.logging?1:0;
+  const int wdState=run.suspended?(((millis()/500UL)%2)?2:3):run.logging?1:0;
   if(displayedWardriveState!=wdState){
     clearLayoutText(LT_operator_button);
     tft.fillRect(L_BUTTON.x,L_BUTTON.y,L_BUTTON.w,L_BUTTON.h,C_BG);
-    drawLayoutBox(L_BUTTON,wdState?C_AMBER:L_BUTTON.color);
+    drawLayoutBox(L_BUTTON,wdState==3?C_DIM:wdState?C_AMBER:L_BUTTON.color);
     displayedWardriveState=wdState;
   }
-  drawLayoutText(LT_operator_button,wdState?"END RUN":"RUN THE GRID");
+  drawLayoutText(LT_operator_button,run.suspended?"HOLD":wdState?"END RUN":"RUN THE GRID");
   drawLayoutTime(LT_session_timer,"",run.elapsedMs);
-  const char* transmission=FGBehavior::message();
+  const char* transmission=run.suspended?"SAT LINK LOST // HOLD":FGBehavior::message();
 #ifdef FG_UI_TEST
   if(testMessage)transmission=testMessage;
 #endif
@@ -625,7 +631,7 @@ static void pollCore() {
   }
   const char* behaviorFace=FGBehavior::face();
   const char* mood = (FGPlugins::moodsEnabled() || strcmp(behaviorFace,"grin")==0) ? behaviorFace : "awake";
-  currentFace = faceByName(mood);
+  currentFace = faceByName(FGWardrive::status().suspended?"angry":mood);
 #ifdef FG_UI_TEST
   if(testFace)currentFace=faceByName(testFace);
 #endif
@@ -663,7 +669,7 @@ void setup() {
   tft.setRotation(1);
   tft.invertDisplay(false); // ACCEPTED CYD ILI9341 hardware result
   currentFace = faceByName("awake");
-  Serial.println("[NEUROMANCER] V0.11 GPS & wardrive + cyan header");
+  Serial.println("[GRID RUNNER] V0.17.1 SAT LINK FAILSAFE");
   // Boot terminal: real initialization stages plus cosmetic deck dialogue.
   FGDeck::begin();
   FGPlugins::begin();
@@ -950,11 +956,61 @@ static void pollFaultAlerts(bool allow){
    minorSeen=true;lastMinor=now;FGBehavior::packetOverload();
  }
 }
+static bool presentGpsWarning(){
+  const auto run=FGWardrive::status();
+  if(run.warningSequence!=gpsWarningSeen){
+    gpsWarningSeen=run.warningSequence;gpsWarningCode=run.warning;gpsWarningAt=millis();
+    gpsWarningPhase=-1;gpsWarningDrawn=true;
+    FGIntrusion::yieldToGpsWarning();
+#ifdef FG_UI_TEST
+    if(testSteps)stopUiTest();
+#endif
+    if(FGKeyboard::active())FGKeyboard::cancel();
+    if(FGPlugins::inSettings())FGPlugins::closeSettings();
+    wasSettings=false;
+    renderFrame();
+    const bool recovery=gpsWarningCode==3;
+    const uint16_t edge=recovery?C_GREEN:C_RED;
+    tft.fillRect(128,34,181,167,C_BG);
+    tft.drawRect(128,34,181,167,edge);
+    tft.fillRect(131,37,175,22,recovery?0x0320:0x7800);
+    tft.setTextColor(C_WHITE,recovery?0x0320:0x7800);
+    tft.drawCentreString(recovery?"SYSTEM // RECOVERY":"SYSTEM // WARNING",218,42,2);
+    tft.setTextColor(edge,C_BG);
+    tft.drawCentreString(recovery?"SAT LINK RESTORED":gpsWarningCode==1?"SAT LINK OFFLINE":"SAT LINK LOST",218,75,2);
+    tft.drawCentreString(recovery?"GRID RUN RESUMED":gpsWarningCode==1?"GRID RUN DENIED":"GRID RUN SUSPENDED",218,99,1);
+    tft.drawFastHLine(137,120,162,edge);
+    tft.drawCentreString(recovery?"COORDINATES LOCKED":"LOGGING HALTED",218,133,2);
+    tft.drawCentreString(recovery?"BACK ON THE GRID":gpsWarningCode==1?"ERR_GPS_001":"ERR_GPS_002",218,160,1);
+    tft.drawCentreString(recovery?"SESSION RESUMED":"AWAITING SATELLITES",218,181,1);
+    tft.fillRect(10,216,300,20,C_BG);
+    tft.setTextColor(edge,C_BG);
+    tft.drawString(recovery?"CASE // Back in the matrix.":gpsWarningCode==1?"CASE // No coordinates. No run.":"CASE // We've lost our coordinates.",12,219,1);
+  }
+  if(gpsWarningActive()){
+    const int phase=gpsRedPhase(millis())?1:0;
+    if(phase!=gpsWarningPhase){
+      gpsWarningPhase=phase;
+      tft.fillRect(L_PORTRAIT.x,L_PORTRAIT.y,max(77,L_PORTRAIT.w),max(89,L_PORTRAIT.h),C_BG);
+      drawFace(NEURO_ART[faceByName(gpsWarningCode==3?"happy":"angry")],phase!=0);
+    }
+    updateRedLED(millis());
+    return true;
+  }
+  if(gpsWarningDrawn){
+    gpsWarningDrawn=false;gpsWarningCode=0;
+    renderFrame();displayedFace=SIZE_MAX;displayedGpsState=-1;displayedWardriveState=-1;displayedPage=255;
+    updateRedLED(millis());
+  }
+  return false;
+}
 void loop() {
 #ifdef FG_UI_TEST
   pollUiTestSerial();
   tickUiTest();
 #endif
+  FGGps::tick();
+  FGWardrive::checkGps();
   pollCore();
   FGStorage::tick();
   // Only persisted, complete passive four-message exchanges can trigger ICE.
@@ -975,11 +1031,11 @@ void loop() {
   FGAPDB::tick();
   FGRunIntel::tick();
   FGFiles::tick(false);
-  FGGps::tick();
   FGWardrive::tick(state);
   FGWeb::tick();
   const FGTouch::Action action = FGTouch::tick();
   if(action!=FGTouch::Action::None)FGBehavior::operatorActivity();
+  if(presentGpsWarning()){delay(20);return;}
   pollFaultAlerts(!FGPlugins::inSettings() && !FGKeyboard::active()
 #ifdef FG_UI_TEST
     && !testSteps
@@ -1066,6 +1122,6 @@ void loop() {
     if(FGTouch::screenPoint(tx,ty)&&tx>=L_MODS.x&&tx<L_MODS.x+L_MODS.w&&ty>=L_MODS.y&&ty<L_MODS.y+L_MODS.h)
       { if(FGPlugins::page()==3 || FGPlugins::page()==1) { FGPlugins::settingsHold(); displayedPage=255; } else { FGPlugins::openSettings(); categoryOpenedAt=millis(); } }
   }
-  if (!FGIntrusion::active()) renderChanged();
+  if (!presentGpsWarning() && !FGIntrusion::active()) renderChanged();
   delay(20);
 }
