@@ -1085,7 +1085,7 @@ static uint32_t toolPaintAt=0;
 // Nonblocking terminal compositor. No sprite allocation or radio/SD changes.
 static uint8_t terminalShown=0, terminalTarget=0, terminalFrame=255;
 static uint32_t terminalStarted=0;
-static const char* const terminalNames[]={"GRID RUNNER","Boot Manager","NETRUNNER","RF INTEL","ICE WATCH","RF INTEL","GEO INTEL","NET INTEL","DUAL CORE","NET INTEL","DATA VAULT","RECON","DECK CONTROL","DECK CONTROL","NET INTEL","BLACK ICE // OVERWATCH","GHOST SIGNAL"};
+static const char* const terminalNames[]={"GRID RUNNER","Boot Manager","NETRUNNER","RF INTEL","ICE WATCH","RF INTEL","GEO INTEL","NET INTEL","DUAL CORE","NET INTEL","DATA VAULT","RECON","DECK CONTROL","DECK CONTROL","NET INTEL","BLACK ICE // OVERWATCH","GHOST SIGNAL","DIXIE // ROM CONSTRUCT"};
 static bool terminalTransition(uint8_t target){
   if(terminalTarget!=target){
     terminalTarget=target;terminalStarted=millis();terminalFrame=255;
@@ -1113,7 +1113,7 @@ static void toolButton(int x,int y,int w,int h,const char* name,uint16_t color){
   tft.drawCentreString(name,x+w/2,y+(h-16)/2,2);
 }
 static uint16_t terminalAccent(uint8_t page){
-  switch(page){case 1:case 2:return C_MAGENTA;case 4:case 15:return C_AMBER;case 6:return C_GREEN;case 8:case 16:return 0xB39F;default:return C_FG;}
+  switch(page){case 1:case 2:return C_MAGENTA;case 4:case 15:return C_AMBER;case 6:return C_GREEN;case 8:case 16:return 0xB39F;case 17:return C_GREEN;default:return C_FG;}
 }
 static void terminalCard(int x,int y,int w,int h,const char* code,const char* name,const char* desc,uint16_t accent){
   const uint16_t panel=0x0862;
@@ -1127,7 +1127,7 @@ static void terminalCard(int x,int y,int w,int h,const char* code,const char* na
   tft.setTextColor(accent,panel);tft.drawString(desc,x+8,y+35,1);
 }
 // Sense/Net is a fictional local deck skin, never a remote connection.
-static bool senseNetTool(uint8_t p){return p>=2 && p<=14;}
+static bool senseNetTool(uint8_t p){return (p>=2 && p<=14)||p==17;}
 // Local fictional matrix navigation. Session state only, not a network topology.
 static bool matrixMap=true, matrixSession=false;
 static uint16_t matrixVisited=0;
@@ -1245,6 +1245,88 @@ static void bootEntry(int y,const char* code,const char* name,const char* desc,u
   tft.setTextColor(accent,panel);tft.drawString(desc,49,y+21,1);
   tft.drawString(">",294,y+13,1);
 }
+// ROM construct: original low-resolution CRT portrait; no bitmap or heap allocation.
+static uint8_t dixieTopic=0;
+static void dixiePortrait(){
+  constexpr uint16_t phosphor=0x47EA,dim=0x1A46;
+  const int x=12,y=43;
+  tft.fillRect(x,y,112,106,0x0020);
+  tft.drawRect(x,y,112,106,dim);
+  for(int j=4;j<104;j+=4)tft.drawFastHLine(x+2,y+j,108,0x0820);
+  // Polygonal head, cropped hair, cheekbones and crooked grin.
+  const int16_t outline[][2]={{30,24},{36,15},{51,10},{70,12},{80,21},{85,36},{81,53},{73,68},{61,76},{49,75},{37,65},{30,48},{30,24}};
+  for(unsigned i=1;i<sizeof(outline)/sizeof(outline[0]);++i)
+    tft.drawLine(x+outline[i-1][0],y+outline[i-1][1],x+outline[i][0],y+outline[i][1],phosphor);
+  tft.drawLine(x+31,y+26,x+43,y+20,phosphor);
+  tft.drawLine(x+43,y+20,x+58,y+25,phosphor);
+  tft.drawLine(x+58,y+25,x+80,y+22,phosphor);
+  tft.drawLine(x+37,y+34,x+49,y+31,phosphor);
+  tft.drawLine(x+64,y+31,x+76,y+35,phosphor);
+  tft.drawRect(x+36,y+37,17,7,dim);tft.drawRect(x+62,y+37,17,7,dim);
+  tft.fillRect(x+44,y+39,4,3,phosphor);tft.fillRect(x+68,y+39,4,3,phosphor);
+  tft.drawLine(x+57,y+39,x+53,y+53,phosphor);
+  tft.drawLine(x+53,y+53,x+61,y+54,dim);
+  tft.drawLine(x+42,y+60,x+51,y+64,phosphor);
+  tft.drawLine(x+51,y+64,x+69,y+59,phosphor);
+  tft.drawLine(x+46,y+66,x+64,y+67,dim);
+  tft.drawLine(x+38,y+69,x+38,y+80,dim);tft.drawLine(x+73,y+68,x+73,y+80,dim);
+  tft.drawLine(x+38,y+80,x+16,y+90,phosphor);tft.drawLine(x+73,y+80,x+96,y+90,phosphor);
+  tft.drawLine(x+16,y+90,x+8,y+98,phosphor);tft.drawLine(x+96,y+90,x+103,y+98,phosphor);
+  tft.setTextColor(phosphor,0x0020);tft.drawString("ROM // 01",x+4,y+3,1);
+  tft.drawRightString("READ ONLY",x+108,y+96,1);
+}
+static void dixieRow(int y,const char* label,const char* value,uint16_t color){
+  tft.setTextColor(C_WHITE,C_BG);tft.drawString(label,133,y,1);
+  tft.setTextColor(color,C_BG);tft.drawRightString(value,306,y,1);
+}
+static void dixieConsole(bool full){
+  const auto rf=FGCore::rfView();
+  const auto sd=FGStorage::snapshot();
+  const auto db=FGAPDB::status();
+  const auto c5=FGDualCore::status();
+  const bool gps=FGGps::hasFreshFix(),radio=state.running&&!rf.paused;
+  const bool fault=sd.fault||db.fault;
+  const char* speech="";
+  char b[32];
+  if(full)dixiePortrait();
+  tft.setTextColor(C_GREEN,C_BG);tft.drawString("McCOY PAULEY",133,45,2);
+  tft.setTextColor(C_DIM,C_BG);tft.drawString("DIXIE FLATLINE / LOCAL ROM",133,65,1);
+  switch(dixieTopic){
+    case 0:
+      dixieRow(82,"RADIO",radio?"PASSIVE":"PAUSED",radio?C_GREEN:C_AMBER);
+      dixieRow(96,"GPS",gps?"FIX":"NO FIX",gps?C_GREEN:C_AMBER);
+      dixieRow(110,"ARCHIVE",fault?"FAULT":sd.present?"READY":"NO SD",fault?C_RED:sd.present?C_GREEN:C_AMBER);
+      dixieRow(124,"C5",c5.verified?"VERIFIED":c5.enabled?"SEARCHING":"OFF",c5.verified?C_GREEN:C_AMBER);
+      speech=fault?"Archive's hurting. Check the card.":!radio?"Radio's quiet. Deck is paused.":!gps?"No satellite fix, cowboy.":"Deck looks alive, cowboy.";
+      break;
+    case 1:
+      dixieRow(82,"RADIO",radio?"PASSIVE":"PAUSED",radio?C_GREEN:C_AMBER);
+      snprintf(b,sizeof(b),"%u",state.activeAPs);dixieRow(96,"LOCAL APs",b,C_FG);
+      snprintf(b,sizeof(b),"%u",state.channel);dixieRow(110,"CHANNEL",b,C_FG);
+      snprintf(b,sizeof(b),"%lu",(unsigned long)rf.alerts);dixieRow(124,"RF ALERTS",b,rf.alerts?C_AMBER:C_FG);
+      speech=!radio?"No fresh traffic while paused.":rf.alerts?"ICE chatter noted. Not proof of attack.":"Listening, not touching the matrix.";
+      break;
+    case 2:
+      dixieRow(82,"GPS",gps?"FIX":"NO FIX",gps?C_GREEN:C_AMBER);
+      dixieRow(96,"SD",sd.present?"PRESENT":"MISSING",sd.present?C_GREEN:C_AMBER);
+      dixieRow(110,"DB",fault?"FAULT":"NO FAULT",fault?C_RED:C_GREEN);
+      snprintf(b,sizeof(b),"%lu",(unsigned long)db.uniqueCommitted);dixieRow(124,"SAVED APs",b,C_FG);
+      speech=fault?"Archive fault. Inspect storage.":!sd.present?"Can't read a card that isn't here.":"Archive is read-only in this mode.";
+      break;
+    default:
+      dixieRow(82,"C5",c5.verified?"VERIFIED":c5.enabled?"SEARCHING":"OFF",c5.verified?C_GREEN:C_AMBER);
+      snprintf(b,sizeof(b),"%u",c5.ap24);dixieRow(96,"2.4 GHz",c5.scanOk?b:"--",C_FG);
+      snprintf(b,sizeof(b),"%u",c5.ap5);dixieRow(110,"5 GHz",c5.scanOk&&c5.dualBand?b:"--",C_FG);
+      snprintf(b,sizeof(b),"%lu",(unsigned long)c5.reports);dixieRow(124,"REPORTS",b,C_FG);
+      speech=c5.scanOk?"Remote survey is in.":c5.verified?"Verified. Waiting on a valid survey.":c5.enabled?"No verified report yet.":"Remote core is off. Use DUAL CORE.";
+      break;
+  }
+  tft.drawRect(12,155,296,40,C_DIM);
+  tft.setTextColor(C_GREEN,C_BG);tft.drawString("DIXIE >",17,160,1);
+  tft.setTextColor(C_WHITE,C_BG);tft.drawString(speech,17,176,1);
+  const char* names[]={"DECK","RF","ARCHIVE","C5"};
+  for(int i=0;i<4;++i)toolButton(12+i*75,209,71,24,names[i],dixieTopic==i?C_GREEN:C_DIM);
+}
 static void toolLine(int y,const char* key,const char* value,uint16_t color=C_FG){
   tft.setTextColor(C_WHITE,C_BG);tft.drawString(key,12,y,2);
   tft.setTextColor(color,C_BG);tft.drawRightString(value,307,y,2);
@@ -1346,6 +1428,7 @@ static bool standaloneUI(FGTouch::Action action){
       if(toolPage==8||toolPage==15)FGDualCore::stop();
       if(toolPage==11)reconRunning=false;
       if(toolPage==2||toolPage==15)toolPage=1;
+      else if(toolPage==17)toolPage=10;
       else toolPage=2;
     }else if(toolPage==1){
       modeError=nullptr;paintedTool=255;
@@ -1386,8 +1469,11 @@ static bool standaloneUI(FGTouch::Action action){
       if(x<75 && detailPage)--detailPage;
       else if(x>=245 && (detailPage+1)*4<surveyCount)++detailPage;
       detailDirty=true;
+    }else if(toolPage==17 && y>=209 && y<233 && x>=12 && x<308){
+      dixieTopic=(x-12)/75;detailDirty=true;
     }else if(toolPage==10 && y>=174 && y<205){
-      FGFiles::refresh();fileOffset=0;detailDirty=true;
+      if(x>=164 && x<308){dixieTopic=0;toolPage=17;}
+      else if(x>=12 && x<156){FGFiles::refresh();fileOffset=0;detailDirty=true;}
     }else if(toolPage==10 && y>=209 && y<235){
       if(x<75 && fileOffset>=4)fileOffset-=4;
       else if(x>=245 && fileOffset+4<FGFiles::snapshot().count)fileOffset+=4;
@@ -1437,12 +1523,13 @@ static bool standaloneUI(FGTouch::Action action){
     tft.fillRect(4,4,3,30,accent);
     tft.setTextColor(accent,panel);
     if(toolPage==2)tft.drawString("SENSE/NET // NETRUNNER",12,7,2);
+    else if(toolPage==17)tft.drawString("DIXIE // ROM CONSTRUCT",12,7,2);
     else if(senseNetTool(toolPage)){
       char title[48];snprintf(title,sizeof(title),"S/N // %s",terminalNames[windowPage(toolPage)]);
       tft.drawString(title,12,7,2);
     }else tft.drawString(terminalNames[windowPage(toolPage)],12,7,2);
     tft.setTextColor(C_WHITE,panel);
-    const char* tags[]={"","DECK // BOOT CONTROL","ONO-SENDAI // LOCAL SIM / PASSIVE","RF // CHANNEL TELEMETRY","RF // ANOMALY MONITOR","RF // SIGNAL TELEMETRY","GPS // RECEIVER STATUS","INTEL // LOCAL DATABASE","BLE // REMOTE NODE","RF // VOLATILE SURVEY","SD // READ ONLY","RF // SESSION COUNTERS","DECK // CONFIGURATION","NETWORK // LOCAL STATUS","AUDIT // PASSIVE REVIEW","AUTONOMOUS // PASSIVE MONITOR","BLE // PENDING"};
+    const char* tags[]={"","DECK // BOOT CONTROL","ONO-SENDAI // LOCAL SIM / PASSIVE","RF // CHANNEL TELEMETRY","RF // ANOMALY MONITOR","RF // SIGNAL TELEMETRY","GPS // RECEIVER STATUS","INTEL // LOCAL DATABASE","BLE // REMOTE NODE","RF // VOLATILE SURVEY","SD // READ ONLY","RF // SESSION COUNTERS","DECK // CONFIGURATION","NETWORK // LOCAL STATUS","AUDIT // PASSIVE REVIEW","AUTONOMOUS // PASSIVE MONITOR","BLE // PENDING","LOCAL ROM // DIAGNOSTIC CONSTRUCT"};
     if(groupTabs(toolPage)>1){
       const char* sub=toolPage==3?"SPECTRUM":toolPage==5?"SIGNAL":toolPage==9?"LIVE APS":toolPage==7?"DATABASE":toolPage==14?"SECURITY":toolPage==12?"CONTROLS":"LINK STATUS";
       char b[48];snprintf(b,sizeof(b),"LAYER %u/%u // %s [NEXT >]",groupIndex(toolPage)+1,groupTabs(toolPage),sub);
@@ -1454,7 +1541,8 @@ static bool standaloneUI(FGTouch::Action action){
     tft.drawFastHLine(3,3,18,accent);tft.drawFastVLine(3,3,12,accent);
     tft.drawFastHLine(299,236,18,accent);tft.drawFastVLine(316,225,12,accent);
   }
-  tft.fillRect(8,38,304,193,C_BG);
+  if(toolPage==17&&!full){tft.fillRect(128,38,184,114,C_BG);tft.fillRect(8,152,304,83,C_BG);}
+  else tft.fillRect(8,38,304,193,C_BG);
   if(toolPage==1){
     bootEntry(42,"01","GRID RUNNER","GPS / WARDRIVE / LOCAL DATABASE",C_FG);
     bootEntry(77,"02","NETRUNNER","SENSE/NET // LOCAL MATRIX SIM",C_MAGENTA);
@@ -1547,7 +1635,7 @@ static bool standaloneUI(FGTouch::Action action){
       snprintf(b,sizeof(b),"%lu bytes",(unsigned long)f.bytes);tft.setTextColor(C_FG,C_BG);tft.drawString(b,12,y+17,1);
     }
     if(!fs.count)toolLine(65,"SD INVENTORY",fs.present?"EMPTY":"NOT READY");
-    toolButton(12,174,296,30,"REFRESH / READ ONLY",C_FG);
+    toolButton(12,174,144,30,"REFRESH",C_FG);toolButton(164,174,144,30,"DIXIE ROM",C_GREEN);
     toolButton(12,211,60,22,"^",fileOffset?C_FG:C_DIM);toolButton(248,211,60,22,"v",fileOffset+4<fs.count?C_FG:C_DIM);
     char b[32];snprintf(b,sizeof(b),"%u FILES%s",fs.count,fs.more?" / MORE ON SD":"");tft.setTextColor(C_FG,C_BG);tft.drawCentreString(b,160,217,1);
   }else if(toolPage==11){
@@ -1575,6 +1663,7 @@ static bool standaloneUI(FGTouch::Action action){
     toolLine(92,"ASSESSMENT","OBSERVATION ONLY");toolLine(116,"ENCRYPTION AUDIT","NOT IMPLEMENTED",C_AMBER);
     toolLine(140,"ACTIVE TESTS","DISABLED",C_AMBER);
   }
+  else if(toolPage==17){dixieConsole(full);}
   else if(toolPage==15){
     const auto rf=FGCore::rfView();const auto node=FGDualCore::status();const auto sd=FGStorage::snapshot();
     if(detailPage==0){
