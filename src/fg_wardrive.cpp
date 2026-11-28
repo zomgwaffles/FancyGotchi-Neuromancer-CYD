@@ -4,6 +4,8 @@
 #include "fg_apdb.h"
 #include "fg_runintel.h"
 #include "fg_handshake.h"
+#include "fg_storage.h"
+#include "fg_web.h"
 #include <Preferences.h>
 #include <SD.h>
 #include <SPI.h>
@@ -16,6 +18,17 @@
 namespace {
 FGWardrive::Status st;
 uint32_t started=0, lastSimWrite=0, lastRealWrite=0;
+uint32_t pausedAt=0,lastRecoveryRmc=0;
+uint8_t recoveryCount=0;
+void warning(uint8_t code){st.warning=code;++st.warningSequence;}
+void gate(bool allowed){
+  if(st.gpsLoggingAllowed==allowed)return;
+  st.gpsLoggingAllowed=allowed;
+  FGStorage::setGpsLoggingAllowed(false);
+  FGCore::setGpsLoggingAllowed(allowed);
+  FGAPDB::setGpsLoggingAllowed(allowed);
+  if(allowed)FGStorage::setGpsLoggingAllowed(true);
+}
 uint32_t sessionNumber=0;
 uint32_t lastErrorReport=0;
 uint32_t lastBssidSaved[128]={};
@@ -46,6 +59,7 @@ void loadLifetime(){
   lifetimeBaseMs=st.lifetimeElapsedMs;
 }
 void updateRun(uint32_t now,bool checkpoint){
+  if(st.suspended)return;
   st.elapsedMs=(uint32_t)(now-started);
   st.newAPs=FGAPDB::status().newThisBoot-runAPBase;
   st.fourWayCaptures=FGHandshake::status().complete-runCaptureBase;
@@ -150,6 +164,7 @@ bool realRows(const FGNmea::Fix &gps){
       ap.bssid[0],ap.bssid[1],ap.bssid[2],ap.bssid[3],ap.bssid[4],ap.bssid[5],
       ssid,gps.utc,(unsigned)ap.channel,(unsigned)(2407+ap.channel*5),
       (int)ap.rssi,gps.latitude,gps.longitude,altitude);
+    if(!FGGps::hasFreshFix())break;
     if(!f.println(row)){allOk=false;error("real write");break;}
     ++st.observations;
     ++st.realObservations;
@@ -184,7 +199,7 @@ void toggleRealSession(){
   if(st.logging){
     FGRunIntel::stop();
     updateRun(millis(),false);
-    st.logging=false;
+    st.logging=false;st.suspended=false;
     ++st.lifetimeRuns;
     saveLifetime();
     Serial.printf("[WARDRIVE] REAL SESSION STOPPED file=%s observations=%lu errors=%lu\n",
@@ -192,17 +207,43 @@ void toggleRealSession(){
     return;
   }
   if(st.simulated){Serial.println("[WARDRIVE] Stop SIM before real logging");return;}
-  // A session may start before GPS lock; rows are written only with a fresh fix.
+  if(FGWeb::active()){Serial.println("[WARDRIVE] Disable COMMAND LINK before GRID RUN");return;}
+  if(!FGGps::hasFreshFix() || !st.gpsLoggingAllowed){warning(1);Serial.println("[SAT LINK] ERR_GPS_001 RUN DENIED");return;}
   if(!reserveRealPath()) {
     Serial.println("[WARDRIVE] REAL SESSION BLOCKED: SD unavailable or filename allocation failed");
     return;
   }
   if(!FGRunIntel::start()){error("run registry init");return;}
-  st.logging=true;started=millis();st.elapsedMs=0;lastRealWrite=0;st.observations=0;st.realObservations=0;st.newAPs=0;savedCount=0;
+  if(!FGGps::hasFreshFix()){FGRunIntel::stop();warning(1);return;}
+  st.logging=true;st.suspended=false;started=millis();st.elapsedMs=0;lastRealWrite=0;st.observations=0;st.realObservations=0;st.newAPs=0;savedCount=0;
   runAPBase=FGAPDB::status().newThisBoot;
   runCaptureBase=FGHandshake::status().complete;st.fourWayCaptures=0;
   lifetimeBaseMs=st.lifetimeElapsedMs;lastLifetimeCheckpoint=started;
   Serial.printf("[WARDRIVE] REAL SESSION STARTED path=%s gps=%s\n",realPath,FGGps::hasFreshFix()?"FIX":"WAITING");
+}
+void checkGps(){
+  const auto gps=FGGps::snapshot();
+  const bool fresh=FGGps::hasFreshFix();
+  const uint32_t now=millis();
+  if(!fresh){
+    recoveryCount=0;lastRecoveryRmc=0;
+    if(st.logging && !st.suspended){
+      updateRun(now,false);pausedAt=now;st.suspended=true;
+      FGRunIntel::suspend();warning(2);
+      Serial.println("[SAT LINK] ERR_GPS_002 GRID RUN SUSPENDED");
+    }
+    gate(false);return;
+  }
+  if(st.logging && st.suspended){
+    if(gps.lastRmcMs!=lastRecoveryRmc){
+      lastRecoveryRmc=gps.lastRmcMs;
+      if(recoveryCount<3)++recoveryCount;
+    }
+    if(recoveryCount<3)return;
+    started+=now-pausedAt;st.suspended=false;
+    gate(true);FGRunIntel::resume();lastRealWrite=now;
+    warning(3);Serial.println("[SAT LINK] GRID RUN RESUMED");
+  }else gate(!FGWeb::active());
 }
 void tick(const FGSnapshot& radio){
   const FGNmea::Fix gps=FGGps::snapshot();
@@ -216,12 +257,12 @@ void tick(const FGSnapshot& radio){
     st.longitude=-76.50+0.001*cos((double)elapsed/18000.0);
     if(lastSimWrite && (uint32_t)(now-lastSimWrite)<LOG_INTERVAL_MS)return;
     lastSimWrite=now;
-    if(simRow(radio,elapsed))++st.observations;
+    if(fresh && st.gpsLoggingAllowed && simRow(radio,elapsed))++st.observations;
     return;
   }
   if(fresh){st.latitude=gps.latitude;st.longitude=gps.longitude;}
   else {st.latitude=0;st.longitude=0;}
-  if(!st.logging)return;
+  if(!st.logging || st.suspended || !st.gpsLoggingAllowed)return;
   updateRun(millis(),true);
   if(!fresh)return; // Logging pauses on loss of fix: NEVER write stale GPS.
   uint32_t now=millis();
