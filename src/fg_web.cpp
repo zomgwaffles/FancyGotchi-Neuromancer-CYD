@@ -167,6 +167,27 @@ bool completedCsv(const String& n){
   for(unsigned i=5;i<9;++i)if(n[i]<'0'||n[i]>'9')return false;
   return true;
 }
+void listRuns(){
+  if(!authorized())return;
+  const long offset=server.arg("offset").toInt();
+  if(offset<0 || offset>9999){server.send(400,"text/plain","Invalid offset");return;}
+  FGTouch::beginStorageBus();
+  if(!SD.begin(5,FGTouch::storageSPI(),4000000)){FGTouch::endStorageBus();server.send(503,"text/plain","SD unavailable");return;}
+  File root=SD.open("/");
+  if(!root || !root.isDirectory()){if(root)root.close();SD.end();FGTouch::endStorageBus();server.send(503,"text/plain","Directory unavailable");return;}
+  String out;out.reserve(1800);out+=F("{\"files\":[");
+  uint32_t total=0,shown=0;
+  for(File f=root.openNextFile();f;f=root.openNextFile()){
+    const char* n=f.name();const char* slash=strrchr(n,'/');if(slash)n=slash+1;
+    if(!f.isDirectory() && completedCsv(String(n))){
+      if(total>=(uint32_t)offset && shown<24){
+        if(shown++)out+=',';
+        out+=F("{\"name\":");appendEscapedJson(out,n);out+=F(",\"bytes\":");out+=String((unsigned long)f.size());out+='}';
+      }++total;
+    }f.close();
+  }
+  root.close();SD.end();FGTouch::endStorageBus();out+=F("],\"total\":");out+=String(total);out+='}';noCache();server.send(200,"application/json",out);
+}
 void downloadCsv(){
   if(!authorized())return;
   const String name=server.arg("name");
@@ -197,7 +218,7 @@ void sendPage() {
 <section id="overview"><h2>SYSTEM OVERVIEW</h2><div class="grid" id="stats"></div><p id="intel"></p></section>
 <section id="database" hidden><h2>AP INTEL DATABASE</h2><input id="query" maxlength="32" placeholder="SSID search"><select id="ch"><option value="">All channels</option></select><select id="level"><option value="">All levels</option></select><button id="search">SEARCH ALL</button><button id="cancel">CANCEL</button><p id="dbstatus"></p><button id="prev">PREV</button><button id="next">NEXT</button><div class="scroll"><table><thead><tr><th>SSID</th><th>CH</th><th>RSSI (first seen)</th><th>LEVEL</th></tr></thead><tbody id="dbrows"></tbody></table></div></section>
 <section id="rf" hidden><h2>SPECTRAL INTEL // ICE WATCH</h2><p id="rfstatus"></p><div class="scroll"><table><thead><tr><th>CH</th><th>Observed frames / dwell s</th><th>Beacons</th><th>Probes</th><th>Disconnects</th><th>Mean RSSI</th></tr></thead><tbody id="rfrows"></tbody></table></div><small>Sampled Wi-Fi traffic only; not spectrum power or proof of an attack. Unvisited channels are unknown.</small></section>
-<section id="runs" hidden><h2>GRID RUN FILES</h2><p id="runstats"></p><button id="refreshFiles">REFRESH</button><div class="scroll"><table><thead><tr><th>Session file</th><th>Bytes</th><th>Export</th></tr></thead><tbody id="files"></tbody></table></div><p id="fileStatus"></p><h2>WDGWARS // MANUAL UPLOAD</h2><input id="wifiSsid" maxlength="32" placeholder="Wi-Fi SSID"><input id="wifiPass" maxlength="63" type="password" placeholder="Wi-Fi password"><input id="wdgKey" maxlength="64" type="password" placeholder="API key"><button id="saveUpload">SAVE SETTINGS</button><select id="uploadFile"></select><button id="sendUpload">UPLOAD CSV</button><p id="uploadStatus"></p></section>
+<section id="runs" hidden><h2>GRID RUN FILES</h2><p id="runstats"></p><button id="refreshFiles">REFRESH</button><button id="filesPrev">PREV</button><button id="filesNext">NEXT</button><div class="scroll"><table><thead><tr><th>Session file</th><th>Bytes</th><th>Export</th></tr></thead><tbody id="files"></tbody></table></div><p id="fileStatus"></p><h2>WDGWARS // MANUAL UPLOAD</h2><input id="wifiSsid" maxlength="32" placeholder="Wi-Fi SSID"><input id="wifiPass" maxlength="63" type="password" placeholder="Wi-Fi password"><input id="wdgKey" maxlength="64" type="password" placeholder="API key"><button id="saveUpload">SAVE SETTINGS</button><select id="uploadFile"></select><button id="sendUpload">UPLOAD CSV</button><p id="uploadStatus"></p></section>
 <section id="system" hidden><h2>RADIO CONFIGURATION</h2><div id="channels"></div><label>Hop interval <select id="hop"></select></label><label>Brightness <select id="bright"></select></label><button id="saveRadio">SAVE RADIO</button><p id="radioStatus"></p><h2>DECK IDENTITY</h2><label>Deck <input id="deck" maxlength="16"></label><button id="saveDeck">SAVE DECK</button><label>Operator <input id="operator" maxlength="16"></label><button id="saveOperator">SAVE OPERATOR</button><button id="clock">SYNC CLOCK</button><p id="systemStatus"></p></section>
 </main><script>
 const $=id=>document.getElementById(id);
@@ -227,8 +248,9 @@ $('next').onclick=()=>{if(filtered){page++;paint()}else{cursor+=20;browse()}};
 $('cancel').onclick=()=>stop=true;
 $('search').onclick=async()=>{if(busy)return;const q=$('query').value.toLowerCase(),ch=$('ch').value,l=$('level').value;cursor=0;page=0;results=[];filtered=!!(q||ch||l);if(!filtered){browse();return}busy=true;stop=false;paint();try{let offset=0;do{const d=await get('/database?offset='+offset);total=d.total;for(const a of d.aps)if((!q||a.ssid.toLowerCase().includes(q))&&(!ch||a.channel==ch)&&(!l||a.level==l))results.push(a);offset+=d.aps.length;$('dbstatus').textContent='Scanned '+offset+' / '+total+' | Matches '+results.length;if(!d.aps.length)break}while(offset<total&&!stop);$('dbstatus').textContent+=(stop?' | CANCELLED':' | COMPLETE')}catch(e){$('dbstatus').textContent+=' | ERROR '+e.message}finally{busy=false;paint()}};
 async function spectrum(){try{const d=await get('/spectrum');$('rfstatus').textContent=d.window_ms?'Last '+d.window_ms/1000+' s sample | ICE WATCH alerts '+d.alerts:'No completed RF sample yet';$('rfrows').replaceChildren();for(const c of d.channels){const rate=c.dwell?Math.round(c.frames*1000/c.dwell):null;row($('rfrows'),[c.ch,rate??'--',c.beacons,c.probes,c.disconnects,c.frames?c.rssi+' dBm':'--'])}}catch(e){$('rfstatus').textContent='RF ERROR '+e.message}}
-async function files(){try{const d=await get('/files');$('files').replaceChildren();$('uploadFile').replaceChildren();for(const f of d.files){if(!/^NEURO[0-9]{4}[.]CSV$/.test(f.name))continue;const tr=row($('files'),[f.name,f.bytes]);const td=document.createElement('td'),a=document.createElement('a');a.href='/download?name='+encodeURIComponent(f.name);a.textContent='DOWNLOAD';td.append(a);tr.append(td);option($('uploadFile'),f.name,f.name)}$('fileStatus').textContent=d.truncated?'Inventory limited to first 24 CSV/PCAP files':'Inventory loaded'}catch(e){$('fileStatus').textContent='SD ERROR '+e.message}}
-$('refreshFiles').onclick=files;$('saveRadio').onclick=()=>{let mask=0;for(let i=1;i<=11;i++)if($('c'+i).checked)mask|=1<<(i-1);post('/radio',{mask,hop:$('hop').value,brightness:$('bright').value},'radioStatus')};
+let fileOffset=0;
+async function files(){try{const d=await get('/runs?offset='+fileOffset);$('files').replaceChildren();$('uploadFile').replaceChildren();for(const f of d.files){if(!/^NEURO[0-9]{4}[.]CSV$/.test(f.name))continue;const tr=row($('files'),[f.name,f.bytes]);const td=document.createElement('td'),a=document.createElement('a');a.href='/download?name='+encodeURIComponent(f.name);a.textContent='DOWNLOAD';td.append(a);tr.append(td);option($('uploadFile'),f.name,f.name)}$('fileStatus').textContent='Files '+fileOffset+'–'+(fileOffset+d.files.length)+' / '+d.total;$('filesPrev').disabled=fileOffset===0;$('filesNext').disabled=fileOffset+24>=d.total}catch(e){$('fileStatus').textContent='SD ERROR '+e.message}}
+$('refreshFiles').onclick=()=>{fileOffset=0;files()};$('filesPrev').onclick=()=>{fileOffset=Math.max(0,fileOffset-24);files()};$('filesNext').onclick=()=>{fileOffset+=24;files()};$('saveRadio').onclick=()=>{let mask=0;for(let i=1;i<=11;i++)if($('c'+i).checked)mask|=1<<(i-1);post('/radio',{mask,hop:$('hop').value,brightness:$('bright').value},'radioStatus')};
 $('saveDeck').onclick=()=>post('/deck',{name:$('deck').value},'systemStatus');$('saveOperator').onclick=()=>post('/operator',{name:$('operator').value},'systemStatus');$('clock').onclick=()=>{const n=new Date();post('/clock',{h:n.getHours(),m:n.getMinutes(),s:n.getSeconds()},'systemStatus')};
 $('saveUpload').onclick=()=>post('/upload/config',{ssid:$('wifiSsid').value,password:$('wifiPass').value,key:$('wdgKey').value},'uploadStatus');$('sendUpload').onclick=()=>{if($('uploadFile').value&&confirm('Upload selected CSV to WDGWars?'))post('/upload/send',{filename:$('uploadFile').value},'uploadStatus')};
 refresh();browse();setInterval(()=>{if(!busy)refresh()},4000);
@@ -256,6 +278,7 @@ bool start() {
     server.on("/database", HTTP_GET, sendDatabase);
     server.on("/spectrum",HTTP_GET,sendSpectrum);
     server.on("/download",HTTP_GET,downloadCsv);
+    server.on("/runs",HTTP_GET,listRuns);
     server.on("/radio",HTTP_POST,[](){
       if(!authorized())return;
       const long mask=server.arg("mask").toInt(),hop=server.arg("hop").toInt(),bright=server.arg("brightness").toInt();
