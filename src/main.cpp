@@ -1471,14 +1471,23 @@ static bool standaloneUI(FGTouch::Action action){
       const uint8_t count=groupTabs(toolPage),index=(x-12)*count/228;
       const uint8_t target=groupTabPage(toolPage,index);
       if(target!=toolPage){toolPage=target;detailPage=0;detailDirty=true;paintedTool=255;}
-    }else if(toolPage==15 && y>=209 && y<235){
-      if(x<85){detailPage=detailPage==1?0:1;owOffset=0;}
-      else if(x>=85 && x<160){detailPage=detailPage==2?0:2;}
-      else if(x>=160 && x<240){owMuted=!owMuted;}
-      else if(x>=240){if(FGDualCore::status().enabled)FGDualCore::stop();else FGDualCore::start();}
+    }else if(toolPage==15 && y>=208 && y<235){
+      int tab=-1;
+      if(x>=12 && x<108)tab=0;
+      else if(x>=112 && x<208)tab=1;
+      else if(x>=212 && x<308)tab=2;
+      if(tab>=0 && tab!=detailPage){detailPage=tab;detailDirty=true;}
+    }else if(toolPage==15 && detailPage==1 && y>=174 && y<204){
+      if(x>=12 && x<108 && owOffset>=5)owOffset-=5;
+      else if(x>=112 && x<208)owOffset=0;
+      else if(x>=212 && x<308 && owOffset+5<owCount)owOffset+=5;
       detailDirty=true;
-    }else if(toolPage==15 && detailPage==1 && y>=174 && y<205){
-      if(x<160 && owOffset>=5)owOffset-=5;else if(x>=160 && owOffset+5<owCount)owOffset+=5;
+    }else if(toolPage==15 && detailPage==2 && y>=174 && y<204){
+      if(x>=12 && x<156)owMuted=!owMuted;
+      else if(x>=164 && x<308){
+        if(FGDualCore::status().enabled)FGDualCore::stop();
+        else{FGDualCore::start();FGDualCore::tick();}
+      }
       detailDirty=true;
     }else if(toolPage==9 && y>=174 && y<205){
       if(x<160){surveyFrozen=!surveyFrozen;if(!surveyFrozen)surveyCount=0;}
@@ -1705,17 +1714,33 @@ static bool standaloneUI(FGTouch::Action action){
       for(uint8_t i=0;i<min((int)owCount,3);++i){const auto& e=owEvent(i);snprintf(b,sizeof(b),"%lus",(unsigned long)((now-e.at)/1000));tft.setTextColor(C_WHITE,C_BG);tft.drawString(b,15,140+i*14,1);tft.setTextColor(e.color,C_BG);tft.drawString(e.message,66,140+i*14,1);}
       tft.setTextColor(owMuted?C_DIM:owFault||owLow?C_AMBER:C_FG,C_BG);tft.drawString(owMuted?"CASE // dialogue muted":owFault?"CASE // Storage needs attention.":owLow?"CASE // Memory running low.":owCount&&owEvent(0).color==C_AMBER?"CASE // Check the event stream.":"CASE // Keeping an eye on the matrix.",12,194,1);
     }else if(detailPage==1){
-      tft.setTextColor(C_MAGENTA,C_BG);tft.drawString("EVENT HISTORY // VOLATILE",12,44,2);
+      if(owOffset>=owCount)owOffset=0;
+      tft.setTextColor(C_MAGENTA,C_BG);tft.drawString("EVENT HISTORY",12,44,2);
+      char pageLabel[24];snprintf(pageLabel,sizeof(pageLabel),"%u / %u",owCount?owOffset/5+1:0,(owCount+4)/5);
+      tft.setTextColor(C_FG,C_BG);tft.drawRightString(pageLabel,307,47,1);
       for(uint8_t i=0;i<5 && i+owOffset<owCount;++i){const auto& e=owEvent(i+owOffset);char b[24];snprintf(b,sizeof(b),"%lus ago",(unsigned long)((now-e.at)/1000));tft.setTextColor(C_WHITE,C_BG);tft.drawString(b,12,66+i*21,1);tft.setTextColor(e.color,C_BG);tft.drawString(e.message,82,66+i*21,1);}
-      toolButton(12,174,144,30,"NEWER",owOffset?C_FG:C_DIM);toolButton(164,174,144,30,"OLDER",owOffset+5<owCount?C_FG:C_DIM);
+      toolButton(12,174,96,30,"NEWER",owOffset?C_FG:C_DIM);
+      toolButton(112,174,96,30,"LATEST",owOffset?C_FG:C_DIM);
+      toolButton(212,174,96,30,"OLDER",owOffset+5<owCount?C_FG:C_DIM);
     }else{
-      toolLine(44,"RF MONITOR",owRadio?"ONLINE":"PAUSED",owRadio?C_GREEN:C_AMBER);
-      toolLine(68,"GPS",owGps?"LOCKED":"NO FIX");toolLine(92,"SD",sd.fault?"FAULT":sd.present?"PRESENT":"NOT READY");
-      toolNumber(116,"FREE HEAP (B)",ESP.getFreeHeap());toolNumber(140,"RF QUEUE DROPS",state.dropped);
-      toolLine(164,"LOGGING","DISABLED",C_AMBER);toolLine(188,"C5 DATA",node.scanOk?"VALID":node.enabled?"WAITING":"OFF",node.scanOk?C_GREEN:C_AMBER);
+      toolLine(43,"RF MONITOR",owRadio?"ONLINE":"PAUSED",owRadio?C_GREEN:C_AMBER);
+      toolLine(61,"GPS",owGps?"LOCKED":"NO FIX");toolLine(79,"SD",sd.fault?"FAULT":sd.present?"PRESENT":"NOT READY");
+      toolNumber(97,"FREE HEAP (B)",ESP.getFreeHeap());toolNumber(115,"RF QUEUE DROPS",state.dropped);
+      toolLine(133,"LOGGING","DISABLED",C_AMBER);toolLine(151,"C5 DATA",node.scanOk?"VALID":node.enabled?"WAITING":"OFF",node.scanOk?C_GREEN:C_AMBER);
+      toolButton(12,174,144,30,owMuted?"UNMUTE CASE":"MUTE CASE",C_AMBER);
+      toolButton(164,174,144,30,node.enabled?"STOP C5 LINK":"START C5 LINK",node.enabled?C_AMBER:C_FG);
     }
-    toolButton(12,210,71,23,detailPage==1?"LIVE":"EVENTS",C_FG);toolButton(87,210,70,23,detailPage==2?"LIVE":"SYSTEM",C_FG);
-    toolButton(161,210,74,23,owMuted?"CASE ON":"CASE OFF",C_AMBER);toolButton(239,210,69,23,node.enabled?"C5 OFF":"C5 ON",C_FG);
+    // Stable destinations, not toggle labels. Highlight the selected tab.
+    tft.fillRect(8,207,304,28,C_BG);
+    const char* owTabs[]={"LIVE","EVENTS","SYSTEM"};
+    for(int i=0;i<3;++i){
+      const int x=12+i*100;
+      const bool active=detailPage==i;
+      if(active)tft.fillRect(x,208,96,27,0x3220);
+      tft.drawRect(x,208,96,27,active?C_AMBER:C_DIM);
+      tft.setTextColor(active?C_AMBER:C_WHITE,active?0x3220:C_BG);
+      tft.drawCentreString(owTabs[i],x+48,214,2);
+    }
   }
   if(toolPage>=3&&toolPage<=8)detailFooter();
   return true;
