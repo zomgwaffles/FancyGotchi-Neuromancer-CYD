@@ -5,6 +5,8 @@ struct Status { uint32_t wifi=0, ble=0, lifetimeBLE=0, errors=0, drops=0; bool b
 void begin();
 bool start();
 void stop();
+void suspend();
+void resume();
 void tick();
 uint32_t epoch();
 bool observeWiFi(const uint8_t* mac);
