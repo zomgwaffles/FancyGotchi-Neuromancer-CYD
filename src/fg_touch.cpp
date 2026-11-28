@@ -59,6 +59,7 @@ bool begin() {
     pref.end();
   }
   Serial.printf("[TOUCH] %s (tap=next, hold=action, long hold=exit settings)\n", ready ? "ready" : "unavailable");
+  Serial.printf("[TOUCH] calibration=%s\n",calibration?"VALID":"MISSING");
   return ready;
 }
 bool rawPoint(int16_t& x,int16_t& y) { if(!haveRaw)return false; x=rx;y=ry;return true; }
