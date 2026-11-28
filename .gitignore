@@ -13,3 +13,6 @@ credentials.h
 *.pcap
 *.pcapng
 *.wigle.csv
+
+# Device-local shared telemetry key (never commit)
+dualcore_key.local.h
