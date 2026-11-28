@@ -261,7 +261,7 @@ refresh();browse();setInterval(()=>{if(!busy)refresh()},4000);
 namespace FGWeb {
 bool start() {
   if (started) return true;
-  if(FGWardrive::status().logging){Serial.println("[WEB] Stop GRID run before COMMAND LINK");return false;}
+  if(FGWardrive::status().logging){FGWardrive::notifyWebBlocked();Serial.println("[WEB] Stop GRID run before COMMAND LINK");return false;}
   snprintf(AP_PASSWORD,sizeof(AP_PASSWORD),"%08lx%08lx",(unsigned long)esp_random(),(unsigned long)esp_random());
   FGCore::setHopPaused(true);
   esp_wifi_set_promiscuous(false);
