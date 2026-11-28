@@ -690,7 +690,7 @@ void setup() {
   tft.setRotation(1);
   tft.invertDisplay(false); // ACCEPTED CYD ILI9341 hardware result
   currentFace = faceByName("awake");
-  Serial.println("[GRID RUNNER] V0.22 BLACK ICE // OVERWATCH");
+  Serial.println("[GRID RUNNER] V0.23 DUAL CORE // RF TELEMETRY");
   // Boot terminal: real initialization stages plus cosmetic deck dialogue.
   FGDeck::begin();
   FGPlugins::begin();
@@ -1058,7 +1058,7 @@ static void owTick(){
   const auto rf=FGCore::rfView();const auto sd=FGStorage::snapshot();const auto db=FGAPDB::status();
   const auto node=FGDualCore::status();
   const bool gps=FGGps::hasFreshFix(),present=sd.present,fault=sd.fault||db.fault,
-    radio=state.running&&!rf.paused,linked=node.enabled&&node.count&&now-node.lastSeen<15000,
+    radio=state.running&&!rf.paused,linked=node.verified||(!node.keyReady&&node.enabled&&node.count&&now-node.lastSeen<15000),
     low=ESP.getFreeHeap()<30000;
   if(!owActive){
     owActive=true;owOffset=0;owHead=owCount=0;owMuted=false;owDrops=state.dropped;owPush("Monitoring session opened",C_FG);
@@ -1204,9 +1204,9 @@ static void detailRows(){
     if(link.count)toolNumber(44,"HEARTBEAT AGE (ms)",millis()-link.lastSeen);else toolLine(44,"HEARTBEAT AGE","--");
     toolLine(68,"BLE INIT",link.ready?"READY":"NOT READY");
     toolNumber(92,"FREE HEAP (B)",ESP.getFreeHeap());toolNumber(116,"MIN FREE HEAP (B)",ESP.getMinFreeHeap());
-    toolLine(140,"AUTHENTICATION","NOT IMPLEMENTED",C_AMBER);
-    toolLine(164,"REMOTE RF DATA","NOT IMPLEMENTED",C_AMBER);
-    toolLine(188,"LINK MODE","PASSIVE BEACON TEST");
+    toolLine(140,"REPORT AUTH",link.verified?"VERIFIED":link.keyReady?"WAITING":"NO KEY",link.verified?C_GREEN:C_AMBER);
+    toolNumber(164,"SIGNED REPORTS",link.reports);
+    toolLine(188,"LINK MODE","SIGNED BROADCAST");
   }
 }
 static void closeToolShell(){
@@ -1391,12 +1391,12 @@ static bool standaloneUI(FGTouch::Action action){
     toolLine(188,"LOGGING","DISABLED",C_AMBER);
   }else if(toolPage==8){
     const auto link=FGDualCore::status();
-    const bool recent=link.enabled && link.count && millis()-link.lastSeen<15000;
+    const bool recent=link.verified||(!link.keyReady&&link.enabled&&link.count&&millis()-link.lastSeen<15000);
     toolLine(49,"BLE RECEIVER",link.enabled?"SCANNING":link.ready?"STOPPED":"NOT STARTED",link.enabled?C_GREEN:C_AMBER);
-    toolLine(77,"NODE HEARTBEAT",!link.enabled?"STOPPED":recent?"DETECTED":link.count?"SIGNAL LOST":"SEARCHING",recent?C_GREEN:C_AMBER);
-    toolNumber(105,"HEARTBEATS",link.count);
-    char b[24];snprintf(b,sizeof(b),"%d dBm",link.rssi);toolLine(133,"LINK RSSI",recent?b:"--");
-    toolLine(157,"TRANSPORT","BEACON TEST",C_AMBER);
+    toolLine(77,"NODE STATUS",!link.enabled?"STOPPED":link.verified?"VERIFIED":recent?"LEGACY":link.count?"SIGNAL LOST":"SEARCHING",recent?C_GREEN:C_AMBER);
+    char b[24];snprintf(b,sizeof(b),"%u",link.ap24);toolLine(105,"C5 2.4 GHz APs",link.scanOk?b:"--");
+    snprintf(b,sizeof(b),"%u",link.ap5);toolLine(129,"C5 5 GHz APs",link.scanOk&&link.dualBand?b:"--");
+    toolLine(153,"SURVEY",link.scanOk?"VALID":link.keyReady?"WAITING / FAILED":"KEY REQUIRED",link.scanOk?C_GREEN:C_AMBER);
     tft.drawFastHLine(12,176,296,C_DIM);
     toolButton(12,180,296,25,link.enabled?"STOP LINK":"START LINK",link.enabled?C_AMBER:C_FG);
   }
@@ -1462,7 +1462,7 @@ static bool standaloneUI(FGTouch::Action action){
       snprintf(b,sizeof(b),"WIFI AP: %u",state.activeAPs);tft.drawString(b,167,61,1);
       snprintf(b,sizeof(b),"ICE ALERTS: %lu",(unsigned long)rf.alerts);tft.drawString(b,167,75,1);
       tft.setTextColor(owGps?C_GREEN:C_AMBER,C_BG);tft.drawString(owGps?"GPS: LOCKED":"GPS: NO FIX",167,89,1);
-      tft.setTextColor(owNode?C_GREEN:C_AMBER,C_BG);tft.drawString(!node.enabled?"C5: OFF":owNode?"C5: DETECTED":"C5: SEARCHING",167,103,1);
+      tft.setTextColor(owNode?C_GREEN:C_AMBER,C_BG);if(node.scanOk&&node.dualBand){snprintf(b,sizeof(b),"C5: 2G %u / 5G %u",node.ap24,node.ap5);tft.drawString(b,167,103,1);}else tft.drawString(!node.enabled?"C5: OFF":node.verified?"C5: VERIFIED":owNode?"C5: LEGACY":"C5: SEARCHING",167,103,1);
       tft.drawRect(10,122,300,65,C_DIM);tft.setTextColor(C_MAGENTA,C_BG);tft.drawString("SYSTEM // EVENT STREAM",15,126,1);
       for(uint8_t i=0;i<min((int)owCount,3);++i){const auto& e=owEvent(i);snprintf(b,sizeof(b),"%lus",(unsigned long)((now-e.at)/1000));tft.setTextColor(C_WHITE,C_BG);tft.drawString(b,15,140+i*14,1);tft.setTextColor(e.color,C_BG);tft.drawString(e.message,66,140+i*14,1);}
       tft.setTextColor(owMuted?C_DIM:owFault||owLow?C_AMBER:C_FG,C_BG);tft.drawString(owMuted?"CASE // dialogue muted":owFault?"CASE // Storage needs attention.":owLow?"CASE // Memory running low.":owCount&&owEvent(0).color==C_AMBER?"CASE // Check the event stream.":"CASE // Keeping an eye on the matrix.",12,194,1);
@@ -1474,7 +1474,7 @@ static bool standaloneUI(FGTouch::Action action){
       toolLine(44,"RF MONITOR",owRadio?"ONLINE":"PAUSED",owRadio?C_GREEN:C_AMBER);
       toolLine(68,"GPS",owGps?"LOCKED":"NO FIX");toolLine(92,"SD",sd.fault?"FAULT":sd.present?"PRESENT":"NOT READY");
       toolNumber(116,"FREE HEAP (B)",ESP.getFreeHeap());toolNumber(140,"RF QUEUE DROPS",state.dropped);
-      toolLine(164,"LOGGING","DISABLED",C_AMBER);toolLine(188,"BLE DEVICE CLASSIFY","PENDING",C_AMBER);
+      toolLine(164,"LOGGING","DISABLED",C_AMBER);toolLine(188,"C5 DATA",node.scanOk?"VALID":node.enabled?"WAITING":"OFF",node.scanOk?C_GREEN:C_AMBER);
     }
     toolButton(12,210,71,23,detailPage==1?"LIVE":"EVENTS",C_FG);toolButton(87,210,70,23,detailPage==2?"LIVE":"SYSTEM",C_FG);
     toolButton(161,210,74,23,owMuted?"CASE ON":"CASE OFF",C_AMBER);toolButton(239,210,69,23,node.enabled?"C5 OFF":"C5 ON",C_FG);
