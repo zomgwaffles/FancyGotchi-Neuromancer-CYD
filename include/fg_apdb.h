@@ -18,6 +18,7 @@ struct Status {
 };
 void begin();
 void tick();
+void setGpsLoggingAllowed(bool allowed);
 // Main-loop only; non-authorized BSSIDs are ignored.
 void observeIntel(const uint8_t bssid[6], uint8_t level);
 bool intelAuthorized(const uint8_t bssid[6]);
