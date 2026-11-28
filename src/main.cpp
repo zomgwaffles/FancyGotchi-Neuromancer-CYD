@@ -1232,11 +1232,10 @@ static bool standaloneUI(FGTouch::Action action){
       toolPage=1;paintedTool=255;modeError=nullptr;FGWardrive::setStandaloneTools(true);
     }else return false;
   }else if(point && action==FGTouch::Action::Tap){
-    if(y<34 && x>=270){
+    if(toolPage!=1 && y<34 && x>=270){
       if(toolPage==8||toolPage==15)FGDualCore::stop();
       if(toolPage==11)reconRunning=false;
-      if(toolPage==1)closeToolShell();
-      else if(toolPage==2||toolPage==15)toolPage=1;
+      if(toolPage==2||toolPage==15)toolPage=1;
       else toolPage=2;
     }else if(toolPage==1){
       modeError=nullptr;paintedTool=255;
@@ -1323,7 +1322,8 @@ static bool standaloneUI(FGTouch::Action action){
       char b[48];snprintf(b,sizeof(b),"TAB %u/%u // %s  [NEXT >]",groupIndex(toolPage)+1,groupTabs(toolPage),sub);
       tft.drawString(b,12,24,1);
     }else tft.drawString(tags[toolPage],12,24,1);
-    toolButton(274,6,38,25,"X",C_RED);tft.drawFastHLine(8,35,304,accent);
+    if(toolPage!=1)toolButton(274,6,38,25,"X",C_RED);
+    tft.drawFastHLine(8,35,304,accent);
     tft.drawFastHLine(3,3,18,accent);tft.drawFastVLine(3,3,12,accent);
     tft.drawFastHLine(299,236,18,accent);tft.drawFastVLine(316,225,12,accent);
   }
