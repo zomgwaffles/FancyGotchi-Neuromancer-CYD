@@ -690,7 +690,7 @@ void setup() {
   tft.setRotation(1);
   tft.invertDisplay(false); // ACCEPTED CYD ILI9341 hardware result
   currentFace = faceByName("awake");
-  Serial.println("[GRID RUNNER] V0.20 NETRUNNER // TERMINAL");
+  Serial.println("[GRID RUNNER] V0.21 NETRUNNER // EXPANSION");
   // Boot terminal: real initialization stages plus cosmetic deck dialogue.
   FGDeck::begin();
   FGPlugins::begin();
@@ -1028,7 +1028,15 @@ static bool presentGpsWarning(){
 // Standalone tool shell: no persistence or active session in NETRUNNER.
 static uint8_t toolPage=0; // 0=GRID HUD, 1=mode selector, 2=tools, 3..7=modules
 static uint8_t paintedTool=255;
-static uint8_t detailPage=0,detailOwner=0;
+static uint8_t detailPage=0,detailOwner=0,programBank=0;
+static FGAccessPoint surveyAP[24];
+static size_t surveyCount=0;
+static uint8_t fileOffset=0;
+static bool surveyFrozen=false;
+static uint32_t reconStarted=0,reconFrames=0,reconBeacons=0,reconDrops=0,reconElapsed=0;
+static bool reconRunning=false;
+static FGSnapshot reconEnd;
+static const uint8_t programs[2][6]={{3,4,5,6,7,8},{9,10,11,12,13,14}};
 static bool detailDirty=false;
 static bool toolOffline=false;
 static uint8_t spectrumChannel=0;
@@ -1038,7 +1046,7 @@ static uint32_t toolPaintAt=0;
 // Nonblocking terminal compositor. No sprite allocation or radio/SD changes.
 static uint8_t terminalShown=0, terminalTarget=0, terminalFrame=255;
 static uint32_t terminalStarted=0;
-static const char* const terminalNames[]={"GRID RUNNER","Boot Manager","NETRUNNER","SPECTRAL INTEL","ICE WATCH","SIGNAL MONITOR","SAT LINK","DEVICE INTEL","DUAL CORE"};
+static const char* const terminalNames[]={"GRID RUNNER","Boot Manager","NETRUNNER","SPECTRAL INTEL","ICE WATCH","SIGNAL MONITOR","SAT LINK","DEVICE INTEL","DUAL CORE","WIFI INTEL","DATA VAULT","RECON","SYSTEM","NET DIAGNOSTICS","SECURITY AUDIT"};
 static bool terminalTransition(uint8_t target){
   if(terminalTarget!=target){
     terminalTarget=target;terminalStarted=millis();terminalFrame=255;
@@ -1187,6 +1195,7 @@ static bool standaloneUI(FGTouch::Action action){
   }else if(point && action==FGTouch::Action::Tap){
     if(y<34 && x>=270){
       if(toolPage==8)FGDualCore::stop();
+      if(toolPage==11)reconRunning=false;
       if(toolPage==1)closeToolShell();
       else if(toolPage==2)toolPage=1;
       else toolPage=2;
@@ -1206,6 +1215,30 @@ static bool standaloneUI(FGTouch::Action action){
         if(FGCore::setOffline(!toolOffline))toolOffline=!toolOffline;
         else modeError="RADIO MODE FAILED";
       }
+    }else if(toolPage==2 && y>=211 && y<235){
+      if(x<75 && programBank){--programBank;detailDirty=true;}
+      else if(x>=245 && programBank<1){++programBank;detailDirty=true;}
+    }else if(toolPage==9 && y>=174 && y<205){
+      if(x<160){surveyFrozen=!surveyFrozen;if(!surveyFrozen)surveyCount=0;}
+      else {surveyFrozen=false;surveyCount=0;}
+      detailDirty=true;
+    }else if(toolPage==9 && y>=209 && y<235){
+      if(x<75 && detailPage)--detailPage;
+      else if(x>=245 && (detailPage+1)*4<surveyCount)++detailPage;
+      detailDirty=true;
+    }else if(toolPage==10 && y>=174 && y<205){
+      FGFiles::refresh();fileOffset=0;detailDirty=true;
+    }else if(toolPage==10 && y>=209 && y<235){
+      if(x<75 && fileOffset>=4)fileOffset-=4;
+      else if(x>=245 && fileOffset+4<FGFiles::snapshot().count)fileOffset+=4;
+      detailDirty=true;
+    }else if(toolPage==11 && y>=174 && y<205){
+      if(reconRunning){reconEnd=state;reconElapsed=millis()-reconStarted;reconRunning=false;}
+      else {reconStarted=millis();reconFrames=state.frames;reconBeacons=state.beacons;reconDrops=state.dropped;reconElapsed=0;reconRunning=true;}
+      detailDirty=true;
+    }else if(toolPage==12 && y>=145 && y<205){
+      if(y<175)FGPlugins::nextHopInterval();else FGPlugins::cycleBrightness();
+      detailDirty=true;
     }else if(toolPage>=3 && y>=209 && y<235){
       if(x>=12 && x<72 && detailPage){--detailPage;detailDirty=true;}
       else if(x>=248 && x<308 && detailPage+1<detailPages(toolPage)){++detailPage;detailDirty=true;}
@@ -1217,7 +1250,7 @@ static bool standaloneUI(FGTouch::Action action){
      }else if(toolPage==2 && y>=42 && y<210 && x>=12 && x<308){
       const int col=x>=164?1:0,row=(y-42)/56;
       const int bx=12+152*col,by=42+56*row;
-      if(row<3 && x<bx+144 && y<by+51)toolPage=3+row*2+col;
+      if(row<3 && x>=bx && x<bx+144 && y<by+51){toolPage=programs[programBank][row*2+col];if(toolPage==9){surveyFrozen=false;surveyCount=0;}if(toolPage==10){fileOffset=0;FGFiles::refresh();}}
     }
   }
   if(terminalTransition(toolPage))return true;
@@ -1235,7 +1268,7 @@ static bool standaloneUI(FGTouch::Action action){
     tft.setTextColor(accent,panel);
     tft.drawString(toolPage==2?"ONO-SENDAI // NETRUNNER":terminalNames[toolPage],12,7,2);
     tft.setTextColor(C_WHITE,panel);
-    const char* tags[]={"","DECK // BOOT CONTROL","LOCAL NODE // PROGRAM BANK","RF // CHANNEL TELEMETRY","RF // ANOMALY MONITOR","RF // SIGNAL TELEMETRY","GPS // RECEIVER STATUS","INTEL // LOCAL DATABASE","BLE // REMOTE NODE"};
+    const char* tags[]={"","DECK // BOOT CONTROL","LOCAL NODE // PROGRAM BANK","RF // CHANNEL TELEMETRY","RF // ANOMALY MONITOR","RF // SIGNAL TELEMETRY","GPS // RECEIVER STATUS","INTEL // LOCAL DATABASE","BLE // REMOTE NODE","RF // VOLATILE SURVEY","SD // READ ONLY","RF // SESSION COUNTERS","DECK // CONFIGURATION","NETWORK // LOCAL STATUS","AUDIT // PASSIVE REVIEW"};
     tft.drawString(tags[toolPage],12,24,1);
     toolButton(274,6,38,25,"X",C_RED);tft.drawFastHLine(8,35,304,accent);
     tft.drawFastHLine(3,3,18,accent);tft.drawFastVLine(3,3,12,accent);
@@ -1249,13 +1282,11 @@ static bool standaloneUI(FGTouch::Action action){
     bootEntry(174,"04","OFFLINE",toolOffline?"PASSIVE MONITOR // DISABLED":"PASSIVE MONITOR // ENABLED",C_WHITE);
     tft.setTextColor(modeError?C_RED:C_WHITE,C_BG);tft.drawCentreString(modeError?modeError:FGWeb::active()?"192.168.4.1 // WIFI GRID-RUNNER":"SELECT OPERATING MODE",160,220,1);
   }else if(toolPage==2){
-    const char* names[]={"SPECTRAL INTEL","ICE WATCH","SIGNAL MONITOR","SAT LINK","DEVICE INTEL","DUAL CORE"};
-    const char* codes[]={"01 // RF","02 // ICE","03 // RF","04 // GEO","05 // INTEL","06 // BLE"};
-    const char* desc[]={"Channel activity","Anomaly monitor","Signal telemetry","Satellite status","Local inventory","Remote radio node"};
-    for(int i=0;i<6;++i)terminalCard(12+152*(i%2),42+56*(i/2),144,51,codes[i],names[i],desc[i],terminalAccent(i+3));
-    tft.drawFastHLine(12,215,296,C_DIM);
-    tft.setTextColor(C_FG,C_BG);tft.drawString("CASE@GRID:~$ SELECT PROGRAM_",12,221,1);
-  }else if(detailPage){
+    const char* desc[]={"Channel activity","Anomaly monitor","Signal telemetry","Satellite status","Local inventory","Remote radio node","Live AP inventory","SD file inventory","Timed RF survey","Deck controls","Local link status","Passive RF review"};
+    for(int i=0;i<6;++i){const uint8_t p=programs[programBank][i];char code[16];snprintf(code,sizeof(code),"%02u // TOOL",p-2);terminalCard(12+152*(i%2),42+56*(i/2),144,51,code,terminalNames[p],desc[p-3],terminalAccent(p));}
+    toolButton(12,211,60,22,"<",programBank?C_FG:C_DIM);toolButton(248,211,60,22,">",programBank<1?C_FG:C_DIM);
+    tft.setTextColor(C_FG,C_BG);tft.drawCentreString(programBank?"BANK 02 / 02":"BANK 01 / 02",160,217,1);
+  }else if(detailPage && toolPage<=8){
     detailRows();
   }else if(toolPage==3){
     const auto rf=FGCore::rfView();uint32_t rate[11]={},peak=1;
@@ -1312,7 +1343,58 @@ static bool standaloneUI(FGTouch::Action action){
     }
     toolButton(12,180,296,25,link.enabled?"STOP LINK":"START LINK",C_FG);
   }
-  if(toolPage>=3)detailFooter();
+  else if(toolPage==9){
+    if(!surveyFrozen){surveyCount=FGCore::copyAccessPoints(surveyAP,24,true);if(detailPage*4>=surveyCount)detailPage=0;}
+    for(unsigned i=detailPage*4;i<surveyCount && i<detailPage*4+4;++i){
+      const auto& ap=surveyAP[i];int y=43+(i-detailPage*4)*31;
+      char name[25],b[40];snprintf(name,sizeof(name),"%.24s",ap.ssid[0]?ap.ssid:"[hidden]");
+      for(char* p=name;*p;++p)if((unsigned char)*p<32||(unsigned char)*p>126)*p='?';
+      tft.setTextColor(C_WHITE,C_BG);tft.drawString(name,12,y,2);
+      snprintf(b,sizeof(b),"CH %u / %d dBm / AGE %lu s",ap.channel,ap.rssi,(unsigned long)ap.ageSeconds);
+      tft.setTextColor(C_FG,C_BG);tft.drawString(b,12,y+17,1);
+    }
+    if(!surveyCount)toolLine(65,"AP INVENTORY","NO ACTIVE SAMPLE");
+    toolButton(12,174,144,30,surveyFrozen?"RESUME":"FREEZE",C_FG);toolButton(164,174,144,30,"REFRESH",C_FG);
+    toolButton(12,211,60,22,"^",detailPage?C_FG:C_DIM);toolButton(248,211,60,22,"v",(detailPage+1)*4<surveyCount?C_FG:C_DIM);
+    char b[32];snprintf(b,sizeof(b),"%u / %u | TOP %u",detailPage+1,max(1,(int)(surveyCount+3)/4),(unsigned)surveyCount);
+    tft.setTextColor(C_FG,C_BG);tft.drawCentreString(b,160,217,1);
+  }else if(toolPage==10){
+    const auto fs=FGFiles::snapshot();
+    for(unsigned i=fileOffset;i<fs.count&&i<fileOffset+4;++i){
+      FGFiles::Entry f;if(!FGFiles::at(i,f))continue;int y=43+(i-fileOffset)*31;
+      char b[32];snprintf(b,sizeof(b),"%.24s",f.name);tft.setTextColor(C_WHITE,C_BG);tft.drawString(b,12,y,2);
+      snprintf(b,sizeof(b),"%lu bytes",(unsigned long)f.bytes);tft.setTextColor(C_FG,C_BG);tft.drawString(b,12,y+17,1);
+    }
+    if(!fs.count)toolLine(65,"SD INVENTORY",fs.present?"EMPTY":"NOT READY");
+    toolButton(12,174,296,30,"REFRESH / READ ONLY",C_FG);
+    toolButton(12,211,60,22,"^",fileOffset?C_FG:C_DIM);toolButton(248,211,60,22,"v",fileOffset+4<fs.count?C_FG:C_DIM);
+    char b[32];snprintf(b,sizeof(b),"%u FILES%s",fs.count,fs.more?" / MORE ON SD":"");tft.setTextColor(C_FG,C_BG);tft.drawCentreString(b,160,217,1);
+  }else if(toolPage==11){
+    const auto snap=reconRunning?state:reconEnd;
+    toolLine(44,"SURVEY",reconRunning?"RUNNING":reconElapsed?"STOPPED":"READY");
+    toolNumber(68,"ELAPSED (s)",(reconRunning?millis()-reconStarted:reconElapsed)/1000);
+    toolNumber(92,"FRAMES",reconRunning||reconElapsed?snap.frames-reconFrames:0);
+    toolNumber(116,"BEACONS",reconRunning||reconElapsed?snap.beacons-reconBeacons:0);
+    toolNumber(140,"DROPS",reconRunning||reconElapsed?snap.dropped-reconDrops:0);
+    toolButton(12,174,296,30,reconRunning?"STOP SURVEY":"START SURVEY",C_FG);
+  }else if(toolPage==12){
+    toolNumber(44,"FREE HEAP",ESP.getFreeHeap());toolNumber(68,"MIN HEAP",ESP.getMinFreeHeap());
+    toolNumber(92,"HOP (ms)",FGPlugins::hopMs());toolNumber(116,"BRIGHTNESS (%)",FGPlugins::brightnessPercent());
+    toolButton(12,145,296,27,"CYCLE HOP SPEED",C_FG);toolButton(12,178,296,27,"CYCLE BRIGHTNESS",C_FG);
+  }else if(toolPage==13){
+    toolLine(44,"LOCAL RADIO",state.running?"RUNNING":"NOT READY");
+    toolNumber(68,"CHANNEL",state.channel);toolNumber(92,"AP IN RANGE",state.activeAPs);
+    toolLine(116,"COMMAND LINK",FGWeb::active()?"ONLINE":"OFFLINE");
+    toolLine(140,"LAN ASSOCIATION","NOT IMPLEMENTED",C_AMBER);
+    toolLine(164,"DNS / GATEWAY TEST","NOT IMPLEMENTED",C_AMBER);
+  }else if(toolPage==14){
+    const auto rf=FGCore::rfView();
+    uint32_t n=0;for(const auto& c:rf.channel)n+=c.disconnects;
+    toolNumber(44,"DISCONNECT FRAMES",n);toolNumber(68,"ALERTS",rf.alerts);
+    toolLine(92,"ASSESSMENT","OBSERVATION ONLY");toolLine(116,"ENCRYPTION AUDIT","NOT IMPLEMENTED",C_AMBER);
+    toolLine(140,"ACTIVE TESTS","DISABLED",C_AMBER);
+  }
+  if(toolPage>=3&&toolPage<=8)detailFooter();
   return true;
 }
 void loop() {
@@ -1342,7 +1424,7 @@ void loop() {
   }
   FGAPDB::tick();
   FGRunIntel::tick();
-  FGFiles::tick(false);
+  FGFiles::tick(toolPage==10);
   FGWardrive::tick(state);
   FGWeb::tick();
   const FGTouch::Action action = FGTouch::tick();
