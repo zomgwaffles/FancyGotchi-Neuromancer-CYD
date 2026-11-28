@@ -491,14 +491,14 @@ static void renderChanged() {
       const auto rf=FGCore::rfView();
       const int x=L_RF.x+5,y=LD_rf_magenta+3,w=L_RF.w-10,h=L_RF.y+L_RF.h-y-3;
       tft.fillRect(x,y,w,h,C_BG);
-      tft.setTextColor(C_FG,C_BG);tft.drawString("SPECTRAL INTEL",x,y,1);
+      drawLayoutText(LT_rf_radio_name,"SPECTRAL INTEL");
       uint32_t rates[11]={},peak=1;
       for(unsigned i=0;i<11;++i){const auto& c=rf.channel[i];if(c.dwellMs)rates[i]=(uint64_t)c.frames*1000/c.dwellMs;if(rates[i]>peak)peak=rates[i];}
-      const int barW=w/11,barH=max(1,h-30);
+      const int barW=w/11,barH=max(1,h-23);
       for(unsigned i=0;i<11;++i){
         const int bh=(uint64_t)rates[i]*barH/peak;
-        if(bh)tft.fillRect(x+i*barW,y+11+barH-bh,max(1,barW-2),bh,rf.channel[i].disconnects>=20?C_RED:C_FG);
-        tft.setTextColor(C_WHITE,C_BG);tft.drawString(String(i+1),x+i*barW,y+12+barH,1);
+        if(bh)tft.fillRect(x+i*barW,y+barH-bh,max(1,barW-2),bh,rf.channel[i].disconnects>=20?C_RED:C_FG);
+        tft.setTextColor(C_WHITE,C_BG);tft.drawString(String(i+1),x+i*barW,y+1+barH,1);
       }
       tft.setTextColor(rf.alerts?C_AMBER:C_FG,C_BG);
       String label=rf.paused?String("FROZEN / WEB"):!rf.elapsedMs?String("SAMPLING..."):String("ICE WATCH: ")+rf.alerts;
