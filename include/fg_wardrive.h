@@ -9,7 +9,7 @@ struct Status {
  bool suspended=false;
  bool gpsLoggingAllowed=false;
  uint32_t warningSequence=0;
- uint8_t warning=0; // 1 denied, 2 lost, 3 restored
+ uint8_t warning=0; // 1 denied, 2 lost, 3 restored, 4 link blocked
 
  double latitude=0, longitude=0;
  uint8_t satellites=0;
