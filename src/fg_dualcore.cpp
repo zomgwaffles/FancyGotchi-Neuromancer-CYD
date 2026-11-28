@@ -1,4 +1,6 @@
 #include "fg_dualcore.h"
+#include "fg_dual_protocol.h"
+#include <cstring>
 #include <NimBLEDevice.h>
 #include <esp_heap_caps.h>
 #include <atomic>
@@ -10,12 +12,31 @@ std::atomic<uint32_t> packets{0}, lastSeen{0};
 std::atomic<int> linkRssi{0};
 std::atomic<bool> enabled{false};
 bool ready=false;
+portMUX_TYPE reportMux=portMUX_INITIALIZER_UNLOCKED;
+DualReport latest;
+uint32_t reports=0,reportAt=0;
 NimBLEScan* scanner=nullptr;
 RTC_NOINIT_ATTR uint32_t initGuard;
 class Receiver:public NimBLEScanCallbacks {
  void onResult(const NimBLEAdvertisedDevice* d) override {
-  if(!enabled.load() || !d->isAdvertisingService(NimBLEUUID(service)))return;
-  linkRssi.store(d->getRSSI());lastSeen.store(millis());packets.fetch_add(1);
+  if(!enabled.load())return;
+  if(d->haveManufacturerData()){
+    const auto data=d->getManufacturerData();
+    if(data.size()==sizeof(DualReport)){
+      DualReport r;memcpy(&r,data.data(),sizeof(r));
+      if(dualVerify(r)){
+        portENTER_CRITICAL(&reportMux);
+        const bool newer=!reports||r.epoch>latest.epoch||(r.epoch==latest.epoch&&r.seq>latest.seq);
+        if(newer){latest=r;++reports;reportAt=millis();}
+        portEXIT_CRITICAL(&reportMux);
+        if(newer){linkRssi.store(d->getRSSI());lastSeen.store(millis());packets.fetch_add(1);}
+        return;
+      }
+    }
+  }
+  if(!FG_DUAL_KEY_READY && d->isAdvertisingService(NimBLEUUID(service))){
+    linkRssi.store(d->getRSSI());lastSeen.store(millis());packets.fetch_add(1);
+  }
  }
 } receiver;
 uint32_t nextScan=0;
@@ -51,5 +72,5 @@ void stop(){enabled.store(false);if(scanner&&scanner->isScanning())scanner->stop
 void tick(){
  if(enabled.load()&&scanner&&!scanner->isScanning()&&(int32_t)(millis()-nextScan)>=0){nextScan=millis()+1000;if(!scanner->start(0,false,true))Serial.println("[DUAL] scan start failed");}
 }
-Status status(){Status s;s.enabled=enabled.load();s.ready=ready;s.count=packets.load();s.lastSeen=lastSeen.load();s.rssi=linkRssi.load();return s;}
+Status status(){Status s;s.enabled=enabled.load();s.ready=ready;s.count=packets.load();s.lastSeen=lastSeen.load();s.rssi=linkRssi.load();s.keyReady=FG_DUAL_KEY_READY;portENTER_CRITICAL(&reportMux);s.reports=reports;s.reportAt=reportAt;s.verified=s.enabled&&reports&&(uint32_t)(millis()-reportAt)<35000;s.scanOk=s.verified&&(latest.flags&1);s.dualBand=s.verified&&(latest.flags&2);if(s.scanOk){s.ap24=latest.ap24;s.ap5=latest.ap5;}portEXIT_CRITICAL(&reportMux);return s;}
 }
