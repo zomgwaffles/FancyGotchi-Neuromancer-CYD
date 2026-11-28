@@ -501,7 +501,8 @@ static void renderChanged() {
         tft.setTextColor(C_WHITE,C_BG);tft.drawString(String(i+1),x+i*barW,y+12+barH,1);
       }
       tft.setTextColor(rf.alerts?C_AMBER:C_FG,C_BG);
-      tft.drawString(rf.paused?"FROZEN / WEB":!rf.elapsedMs?"SAMPLING...":String("ICE WATCH: ")+rf.alerts,x,y+h-8,1);
+      String label=rf.paused?String("FROZEN / WEB"):!rf.elapsedMs?String("SAMPLING..."):String("ICE WATCH: ")+rf.alerts;
+      tft.drawString(label,x,y+h-8,1);
     }
     displayedGridPage=gridPage;lastGridPaint=millis();
   }
