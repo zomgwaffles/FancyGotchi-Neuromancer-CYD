@@ -27,6 +27,7 @@ struct Status {
 void begin();
 void tick(const FGSnapshot& radio);
 void checkGps();
+void notifyWebBlocked();
 void toggleSimulation();
 void toggleRealSession(); // start/stop; GPS fix required for CSV rows
 Status status();
