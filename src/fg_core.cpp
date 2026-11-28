@@ -5,6 +5,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <cstring>
+#include <atomic>
 
 namespace {
 constexpr uint8_t FIRST_CHANNEL = 1;
@@ -19,6 +20,7 @@ constexpr size_t MAX_APS = 128;
 constexpr size_t MAX_STATIONS = 128;
 
 struct RadioEvent {
+  uint32_t gpsEpoch;
   uint8_t kind; // 1 AP, 2 station, 3 other, 4 EAPOL
   uint8_t mac[6];
   int8_t rssi;
@@ -32,6 +34,7 @@ QueueHandle_t events = nullptr;
 volatile uint32_t callbackDrops = 0;
 volatile uint32_t sampleDrops = 0;
 volatile bool samplesEnabled = false;
+std::atomic<uint32_t> gpsEpoch{0}; // odd = permitted, even = blocked
 QueueHandle_t samples = nullptr;
 QueueHandle_t discoveredAPs = nullptr;
 volatile uint32_t persistenceDrops = 0;
@@ -78,11 +81,12 @@ void IRAM_ATTR onPacket(void* buffer, wifi_promiscuous_pkt_type_t type) {
   const bool toDS = (f[1] & 1) != 0;
   const bool fromDS = (f[1] & 2) != 0;
   RadioEvent e{};
+  e.gpsEpoch=gpsEpoch.load();
   e.kind = 3;
   const bool observedEapol = type == WIFI_PKT_DATA && isEapolFrame(f, length);
   if (observedEapol) {
     e.kind = 4;
-    if (samplesEnabled && samples) {
+    if (samplesEnabled && samples && (e.gpsEpoch&1U)) {
       FGPacketSample sample{};
       sample.uptimeMs = millis();
       sample.originalLength = length;
@@ -90,7 +94,7 @@ void IRAM_ATTR onPacket(void* buffer, wifi_promiscuous_pkt_type_t type) {
       sample.rssi = packet->rx_ctrl.rssi;
       sample.channel = packet->rx_ctrl.channel;
       memcpy(sample.frame, f, sample.savedLength);
-      if (xQueueSend(samples, &sample, 0) != pdTRUE) ++sampleDrops;
+      if (gpsEpoch.load()==e.gpsEpoch && xQueueSend(samples, &sample, 0) != pdTRUE) ++sampleDrops;
     }
   }
   if (!observedEapol && frameType == 0 && (subtype == 8 || subtype == 5)) {
@@ -218,6 +222,18 @@ size_t copyAccessPoints(FGAccessPoint* out, size_t capacity, bool activeOnly) {
   return filled;
 }
 void enableSamples(bool enabled) { samplesEnabled = enabled; }
+void setGpsLoggingAllowed(bool allowed){
+  const uint32_t old=gpsEpoch.load();
+  if(bool(old&1U)==allowed)return;
+  gpsEpoch.store(old+1);
+  if(events)xQueueReset(events);
+  if(samples)xQueueReset(samples);
+  if(discoveredAPs)xQueueReset(discoveredAPs);
+  // Remove stale pre-loss observations before logging can resume.
+  apCount=0;stationCount=0;stats.activeAPs=0;stats.uniqueAPs=0;
+  stats.activeStations=0;stats.uniqueStations=0;stats.strongestRSSI=-100;
+  stats.strongestSSID[0]=0;stats.strongestChannel=0;
+}
 bool peekDiscoveredAP(FGAccessPoint& out) {
   return discoveredAPs && xQueuePeek(discoveredAPs, &out, 0) == pdTRUE;
 }
@@ -267,6 +283,7 @@ void tick() {
   RadioEvent e;
   // Bounded loop keeps display responsive even if queue fills.
   for (int i=0; i<192 && xQueueReceive(events, &e, 0) == pdTRUE; ++i) {
+    if(e.gpsEpoch!=gpsEpoch.load())continue;
     ++stats.frames;
     if (e.kind == 1) {
       ++stats.beacons;
@@ -279,7 +296,7 @@ void tick() {
         memcpy(seen.bssid, e.mac, 6);
         strncpy(seen.ssid, e.ssid, 32);
         seen.rssi=e.rssi; seen.channel=e.channel; seen.openNetwork=e.openNetwork;
-        if (!discoveredAPs || xQueueSend(discoveredAPs, &seen, 0)!=pdTRUE)
+        if ((e.gpsEpoch&1U) && (!discoveredAPs || xQueueSend(discoveredAPs, &seen, 0)!=pdTRUE))
           ++persistenceDrops;
       }
       if(validMac(e.mac)){
