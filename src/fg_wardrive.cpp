@@ -25,6 +25,7 @@ void gate(bool allowed){
   if(st.gpsLoggingAllowed==allowed)return;
   st.gpsLoggingAllowed=allowed;
   FGStorage::setGpsLoggingAllowed(false);
+  FGHandshake::discardIncomplete();
   FGCore::setGpsLoggingAllowed(allowed);
   FGAPDB::setGpsLoggingAllowed(allowed);
   if(allowed)FGStorage::setGpsLoggingAllowed(true);
