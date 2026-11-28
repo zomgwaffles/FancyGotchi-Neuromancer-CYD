@@ -689,7 +689,7 @@ void setup() {
   tft.setRotation(1);
   tft.invertDisplay(false); // ACCEPTED CYD ILI9341 hardware result
   currentFace = faceByName("awake");
-  Serial.println("[GRID RUNNER] V0.19 NETRUNNER");
+  Serial.println("[GRID RUNNER] V0.20 NETRUNNER // TERMINAL");
   // Boot terminal: real initialization stages plus cosmetic deck dialogue.
   FGDeck::begin();
   FGPlugins::begin();
@@ -1032,6 +1032,47 @@ static uint8_t spectrumChannel=0;
 static uint8_t toolSignalChannel=0;
 static const char* modeError=nullptr;
 static uint32_t toolPaintAt=0;
+// Nonblocking terminal compositor. No sprite allocation or radio/SD changes.
+static uint8_t terminalShown=0, terminalTarget=0, terminalFrame=255;
+static uint32_t terminalStarted=0;
+static const char* const terminalNames[]={"GRID_RUNNER.EXE","MODE_SELECT.EXE","NETRUNNER.EXE","SPECTRAL_INTEL.EXE","ICE_WATCH.EXE","SIGNAL_MONITOR.EXE","SAT_LINK.EXE","DEVICE_INTEL.EXE"};
+static bool terminalTransition(uint8_t target){
+  if(terminalTarget!=target){
+    terminalTarget=target;terminalStarted=millis();terminalFrame=255;
+  }
+  if(terminalShown==target && terminalFrame==255)return false;
+  const uint32_t age=millis()-terminalStarted;
+  const bool closing=target<terminalShown;
+  const uint32_t duration=closing?180:420;
+  if(age>=duration){
+    terminalShown=target;terminalFrame=255;paintedTool=255;return false;
+  }
+  const uint8_t frame=age/45;
+  if(frame==terminalFrame)return true;
+  terminalFrame=frame;
+  tft.setTextSize(1);tft.setTextDatum(TL_DATUM);
+  tft.fillScreen(C_BG);
+  if(closing || age<135){
+    const int step=closing?max(1,4-(int)frame):min(4,(int)frame+1);
+    const int w=78*step,h=57*step,x=(320-w)/2,y=(240-h)/2;
+    tft.drawRect(x,y,w,h,C_FG);
+    tft.drawFastHLine(x,y+min(22,h-1),w,C_MAGENTA);
+    if(w>150){tft.setTextColor(C_FG,C_BG);tft.drawString(terminalNames[closing?terminalShown:target],x+5,y+5,1);}
+    return true;
+  }
+  tft.drawRect(3,3,314,234,C_FG);tft.drawFastHLine(4,35,312,C_MAGENTA);
+  tft.setTextColor(C_FG,C_BG);tft.drawString(terminalNames[target],12,11,2);
+  tft.drawString("CASE@GRID:~$ exec",12,52,2);
+  const char* name=terminalNames[target];
+  const size_t n=min(strlen(name),(size_t)((age-135)/9));
+  char cmd[32];memcpy(cmd,name,n);cmd[n]=0;
+  tft.drawString(cmd,12,76,2);
+  if(age>=260)tft.drawString("[OK] Window context linked",12,108,1);
+  tft.setTextColor(C_AMBER,C_BG);tft.drawString("LOADING INTERFACE_",12,150,2);
+  tft.drawRect(12,181,296,9,C_DIM);
+  tft.fillRect(14,183,(int)((age-135)*292/285),5,C_FG);
+  return true;
+}
 static void toolButton(int x,int y,int w,int h,const char* name,uint16_t color){
   tft.drawRect(x,y,w,h,color);tft.setTextColor(color,C_BG);
   tft.drawCentreString(name,x+w/2,y+(h-16)/2,2);
@@ -1047,10 +1088,19 @@ static void closeToolShell(){
   if(FGWeb::active())FGWeb::stop();
   if(toolOffline && !FGCore::setOffline(false)){modeError="RADIO RESTART FAILED";paintedTool=255;return;}
   toolOffline=false;toolPage=0;paintedTool=255;FGWardrive::setStandaloneTools(false);
-  renderFrame();displayedFace=SIZE_MAX;displayedGpsState=-1;displayedWardriveState=-1;displayedPage=255;
+  // Restore GRID HUD only after the close animation finishes.
 }
 static bool standaloneUI(FGTouch::Action action){
   int16_t x=0,y=0;const bool point=action!=FGTouch::Action::None && FGTouch::screenPoint(x,y);
+  if(!toolPage && (terminalShown || terminalTarget)){
+    if(terminalTransition(0))return true;
+    renderFrame();displayedFace=SIZE_MAX;displayedGpsState=-1;displayedWardriveState=-1;displayedPage=255;
+    displayedGridPage=255;displayedDeck[0]=0;
+    return true;
+  }
+  if(terminalFrame!=255 && terminalTarget==toolPage){
+    if(terminalTransition(toolPage))return true;
+  }
   if(!toolPage){
     if(point && action==FGTouch::Action::Hold && y<30 && !FGPlugins::inSettings() && !FGKeyboard::active()){
       if(FGWardrive::status().logging){FGWardrive::notifyWebBlocked();return false;}
@@ -1084,15 +1134,16 @@ static bool standaloneUI(FGTouch::Action action){
       const int idx=(y-42)/36;if(idx<5)toolPage=3+idx;
     }
   }
-  if(!toolPage)return false;
+  if(terminalTransition(toolPage))return true;
+  if(!toolPage){renderFrame();displayedFace=SIZE_MAX;displayedGpsState=-1;displayedWardriveState=-1;displayedPage=255;displayedGridPage=255;displayedDeck[0]=0;return true;}
   const uint32_t now=millis();
   if(paintedTool==toolPage && (toolPage<=2 || now-toolPaintAt<1000))return true;
   const bool full=paintedTool!=toolPage;paintedTool=toolPage;toolPaintAt=now;
   tft.setTextSize(1);tft.setTextDatum(TL_DATUM);
   if(full){
     tft.fillScreen(C_BG);tft.drawRect(3,3,314,234,C_DIM);
-    const char* names[]={"","MODE SELECT","NETRUNNER // TOOLS","SPECTRAL INTEL","ICE WATCH","SIGNAL MONITOR","SAT LINK","DEVICE INTEL"};
-    tft.setTextColor(C_FG,C_BG);tft.drawString(names[toolPage],12,10,2);
+    tft.fillRect(4,4,312,30,C_DIM);
+    tft.setTextColor(C_FG,C_DIM);tft.drawString(terminalNames[toolPage],12,10,2);
     toolButton(274,6,38,25,"X",C_RED);tft.drawFastHLine(8,35,304,C_MAGENTA);
   }
   tft.fillRect(8,38,304,193,C_BG);
