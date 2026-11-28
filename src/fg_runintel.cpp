@@ -23,6 +23,7 @@ Store allBLE{"/NEUROBLE.DAT","/NEUROBLE.IDX",0,false};
 FGRunIntel::Status st{};
 QueueHandle_t wq=nullptr,bq=nullptr;
 std::atomic<bool> active{false};
+bool suspended=false;
 std::atomic<uint32_t> drops{0};
 uint32_t lastTick=0,runEpoch=0;
 // Temporary UI-validation build: leave BLE controller and on-card BLE stores untouched.
@@ -158,7 +159,7 @@ bool start(){
   unmount();
   if(!ok){++st.errors;return false;}
   xQueueReset(wq);if(bq)xQueueReset(bq);drops=0;st.wifi=st.ble=0;st.bleReady=false;
-  if(++runEpoch==0)++runEpoch;active=true;
+  suspended=false;if(++runEpoch==0)++runEpoch;active=true;
   if(bleStoreOK)startBLE();
   if(!BLE_ENABLED)Serial.println("[RUNINTEL] BLE disabled for UI validation; WiFi-only run");
   return true;
@@ -179,7 +180,21 @@ void tick(){
   st.wifi=wifi.count;st.ble=ble.count;
   if(allBLE.ready){st.lifetimeBLE=allBLE.count;st.lifetimeKnown=true;lifetimeLoaded=true;}st.drops=drops.load();
 }
+void suspend(){
+  if(!active.load())return;
+  active=false;suspended=true;
+  if(scanner&&scanner->isScanning())scanner->stop();
+  if(wq){drops+=uxQueueMessagesWaiting(wq);xQueueReset(wq);}
+  if(bq){drops+=uxQueueMessagesWaiting(bq);xQueueReset(bq);}
+  st.drops=drops.load();
+}
+void resume(){
+  if(!suspended)return;
+  suspended=false;if(++runEpoch==0)++runEpoch;active=true;
+  if(BLE_ENABLED)startBLE();
+}
 void stop(){
+  if(suspended){suspended=false;active=false;return;}
   active=false;if(scanner&&scanner->isScanning())scanner->stop();
   if(wq&&(uxQueueMessagesWaiting(wq)||(bq&&uxQueueMessagesWaiting(bq)))){
     if(mount()){drain(wq,wifi,false,128);if(bq&&st.bleReady)drain(bq,ble,true,96);unmount();}
