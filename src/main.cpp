@@ -689,7 +689,7 @@ void setup() {
   tft.setRotation(1);
   tft.invertDisplay(false); // ACCEPTED CYD ILI9341 hardware result
   currentFace = faceByName("awake");
-  Serial.println("[GRID RUNNER] V0.18 SPECTRAL INTEL");
+  Serial.println("[GRID RUNNER] V0.19 NETRUNNER");
   // Boot terminal: real initialization stages plus cosmetic deck dialogue.
   FGDeck::begin();
   FGPlugins::begin();
@@ -1024,6 +1024,100 @@ static bool presentGpsWarning(){
   }
   return false;
 }
+// Standalone tool shell: no persistence or active session in NETRUNNER.
+static uint8_t toolPage=0; // 0=GRID HUD, 1=mode selector, 2=tools, 3..7=modules
+static uint8_t paintedTool=255;
+static uint32_t toolPaintAt=0;
+static void toolButton(int x,int y,int w,int h,const char* name,uint16_t color){
+  tft.drawRect(x,y,w,h,color);tft.setTextColor(color,C_BG);
+  tft.drawCentreString(name,x+w/2,y+(h-16)/2,2);
+}
+static void toolLine(int y,const char* key,const char* value,uint16_t color=C_FG){
+  tft.setTextColor(C_WHITE,C_BG);tft.drawString(key,12,y,2);
+  tft.setTextColor(color,C_BG);tft.drawRightString(value,307,y,2);
+}
+static void toolNumber(int y,const char* key,uint32_t n,uint16_t color=C_FG){
+  char b[20];snprintf(b,sizeof(b),"%lu",(unsigned long)n);toolLine(y,key,b,color);
+}
+static void closeToolShell(){
+  toolPage=0;paintedTool=255;FGWardrive::setStandaloneTools(false);
+  renderFrame();displayedFace=SIZE_MAX;displayedGpsState=-1;displayedWardriveState=-1;displayedPage=255;
+}
+static bool standaloneUI(FGTouch::Action action){
+  int16_t x=0,y=0;const bool point=action!=FGTouch::Action::None && FGTouch::screenPoint(x,y);
+  if(!toolPage){
+    if(point && action==FGTouch::Action::Hold && y<30 && !FGPlugins::inSettings() && !FGKeyboard::active()){
+      if(FGWardrive::status().logging){FGWardrive::notifyWebBlocked();return false;}
+      toolPage=1;paintedTool=255;FGWardrive::setStandaloneTools(true);
+    }else return false;
+  }else if(point && action==FGTouch::Action::Tap){
+    if(y<34 && x>=270){
+      if(toolPage==1)closeToolShell();
+      else if(toolPage==2)toolPage=1;
+      else toolPage=2;
+    }else if(toolPage==1){
+      if(y>=45 && y<91){if(FGWeb::active())FGWeb::stop();closeToolShell();}
+      else if(y>=98 && y<144){if(FGWeb::active())FGWeb::stop();toolPage=2;}
+      else if(y>=151 && y<197){
+        if(FGWeb::active())FGWeb::stop();else FGWeb::start();
+      }
+    }else if(toolPage==2 && y>=42 && y<222){
+      const int idx=(y-42)/36;if(idx<5)toolPage=3+idx;
+    }
+  }
+  if(!toolPage)return false;
+  const uint32_t now=millis();
+  if(paintedTool==toolPage && now-toolPaintAt<1000)return true;
+  const bool full=paintedTool!=toolPage;paintedTool=toolPage;toolPaintAt=now;
+  tft.setTextSize(1);tft.setTextDatum(TL_DATUM);
+  if(full){
+    tft.fillScreen(C_BG);tft.drawRect(3,3,314,234,C_DIM);
+    const char* names[]={"","MODE SELECT","NETRUNNER // TOOLS","SPECTRAL INTEL","ICE WATCH","SIGNAL MONITOR","SAT LINK","DEVICE INTEL"};
+    tft.setTextColor(C_FG,C_BG);tft.drawString(names[toolPage],12,10,2);
+    toolButton(274,6,38,25,"X",C_RED);tft.drawFastHLine(8,35,304,C_MAGENTA);
+  }
+  tft.fillRect(8,38,304,193,C_BG);
+  if(toolPage==1){
+    toolButton(12,45,296,46,"GRID RUNNER",C_FG);
+    toolButton(12,98,296,46,"NETRUNNER",C_MAGENTA);
+    toolButton(12,151,296,46,FGWeb::active()?"COMMAND LINK // ON":"COMMAND LINK // OFF",C_AMBER);
+    tft.setTextColor(C_WHITE,C_BG);tft.drawCentreString("SELECT OPERATING MODE",160,214,1);
+  }else if(toolPage==2){
+    const char* names[]={"SPECTRAL INTEL","ICE WATCH","SIGNAL MONITOR","SAT LINK","DEVICE INTEL"};
+    for(int i=0;i<5;++i)toolButton(12,42+36*i,296,32,names[i],C_FG);
+  }else if(toolPage==3){
+    const auto rf=FGCore::rfView();uint32_t rate[11]={},peak=1;
+    for(int i=0;i<11;++i){const auto& c=rf.channel[i];if(c.dwellMs)rate[i]=(uint64_t)c.frames*1000/c.dwellMs;if(rate[i]>peak)peak=rate[i];}
+    for(int i=0;i<11;++i){
+      int h=(uint64_t)rate[i]*120/peak;
+      if(h)tft.fillRect(14+i*27,174-h,20,h,rf.channel[i].disconnects>=20?C_RED:C_FG);
+      tft.setTextColor(C_WHITE,C_BG);tft.drawString(String(i+1),16+i*27,179,1);
+    }
+    toolLine(199,"FRAMES / DWELL SEC",rf.paused?"FROZEN":rf.elapsedMs?"SAMPLED":"WAITING");
+  }else if(toolPage==4){
+    const auto rf=FGCore::rfView();toolNumber(49,"ALERTS SINCE BOOT",rf.alerts,C_AMBER);
+    uint32_t n=0;for(const auto& c:rf.channel)n+=c.disconnects;
+    toolNumber(77,"LAST WINDOW FRAMES",n);toolLine(106,"MONITOR",rf.paused?"FROZEN":"PASSIVE");
+    tft.setTextColor(C_WHITE,C_BG);tft.drawString("Disconnect activity is not proof of attack.",12,155,1);
+  }else if(toolPage==5){
+    toolNumber(49,"AP IN RANGE",state.activeAPs);toolNumber(77,"STATIONS",state.activeStations);
+    char b[24];snprintf(b,sizeof(b),"%d dBm",state.strongestRSSI);toolLine(105,"STRONGEST",state.activeAPs?b:"--");
+    toolNumber(133,"FRAMES",state.frames);toolNumber(161,"DROPS",state.dropped);
+    toolLine(199,"SCAN",FGWeb::active()?"FROZEN":"PASSIVE");
+  }else if(toolPage==6){
+    const auto gps=FGGps::snapshot();toolLine(49,"SAT LINK",FGGps::hasFreshFix()?"LOCKED":"NO FIX",FGGps::hasFreshFix()?C_GREEN:C_RED);
+    toolNumber(77,"SATELLITES",gps.satellites);toolLine(105,"UART",FGGps::receiving()?"ONLINE":"OFFLINE");
+    char b[24];snprintf(b,sizeof(b),"%.1f km/h",gps.speedKph);toolLine(133,"SPEED",FGGps::hasFreshFix()?b:"--");
+    toolLine(199,"LOGGING","DISABLED",C_AMBER);
+  }else if(toolPage==7){
+    const auto db=FGAPDB::status();toolNumber(49,"SAVED WIFI",db.uniqueCommitted);
+    toolLine(77,"BLE CLASSIFIER","PENDING",C_AMBER);
+    toolLine(105,"FLOCK SUSPECT","UNAVAILABLE",C_AMBER);
+    toolLine(133,"DEVICE CLASSIFIER","PENDING",C_AMBER);
+    toolLine(199,"LOGGING","DISABLED",C_AMBER);
+  }
+  return true;
+}
 void loop() {
 #ifdef FG_UI_TEST
   pollUiTestSerial();
@@ -1055,7 +1149,8 @@ void loop() {
   FGWeb::tick();
   const FGTouch::Action action = FGTouch::tick();
   if(action!=FGTouch::Action::None)FGBehavior::operatorActivity();
-  if(presentGpsWarning()){delay(20);return;}
+  if(presentGpsWarning()){paintedTool=255;delay(20);return;}
+  if(!FGIntrusion::active() && standaloneUI(action)){delay(20);return;}
   pollFaultAlerts(!FGPlugins::inSettings() && !FGKeyboard::active()
 #ifdef FG_UI_TEST
     && !testSteps
