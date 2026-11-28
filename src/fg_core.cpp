@@ -21,7 +21,8 @@ constexpr size_t MAX_STATIONS = 128;
 
 struct RadioEvent {
   uint32_t gpsEpoch;
-  uint8_t kind; // 1 AP, 2 station, 3 other, 4 EAPOL
+  uint8_t kind;
+  uint8_t managementSubtype=255; // 1 AP, 2 station, 3 other, 4 EAPOL
   uint8_t mac[6];
   int8_t rssi;
   uint8_t channel;
@@ -45,6 +46,10 @@ uint32_t lastHop = 0;
 uint32_t lastWindow = 0;
 uint32_t apEvictions = 0;
 FGSnapshot stats;
+FGRFView rf{}, published{};
+uint32_t rfAt=0,rfDwellAt=0,alertAt=0;
+uint32_t alertCount=0;
+uint8_t alertChannel=0;
 
 bool validMac(const uint8_t* mac) {
   if (!mac || (mac[0] & 1)) return false; // exclude multicast/broadcast
@@ -83,6 +88,7 @@ void IRAM_ATTR onPacket(void* buffer, wifi_promiscuous_pkt_type_t type) {
   RadioEvent e{};
   e.gpsEpoch=gpsEpoch.load();
   e.kind = 3;
+  if(frameType==0)e.managementSubtype=subtype;
   const bool observedEapol = type == WIFI_PKT_DATA && isEapolFrame(f, length);
   if (observedEapol) {
     e.kind = 4;
@@ -278,6 +284,7 @@ bool begin() {
   stats.channel = firstEnabledChannel();
   lastHop = millis();
   lastWindow = millis();
+  rfAt=rfDwellAt=lastWindow;
   Serial.println("[CORE] passive monitor ready; channels 1-11, hop=250ms");
   return true;
 }
@@ -285,11 +292,19 @@ bool begin() {
 void tick() {
   if (!stats.running) return;
   const uint32_t now = millis();
+  if(!radioHopPaused && stats.channel>=1 && stats.channel<=11)rf.channel[stats.channel-1].dwellMs+=now-rfDwellAt;
+  rfDwellAt=now;
   RadioEvent e;
   // Bounded loop keeps display responsive even if queue fills.
   for (int i=0; i<192 && xQueueReceive(events, &e, 0) == pdTRUE; ++i) {
     if(e.gpsEpoch!=gpsEpoch.load())continue;
     ++stats.frames;
+    if(!radioHopPaused && e.channel>=1 && e.channel<=11){
+      auto& c=rf.channel[e.channel-1];++c.frames;c.rssiSum+=e.rssi;
+      if(e.managementSubtype==8)++c.beacons;
+      if(e.managementSubtype==4 || e.managementSubtype==5)++c.probes;
+      if(e.managementSubtype==10 || e.managementSubtype==12)++c.disconnects;
+    }
     if (e.kind == 1) {
       ++stats.beacons;
       if (addOrRefresh(aps, apCount, MAX_APS, e.mac, e.rssi, now, e.channel, e.ssid)) {
@@ -319,6 +334,13 @@ void tick() {
       ++stats.dataFrames;
       addOrRefresh(stations, stationCount, MAX_STATIONS, e.mac, e.rssi, now, e.channel);
     }
+  }
+  if(!radioHopPaused && now-rfAt>=10000UL){
+    rf.elapsedMs=now-rfAt;
+    for(unsigned i=0;i<11;++i)if(rf.channel[i].disconnects>=20 && rf.channel[i].dwellMs>=100){
+      if(!alertCount || now-alertAt>=60000UL){++alertCount;alertAt=now;alertChannel=i+1;Serial.printf("[ICE WATCH] disconnect burst CH=%u count=%lu (not proof of attack)\n",alertChannel,(unsigned long)rf.channel[i].disconnects);}
+    }
+    rf.alerts=alertCount;rf.lastAlertMs=alertAt;published=rf;rf=FGRFView{};rfAt=now;
   }
   if (!radioHopPaused && (uint32_t)(now - lastHop) >= hopMs) {
     const uint8_t next = nextEnabledChannel(stats.channel);
@@ -351,7 +373,7 @@ void setChannelMask(uint16_t mask) {
   mask &= 0x07FF;
   if(!mask)return;
   enabledChannels=mask;
-  if(stats.running && !(mask&(1U<<(stats.channel-1)))){
+  if(stats.running && !radioHopPaused && !(mask&(1U<<(stats.channel-1)))){
     const uint8_t ch=firstEnabledChannel();
     if(esp_wifi_set_channel(ch,WIFI_SECOND_CHAN_NONE)==ESP_OK)stats.channel=ch;
   }
@@ -360,7 +382,8 @@ void setChannelMask(uint16_t mask) {
 uint16_t channelMask(){return enabledChannels;}
 void setHopInterval(uint16_t ms) { hopMs = (ms == 100 || ms == 150 || ms == 500 || ms == 750) ? ms : 250; Serial.printf("[CORE] hop=%ums\n", hopMs); }
 uint16_t hopInterval() { return hopMs; }
-void setHopPaused(bool paused) { radioHopPaused = paused; lastHop = millis();
+FGRFView rfView(){auto v=published;v.paused=radioHopPaused;return v;}
+void setHopPaused(bool paused) { radioHopPaused = paused; lastHop = millis();rf=FGRFView{};rfAt=rfDwellAt=lastHop;
   if (paused) stats.channel = firstEnabledChannel(); Serial.printf("[CORE] hopping %s\n",paused ? "PAUSED" : "RESUMED"); }
 bool hopPaused() { return radioHopPaused; }
 FGSnapshot snapshot() { return stats; }
