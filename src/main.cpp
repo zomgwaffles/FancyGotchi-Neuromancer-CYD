@@ -1036,7 +1036,7 @@ static uint32_t toolPaintAt=0;
 // Nonblocking terminal compositor. No sprite allocation or radio/SD changes.
 static uint8_t terminalShown=0, terminalTarget=0, terminalFrame=255;
 static uint32_t terminalStarted=0;
-static const char* const terminalNames[]={"GRID_RUNNER.EXE","Boot Manager","NETRUNNER.EXE","SPECTRAL_INTEL.EXE","ICE_WATCH.EXE","SIGNAL_MONITOR.EXE","SAT_LINK.EXE","DEVICE_INTEL.EXE","DUAL_CORE.EXE"};
+static const char* const terminalNames[]={"GRID RUNNER","Boot Manager","NETRUNNER","SPECTRAL INTEL","ICE WATCH","SIGNAL MONITOR","SAT LINK","DEVICE INTEL","DUAL CORE"};
 static bool terminalTransition(uint8_t target){
   if(terminalTarget!=target){
     terminalTarget=target;terminalStarted=millis();terminalFrame=255;
@@ -1078,6 +1078,29 @@ static bool terminalTransition(uint8_t target){
 static void toolButton(int x,int y,int w,int h,const char* name,uint16_t color){
   tft.drawRect(x,y,w,h,color);tft.setTextColor(color,C_BG);
   tft.drawCentreString(name,x+w/2,y+(h-16)/2,2);
+}
+static uint16_t terminalAccent(uint8_t page){
+  switch(page){case 1:case 2:return C_MAGENTA;case 4:return C_AMBER;case 6:return C_GREEN;case 8:return 0xB39F;default:return C_FG;}
+}
+static void terminalCard(int x,int y,int w,int h,const char* code,const char* name,const char* desc,uint16_t accent){
+  const uint16_t panel=0x0862;
+  tft.fillRect(x,y,w,h,panel);
+  tft.drawRect(x,y,w,h,C_DIM);
+  tft.fillRect(x,y,3,h,accent);
+  tft.drawFastHLine(x+w-12,y,12,accent);
+  tft.drawFastVLine(x+w-1,y,8,accent);
+  tft.setTextColor(accent,panel);tft.drawString(code,x+8,y+5,1);
+  tft.setTextColor(C_WHITE,panel);tft.drawString(name,x+8,y+16,2);
+  tft.setTextColor(accent,panel);tft.drawString(desc,x+8,y+35,1);
+}
+static void bootEntry(int y,const char* code,const char* name,const char* desc,uint16_t accent){
+  const uint16_t panel=0x0862;
+  tft.fillRect(12,y,296,40,panel);tft.drawRect(12,y,296,40,C_DIM);
+  tft.fillRect(12,y,3,40,accent);
+  tft.setTextColor(accent,panel);tft.drawString(code,21,y+7,1);
+  tft.setTextColor(C_WHITE,panel);tft.drawString(name,55,y+5,2);
+  tft.setTextColor(accent,panel);tft.drawString(desc,55,y+24,1);
+  tft.drawString(">",294,y+16,1);
 }
 static void toolLine(int y,const char* key,const char* value,uint16_t color=C_FG){
   tft.setTextColor(C_WHITE,C_BG);tft.drawString(key,12,y,2);
@@ -1135,8 +1158,10 @@ static bool standaloneUI(FGTouch::Action action){
     }else if(toolPage==5 && y>=180){toolSignalChannel=(toolSignalChannel+1)%12;paintedTool=255;
     }else if(toolPage==8 && y>=180 && y<226){
       if(FGDualCore::status().enabled)FGDualCore::stop();else FGDualCore::start();paintedTool=255;
-    }else if(toolPage==2 && y>=42 && y<222){
-      const int idx=(y-42)/30;if(idx<6)toolPage=3+idx;
+     }else if(toolPage==2 && y>=42 && y<210 && x>=12 && x<308){
+      const int col=x>=164?1:0,row=(y-42)/56;
+      const int bx=12+152*col,by=42+56*row;
+      if(row<3 && x<bx+144 && y<by+51)toolPage=3+row*2+col;
     }
   }
   if(terminalTransition(toolPage))return true;
@@ -1147,20 +1172,32 @@ static bool standaloneUI(FGTouch::Action action){
   tft.setTextSize(1);tft.setTextDatum(TL_DATUM);
   if(full){
     tft.fillScreen(C_BG);tft.drawRect(3,3,314,234,C_DIM);
-    tft.fillRect(4,4,312,30,C_DIM);
-    tft.setTextColor(C_FG,C_DIM);tft.drawString(terminalNames[toolPage],12,10,2);
-    toolButton(274,6,38,25,"X",C_RED);tft.drawFastHLine(8,35,304,C_MAGENTA);
+    const uint16_t accent=terminalAccent(toolPage),panel=0x0862;
+    tft.fillRect(4,4,312,30,panel);
+    tft.fillRect(4,4,3,30,accent);
+    tft.setTextColor(accent,panel);
+    tft.drawString(toolPage==2?"ONO-SENDAI // NETRUNNER":terminalNames[toolPage],12,7,2);
+    tft.setTextColor(C_WHITE,panel);
+    const char* tags[]={"","DECK // BOOT CONTROL","LOCAL NODE // PROGRAM BANK","RF // CHANNEL TELEMETRY","RF // ANOMALY MONITOR","RF // SIGNAL TELEMETRY","GPS // RECEIVER STATUS","INTEL // LOCAL DATABASE","BLE // REMOTE NODE"};
+    tft.drawString(tags[toolPage],12,24,1);
+    toolButton(274,6,38,25,"X",C_RED);tft.drawFastHLine(8,35,304,accent);
+    tft.drawFastHLine(3,3,18,accent);tft.drawFastVLine(3,3,12,accent);
+    tft.drawFastHLine(299,236,18,accent);tft.drawFastVLine(316,225,12,accent);
   }
   tft.fillRect(8,38,304,193,C_BG);
   if(toolPage==1){
-    toolButton(12,42,296,40,"GRID RUNNER",C_FG);
-    toolButton(12,86,296,40,"NETRUNNER",C_MAGENTA);
-    toolButton(12,130,296,40,FGWeb::active()?"COMMAND LINK // ON":"COMMAND LINK // OFF",C_AMBER);
-    toolButton(12,174,296,40,toolOffline?"OFFLINE // ON":"OFFLINE // OFF",C_DIM);
+    bootEntry(42,"01","GRID RUNNER","GPS / WARDRIVE / LOCAL DATABASE",C_FG);
+    bootEntry(86,"02","NETRUNNER","FIELD INTELLIGENCE / PROGRAM BANK",C_MAGENTA);
+    bootEntry(130,"03","COMMAND LINK",FGWeb::active()?"WEB MANAGEMENT // ONLINE":"WEB MANAGEMENT // OFFLINE",C_AMBER);
+    bootEntry(174,"04","OFFLINE",toolOffline?"PASSIVE MONITOR // DISABLED":"PASSIVE MONITOR // ENABLED",C_WHITE);
     tft.setTextColor(modeError?C_RED:C_WHITE,C_BG);tft.drawCentreString(modeError?modeError:FGWeb::active()?"192.168.4.1 // WIFI GRID-RUNNER":"SELECT OPERATING MODE",160,220,1);
   }else if(toolPage==2){
     const char* names[]={"SPECTRAL INTEL","ICE WATCH","SIGNAL MONITOR","SAT LINK","DEVICE INTEL","DUAL CORE"};
-    for(int i=0;i<6;++i)toolButton(12,42+30*i,296,27,names[i],C_FG);
+    const char* codes[]={"01 // RF","02 // ICE","03 // RF","04 // GEO","05 // INTEL","06 // BLE"};
+    const char* desc[]={"Channel activity","Anomaly monitor","Signal telemetry","Satellite status","Local inventory","Remote radio node"};
+    for(int i=0;i<6;++i)terminalCard(12+152*(i%2),42+56*(i/2),144,51,codes[i],names[i],desc[i],terminalAccent(i+3));
+    tft.drawFastHLine(12,215,296,C_DIM);
+    tft.setTextColor(C_FG,C_BG);tft.drawString("CASE@GRID:~$ SELECT PROGRAM_",12,221,1);
   }else if(toolPage==3){
     const auto rf=FGCore::rfView();uint32_t rate[11]={},peak=1;
     for(int i=0;i<11;++i){const auto& c=rf.channel[i];if(c.dwellMs)rate[i]=(uint64_t)c.frames*1000/c.dwellMs;if(rate[i]>peak)peak=rate[i];}
@@ -1208,7 +1245,12 @@ static bool standaloneUI(FGTouch::Action action){
     toolLine(77,"NODE HEARTBEAT",recent?"DETECTED":"NOT SEEN",recent?C_GREEN:C_AMBER);
     toolNumber(105,"HEARTBEATS",link.count);
     char b[24];snprintf(b,sizeof(b),"%d dBm",link.rssi);toolLine(133,"LINK RSSI",recent?b:"--");
-    toolLine(157,"TRANSPORT","TEST ONLY",C_AMBER);
+    toolLine(157,"TRANSPORT","BEACON TEST",C_AMBER);
+    tft.drawFastHLine(12,176,296,C_DIM);
+    if(recent){
+      const int bars=constrain((link.rssi+100)/12+1,1,5);
+      for(int i=0;i<5;++i)tft.fillRect(12+i*5,174-i*3,3,2+i*3,i<bars?C_GREEN:C_DIM);
+    }
     toolButton(12,184,296,40,link.enabled?"STOP LINK":"START LINK",C_FG);
   }
   return true;
