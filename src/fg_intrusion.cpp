@@ -493,6 +493,9 @@ bool active(){return mode!=Mode::IDLE;}
 void preview(){start(false,true,nullptr);}
 void previewCharacter(uint8_t index){if(index<4)start(false,true,nullptr,index);}
 void cancelPreview(){if(simulated && mode!=Mode::IDLE){mode=Mode::IDLE;justClosed=true;schedule(millis());}}
+void yieldToGpsWarning(){
+  mode=Mode::IDLE;justClosed=false;iceShattered=false;verifiedIceFinished=false;finishedFault=0;schedule(millis());
+}
 bool startFault(bool storage,bool demo){
  if(mode!=Mode::IDLE || justClosed)return false;
  storageFault=storage;simulated=demo;ice=false;faultAt=millis();frame=0;transitionAt=0;mode=Mode::FAULT;
