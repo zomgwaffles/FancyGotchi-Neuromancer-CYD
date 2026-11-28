@@ -17,6 +17,7 @@ struct FGStorageStats {
 namespace FGStorage {
   void begin(bool enabled);
   void setEnabled(bool enabled);
+  void setGpsLoggingAllowed(bool allowed);
   bool enabled();
   void tick();
   FGStorageStats snapshot();
