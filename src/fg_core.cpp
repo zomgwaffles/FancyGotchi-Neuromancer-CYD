@@ -15,6 +15,7 @@ uint16_t enabledChannels = 0x07FF;
 uint8_t firstEnabledChannel(){for(uint8_t ch=1;ch<=11;++ch)if(enabledChannels&(1U<<(ch-1)))return ch;return 1;}
 uint8_t nextEnabledChannel(uint8_t current){for(uint8_t n=1;n<=11;++n){uint8_t ch=(uint8_t)((current+n-1)%11+1);if(enabledChannels&(1U<<(ch-1)))return ch;}return firstEnabledChannel();}
 bool radioHopPaused = false;
+bool radioOffline=false;
 constexpr uint32_t ACTIVE_MS = 30000;
 constexpr size_t MAX_APS = 128;
 constexpr size_t MAX_STATIONS = 128;
@@ -290,7 +291,7 @@ bool begin() {
 }
 
 void tick() {
-  if (!stats.running) return;
+  if (!stats.running || radioOffline) return;
   const uint32_t now = millis();
   if(!radioHopPaused && stats.channel>=1 && stats.channel<=11)rf.channel[stats.channel-1].dwellMs+=now-rfDwellAt;
   rfDwellAt=now;
@@ -382,7 +383,18 @@ void setChannelMask(uint16_t mask) {
 uint16_t channelMask(){return enabledChannels;}
 void setHopInterval(uint16_t ms) { hopMs = (ms == 100 || ms == 150 || ms == 500 || ms == 750) ? ms : 250; Serial.printf("[CORE] hop=%ums\n", hopMs); }
 uint16_t hopInterval() { return hopMs; }
-FGRFView rfView(){auto v=published;v.paused=radioHopPaused;return v;}
+FGRFView rfView(){auto v=published;v.paused=radioHopPaused || radioOffline;return v;}
+bool offline(){return radioOffline;}
+bool setOffline(bool off){
+  if(off==radioOffline)return true;
+  if(!stats.running)return false;
+  if(esp_wifi_set_promiscuous(!off)!=ESP_OK)return false;
+  radioOffline=off;setHopPaused(off);
+  if(events)xQueueReset(events);
+  if(samples)xQueueReset(samples);
+  apCount=stationCount=0;stats.activeAPs=stats.activeStations=0;
+  Serial.printf("[CORE] passive monitor %s\n",off?"OFFLINE":"ONLINE");return true;
+}
 void setHopPaused(bool paused) { radioHopPaused = paused; lastHop = millis();rf=FGRFView{};rfAt=rfDwellAt=lastHop;
   if (!paused && esp_wifi_set_channel(firstEnabledChannel(), WIFI_SECOND_CHAN_NONE)==ESP_OK) stats.channel=firstEnabledChannel(); Serial.printf("[CORE] hopping %s\n",paused ? "PAUSED" : "RESUMED"); }
 bool hopPaused() { return radioHopPaused; }
