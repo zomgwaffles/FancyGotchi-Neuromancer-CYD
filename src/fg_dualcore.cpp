@@ -5,7 +5,7 @@
 namespace {
 constexpr char service[]="7a3c1001-cc51-4c50-9a11-706169726564";
 std::atomic<uint32_t> packets{0}, lastSeen{0};
-std::atomic<int> signal{0};
+std::atomic<int> linkRssi{0};
 std::atomic<bool> enabled{false};
 bool ready=false;
 NimBLEScan* scanner=nullptr;
@@ -13,7 +13,7 @@ RTC_NOINIT_ATTR uint32_t initGuard;
 class Receiver:public NimBLEAdvertisedDeviceCallbacks {
  void onResult(NimBLEAdvertisedDevice* d) override {
   if(!enabled.load() || !d->isAdvertisingService(NimBLEUUID(service)))return;
-  signal.store(d->getRSSI());lastSeen.store(millis());packets.fetch_add(1);
+  linkRssi.store(d->getRSSI());lastSeen.store(millis());packets.fetch_add(1);
  }
 } receiver;
 void ended(NimBLEScanResults){}
@@ -43,5 +43,5 @@ void stop(){enabled.store(false);if(scanner&&scanner->isScanning())scanner->stop
 void tick(){
  if(enabled.load()&&scanner&&!scanner->isScanning())scanner->start(3,ended,false);
 }
-Status status(){Status s;s.enabled=enabled.load();s.ready=ready;s.count=packets.load();s.lastSeen=lastSeen.load();s.rssi=signal.load();return s;}
+Status status(){Status s;s.enabled=enabled.load();s.ready=ready;s.count=packets.load();s.lastSeen=lastSeen.load();s.rssi=linkRssi.load();return s;}
 }
