@@ -384,7 +384,7 @@ void setHopInterval(uint16_t ms) { hopMs = (ms == 100 || ms == 150 || ms == 500 
 uint16_t hopInterval() { return hopMs; }
 FGRFView rfView(){auto v=published;v.paused=radioHopPaused;return v;}
 void setHopPaused(bool paused) { radioHopPaused = paused; lastHop = millis();rf=FGRFView{};rfAt=rfDwellAt=lastHop;
-  if (paused) stats.channel = firstEnabledChannel(); Serial.printf("[CORE] hopping %s\n",paused ? "PAUSED" : "RESUMED"); }
+  if (!paused && esp_wifi_set_channel(firstEnabledChannel(), WIFI_SECOND_CHAN_NONE)==ESP_OK) stats.channel=firstEnabledChannel(); Serial.printf("[CORE] hopping %s\n",paused ? "PAUSED" : "RESUMED"); }
 bool hopPaused() { return radioHopPaused; }
 FGSnapshot snapshot() { return stats; }
 } // namespace FGCore
