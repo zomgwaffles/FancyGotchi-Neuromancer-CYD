@@ -27,6 +27,7 @@ struct FGSnapshot {
 // Bounded 802.11 sample of observed EAPOL traffic, not a verified handshake.
 constexpr uint16_t FG_CAPTURE_SNAPLEN = 384;
 struct FGPacketSample {
+  uint32_t gpsEpoch;
   uint32_t uptimeMs;
   uint16_t originalLength;
   uint16_t savedLength;
