@@ -145,6 +145,15 @@ void nextHopInterval(){
   FGCore::setHopInterval(HOP_LEVELS[activeHop]);
   save();
 }
+bool configureRadio(uint16_t mask,uint16_t hop,uint8_t brightness){
+  if(!mask || (mask&~0x07FFU))return false;
+  uint8_t h=0,b=0;
+  while(h<HOP_COUNT && HOP_LEVELS[h]!=hop)++h;
+  while(b<BRIGHTNESS_COUNT && (uint16_t)LEVELS[b]*100/255!=brightness)++b;
+  if(h==HOP_COUNT || b==BRIGHTNESS_COUNT)return false;
+  selectedChannels=mask;activeHop=h;activeBrightness=b;
+  FGCore::setChannelMask(mask);FGCore::setHopInterval(hop);setBrightness();save();return true;
+}
 bool channelEnabled(uint8_t channel){return channel>=1&&channel<=11&&(selectedChannels&(1U<<(channel-1)));}
 uint16_t hopMs() { return HOP_LEVELS[activeHop]; }
 const char* hopMode() { return HOP_NAMES[activeHop]; }
