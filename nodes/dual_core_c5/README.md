@@ -1,0 +1,3 @@
+# DUAL CORE link bring-up
+Flash the sketch using Arduino IDE, Espressif Arduino ESP32 3.3.x with ESP32C5 Dev Module selected. Use the Waveshare board's documented USB and flash settings. Attach its compatible antenna before powering. No wiring between boards.
+On CYD open NETRUNNER > DUAL CORE and tap START LINK. Expect heartbeat count and RSSI. Stop link before leaving the tool. This is an unauthenticated passive advertisement test, not paired transport; do not trust it for commands or data. No Wi-Fi scanning or persistent logging on the C5 in this milestone. No BLE scanner in GRID mode. Existing run BLE remains disabled.
