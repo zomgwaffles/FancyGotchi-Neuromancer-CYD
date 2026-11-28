@@ -50,6 +50,7 @@ namespace FGCore {
   // Called from the main loop, NOT from the Wi-Fi callback.
   size_t copyAccessPoints(FGAccessPoint* out, size_t capacity, bool activeOnly);
   void enableSamples(bool enabled);
+  void setGpsLoggingAllowed(bool allowed);
   bool popSample(FGPacketSample& out);
   bool peekDiscoveredAP(FGAccessPoint& out);
   void consumeDiscoveredAP();
