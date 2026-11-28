@@ -16,6 +16,7 @@ constexpr size_t BATCH_LIMIT = 6;
 // but not power loss. New frames remain in the core queue until space is available.
 static FGPacketSample pending[BATCH_LIMIT];
 static size_t pendingCount = 0;
+bool gpsAllowed=false;
 
 struct PcapGlobal {
   uint32_t magic = 0xa1b2c3d4;
@@ -82,7 +83,7 @@ namespace FGStorage {
 void begin(bool enabled){
   stats={};stats.enabled=enabled;
   pendingCount=0;lastWrite=millis()-WRITE_GAP_MS;
-  FGCore::enableSamples(enabled);
+  FGCore::enableSamples(enabled && gpsAllowed);
   Serial.printf("[STORAGE] logging=%s (SD CS=5 /NEURO.PCAP)\n",enabled?"ON":"OFF");
 }
 void setEnabled(bool enabled){
@@ -92,7 +93,7 @@ void setEnabled(bool enabled){
   }
   if(enabled==stats.enabled)return;
   stats.enabled=enabled;
-  FGCore::enableSamples(enabled);
+  FGCore::enableSamples(enabled && gpsAllowed);
   if(!enabled){
     stats.droppedWhileOff+=(uint32_t)pendingCount;
     pendingCount=0;
@@ -101,10 +102,20 @@ void setEnabled(bool enabled){
   }
   Serial.printf("[STORAGE] logging=%s\n",enabled?"ON":"OFF");
 }
+void setGpsLoggingAllowed(bool allowed){
+  if(gpsAllowed==allowed)return;
+  gpsAllowed=allowed;
+  FGCore::enableSamples(allowed && stats.enabled && !stats.blocked);
+  if(!allowed){
+    stats.droppedWhileOff+=(uint32_t)pendingCount;pendingCount=0;
+    FGPacketSample discard{};
+    while(FGCore::popSample(discard))++stats.droppedWhileOff;
+  }
+}
 bool enabled(){return stats.enabled;}
 FGStorageStats snapshot(){return stats;}
 void tick(){
-  if(!stats.enabled || stats.blocked)return;
+  if(!gpsAllowed || !stats.enabled || stats.blocked)return;
   const uint32_t now=millis();
   if((uint32_t)(now-lastWrite)<(pendingCount?RETRY_GAP_MS:WRITE_GAP_MS))return;
   lastWrite=now;
