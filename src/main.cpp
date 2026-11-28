@@ -1036,7 +1036,7 @@ static uint32_t toolPaintAt=0;
 // Nonblocking terminal compositor. No sprite allocation or radio/SD changes.
 static uint8_t terminalShown=0, terminalTarget=0, terminalFrame=255;
 static uint32_t terminalStarted=0;
-static const char* const terminalNames[]={"GRID_RUNNER.EXE","MODE_SELECT.EXE","NETRUNNER.EXE","SPECTRAL_INTEL.EXE","ICE_WATCH.EXE","SIGNAL_MONITOR.EXE","SAT_LINK.EXE","DEVICE_INTEL.EXE","DUAL_CORE.EXE"};
+static const char* const terminalNames[]={"GRID_RUNNER.EXE","Boot Manager","NETRUNNER.EXE","SPECTRAL_INTEL.EXE","ICE_WATCH.EXE","SIGNAL_MONITOR.EXE","SAT_LINK.EXE","DEVICE_INTEL.EXE","DUAL_CORE.EXE"};
 static bool terminalTransition(uint8_t target){
   if(terminalTarget!=target){
     terminalTarget=target;terminalStarted=millis();terminalFrame=255;
@@ -1044,7 +1044,8 @@ static bool terminalTransition(uint8_t target){
   if(terminalShown==target && terminalFrame==255)return false;
   const uint32_t age=millis()-terminalStarted;
   const bool closing=target<terminalShown;
-  const uint32_t duration=closing?180:420;
+  const bool windowOnly=closing || target==1;
+  const uint32_t duration=windowOnly?180:420;
   if(age>=duration){
     terminalShown=target;terminalFrame=255;paintedTool=255;return false;
   }
@@ -1053,7 +1054,7 @@ static bool terminalTransition(uint8_t target){
   terminalFrame=frame;
   tft.setTextSize(1);tft.setTextDatum(TL_DATUM);
   tft.fillScreen(C_BG);
-  if(closing || age<135){
+  if(windowOnly || age<135){
     const int step=closing?max(1,4-(int)frame):min(4,(int)frame+1);
     const int w=78*step,h=57*step,x=(320-w)/2,y=(240-h)/2;
     tft.drawRect(x,y,w,h,C_FG);
