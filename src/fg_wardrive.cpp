@@ -20,6 +20,7 @@ FGWardrive::Status st;
 uint32_t started=0, lastSimWrite=0, lastRealWrite=0;
 uint32_t pausedAt=0,lastRecoveryRmc=0;
 uint8_t recoveryCount=0;
+bool standaloneTools=false;
 void warning(uint8_t code){st.warning=code;++st.warningSequence;}
 void gate(bool allowed){
   if(st.gpsLoggingAllowed==allowed)return;
@@ -223,6 +224,7 @@ void toggleRealSession(){
   lifetimeBaseMs=st.lifetimeElapsedMs;lastLifetimeCheckpoint=started;
   Serial.printf("[WARDRIVE] REAL SESSION STARTED path=%s gps=%s\n",realPath,FGGps::hasFreshFix()?"FIX":"WAITING");
 }
+void setStandaloneTools(bool enabled){standaloneTools=enabled;if(enabled)gate(false);}
 void checkGps(){
   const auto gps=FGGps::snapshot();
   const bool fresh=FGGps::hasFreshFix();
@@ -245,7 +247,7 @@ void checkGps(){
     started+=now-pausedAt;st.suspended=false;
     gate(true);FGRunIntel::resume();lastRealWrite=now;
     warning(3);Serial.println("[SAT LINK] GRID RUN RESUMED");
-  }else gate(!FGWeb::active());
+  }else gate(!FGWeb::active() && !standaloneTools);
 }
 void tick(const FGSnapshot& radio){
   const FGNmea::Fix gps=FGGps::snapshot();
