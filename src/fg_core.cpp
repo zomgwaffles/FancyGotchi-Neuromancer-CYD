@@ -88,6 +88,7 @@ void IRAM_ATTR onPacket(void* buffer, wifi_promiscuous_pkt_type_t type) {
     e.kind = 4;
     if (samplesEnabled && samples && (e.gpsEpoch&1U)) {
       FGPacketSample sample{};
+      sample.gpsEpoch=e.gpsEpoch;
       sample.uptimeMs = millis();
       sample.originalLength = length;
       sample.savedLength = length < FG_CAPTURE_SNAPLEN ? length : FG_CAPTURE_SNAPLEN;
@@ -242,7 +243,11 @@ void consumeDiscoveredAP() {
   if (discoveredAPs) xQueueReceive(discoveredAPs, &ignored, 0);
 }
 bool popSample(FGPacketSample& out) {
-  return samples && xQueueReceive(samples, &out, 0) == pdTRUE;
+  if(!samples)return false;
+  for(unsigned i=0;i<12 && xQueueReceive(samples,&out,0)==pdTRUE;++i){
+    if(out.gpsEpoch==gpsEpoch.load() && (out.gpsEpoch&1U))return true;
+  }
+  return false;
 }
 bool begin() {
   WiFi.mode(WIFI_STA);
