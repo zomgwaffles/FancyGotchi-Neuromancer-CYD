@@ -1245,8 +1245,8 @@ static bool standaloneUI(FGTouch::Action action){
     }else if(detailPage==0 && toolPage==3 && y>=45 && y<190 && x>=14 && x<311){
       spectrumChannel=(x-14)/27+1;paintedTool=255;
     }else if(detailPage==0 && toolPage==5 && y>=174 && y<205){toolSignalChannel=(toolSignalChannel+1)%12;paintedTool=255;
-    }else if(detailPage==0 && toolPage==8 && y>=174 && y<205){
-      if(FGDualCore::status().enabled)FGDualCore::stop();else FGDualCore::start();paintedTool=255;
+    }else if(detailPage==0 && toolPage==8 && x>=12 && x<308 && y>=180 && y<205){
+      if(FGDualCore::status().enabled)FGDualCore::stop();else {FGDualCore::start();FGDualCore::tick();}detailDirty=true;
      }else if(toolPage==2 && y>=42 && y<210 && x>=12 && x<308){
       const int col=x>=164?1:0,row=(y-42)/56;
       const int bx=12+152*col,by=42+56*row;
@@ -1330,18 +1330,14 @@ static bool standaloneUI(FGTouch::Action action){
     toolLine(188,"LOGGING","DISABLED",C_AMBER);
   }else if(toolPage==8){
     const auto link=FGDualCore::status();
-    const bool recent=link.enabled && link.count && millis()-link.lastSeen<10000;
+    const bool recent=link.enabled && link.count && millis()-link.lastSeen<15000;
     toolLine(49,"BLE RECEIVER",link.enabled?"SCANNING":link.ready?"STOPPED":"NOT STARTED",link.enabled?C_GREEN:C_AMBER);
-    toolLine(77,"NODE HEARTBEAT",recent?"DETECTED":"NOT SEEN",recent?C_GREEN:C_AMBER);
+    toolLine(77,"NODE HEARTBEAT",!link.enabled?"STOPPED":recent?"DETECTED":link.count?"SIGNAL LOST":"SEARCHING",recent?C_GREEN:C_AMBER);
     toolNumber(105,"HEARTBEATS",link.count);
     char b[24];snprintf(b,sizeof(b),"%d dBm",link.rssi);toolLine(133,"LINK RSSI",recent?b:"--");
     toolLine(157,"TRANSPORT","BEACON TEST",C_AMBER);
     tft.drawFastHLine(12,176,296,C_DIM);
-    if(recent){
-      const int bars=constrain((link.rssi+100)/12+1,1,5);
-      for(int i=0;i<5;++i)tft.fillRect(12+i*5,174-i*3,3,2+i*3,i<bars?C_GREEN:C_DIM);
-    }
-    toolButton(12,180,296,25,link.enabled?"STOP LINK":"START LINK",C_FG);
+    toolButton(12,180,296,25,link.enabled?"STOP LINK":"START LINK",link.enabled?C_AMBER:C_FG);
   }
   else if(toolPage==9){
     if(!surveyFrozen){surveyCount=FGCore::copyAccessPoints(surveyAP,24,true);if(detailPage*4>=surveyCount)detailPage=0;}
