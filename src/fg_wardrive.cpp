@@ -187,6 +187,7 @@ void begin(){
   Serial.println("[WARDRIVE] Simulation stays in /NEURO_SIM.CSV; real WiGLE requires valid GPS UTC+fix");
 }
 Status status(){return st;}
+void notifyWebBlocked(){warning(4);}
 void toggleSimulation(){
   if(st.logging) {Serial.println("[WARDRIVE] Stop real logging first");return;}
   st.simulated=!st.simulated;
