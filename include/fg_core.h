@@ -65,6 +65,8 @@ namespace FGCore {
   void setHopInterval(uint16_t ms);
   uint16_t hopInterval();
   void setHopPaused(bool paused);
+  bool setOffline(bool offline);
+  bool offline();
   bool hopPaused();
   FGSnapshot snapshot();   // Copy of most recent counters.
 }
