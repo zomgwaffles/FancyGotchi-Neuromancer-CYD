@@ -75,15 +75,15 @@ int add(Store& s,const Key& key){
   }
   d.close();idx.close();if(!ok)s.ready=false;return ok?result:0;
 }
-class Advertisements:public NimBLEAdvertisedDeviceCallbacks {
-  void onResult(NimBLEAdvertisedDevice* d) override {
+class Advertisements:public NimBLEScanCallbacks {
+  void onResult(const NimBLEAdvertisedDevice* d) override {
     if(!active.load()||!bq)return;
-    Key k{};auto address=d->getAddress();memcpy(k.bytes,address.getNative(),6);k.bytes[6]=address.getType();
+    Key k{};auto address=d->getAddress();memcpy(k.bytes,address.getBase()->val,6);k.bytes[6]=address.getType();
     if(xQueueSend(bq,&k,0)!=pdTRUE)++drops;
   }
 } callback;
 NimBLEScan* scanner=nullptr;
-void scanEnded(NimBLEScanResults) {}
+
 void heapReport(const char* stage){
   Serial.printf("[RUNINTEL] %s internal_free=%u largest=%u min_free=%u\n",stage,
     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
@@ -117,17 +117,17 @@ void startBLE(){
     }
     bleAttempted=true;bleInitGuard=BLE_GUARD;
     Serial.println("[RUNINTEL] NimBLE init begin");Serial.flush();
-    NimBLEDevice::init("");
+    if(!NimBLEDevice::init("")){++st.errors;bleInitGuard=0;return;}
     heapReport("after BLE init");
     scanner=NimBLEDevice::getScan();
     if(scanner){scanner->setActiveScan(false);scanner->setInterval(100);scanner->setWindow(30);
-      scanner->setAdvertisedDeviceCallbacks(&callback,false);scanner->setMaxResults(0);}
+      scanner->setScanCallbacks(&callback,false);scanner->setMaxResults(0);}
     bleInitGuard=0;
   }
   if(scanner){
     bleInitGuard=BLE_GUARD;
     scanner->clearResults();
-    st.bleReady=scanner->start(0,scanEnded,false);
+    st.bleReady=scanner->start(0,false,true);
     bleInitGuard=0;
     if(!st.bleReady)++st.errors;
     heapReport(st.bleReady?"passive BLE scan started":"BLE scan start failed");
