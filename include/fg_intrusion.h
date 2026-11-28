@@ -9,6 +9,7 @@ namespace FGIntrusion {
   void preview();     // Long hold on SYSTEM plugin: example character transmission
   void previewCharacter(uint8_t index);
   void cancelPreview();
+  void yieldToGpsWarning();
   void previewIce();  // Long hold on CAPTURES plugin: clearly marked simulation
   // Returns true while taking over the screen or when closing finishes.
   bool tick(TFT_eSPI& tft);
