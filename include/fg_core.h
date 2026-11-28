@@ -46,7 +46,10 @@ struct FGAccessPoint {
   bool active;
   bool openNetwork = false;
 };
+struct FGRFChannel {uint32_t frames=0, beacons=0, probes=0, disconnects=0, dwellMs=0; int32_t rssiSum=0;};
+struct FGRFView {FGRFChannel channel[11]; uint32_t elapsedMs=0, alerts=0, lastAlertMs=0; bool paused=false;};
 namespace FGCore {
+  FGRFView rfView();
   // Copy up to `capacity` APs in descending RSSI order; no dynamic allocation.
   // Called from the main loop, NOT from the Wi-Fi callback.
   size_t copyAccessPoints(FGAccessPoint* out, size_t capacity, bool activeOnly);
