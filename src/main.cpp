@@ -23,6 +23,7 @@ static constexpr uint8_t CYD_LED_GREEN = 16;
 static constexpr uint8_t CYD_LED_BLUE = 17;
 static constexpr uint16_t C_DIM = 0x31AB; // muted purple-gray outlines on black
 #include "fg_core.h"
+#include "fg_dualcore.h"
 #include "fg_touch.h"
 #include "fg_plugins.h"
 #include "fg_storage.h"
@@ -1035,7 +1036,7 @@ static uint32_t toolPaintAt=0;
 // Nonblocking terminal compositor. No sprite allocation or radio/SD changes.
 static uint8_t terminalShown=0, terminalTarget=0, terminalFrame=255;
 static uint32_t terminalStarted=0;
-static const char* const terminalNames[]={"GRID_RUNNER.EXE","MODE_SELECT.EXE","NETRUNNER.EXE","SPECTRAL_INTEL.EXE","ICE_WATCH.EXE","SIGNAL_MONITOR.EXE","SAT_LINK.EXE","DEVICE_INTEL.EXE"};
+static const char* const terminalNames[]={"GRID_RUNNER.EXE","MODE_SELECT.EXE","NETRUNNER.EXE","SPECTRAL_INTEL.EXE","ICE_WATCH.EXE","SIGNAL_MONITOR.EXE","SAT_LINK.EXE","DEVICE_INTEL.EXE","DUAL_CORE.EXE"};
 static bool terminalTransition(uint8_t target){
   if(terminalTarget!=target){
     terminalTarget=target;terminalStarted=millis();terminalFrame=255;
@@ -1108,6 +1109,7 @@ static bool standaloneUI(FGTouch::Action action){
     }else return false;
   }else if(point && action==FGTouch::Action::Tap){
     if(y<34 && x>=270){
+      if(toolPage==8)FGDualCore::stop();
       if(toolPage==1)closeToolShell();
       else if(toolPage==2)toolPage=1;
       else toolPage=2;
@@ -1130,8 +1132,10 @@ static bool standaloneUI(FGTouch::Action action){
     }else if(toolPage==3 && y>=45 && y<190 && x>=14 && x<311){
       spectrumChannel=(x-14)/27+1;paintedTool=255;
     }else if(toolPage==5 && y>=180){toolSignalChannel=(toolSignalChannel+1)%12;paintedTool=255;
+    }else if(toolPage==8 && y>=180 && y<226){
+      if(FGDualCore::status().enabled)FGDualCore::stop();else FGDualCore::start();paintedTool=255;
     }else if(toolPage==2 && y>=42 && y<222){
-      const int idx=(y-42)/36;if(idx<5)toolPage=3+idx;
+      const int idx=(y-42)/30;if(idx<6)toolPage=3+idx;
     }
   }
   if(terminalTransition(toolPage))return true;
@@ -1154,8 +1158,8 @@ static bool standaloneUI(FGTouch::Action action){
     toolButton(12,174,296,40,toolOffline?"OFFLINE // ON":"OFFLINE // OFF",C_DIM);
     tft.setTextColor(modeError?C_RED:C_WHITE,C_BG);tft.drawCentreString(modeError?modeError:FGWeb::active()?"192.168.4.1 // WIFI GRID-RUNNER":"SELECT OPERATING MODE",160,220,1);
   }else if(toolPage==2){
-    const char* names[]={"SPECTRAL INTEL","ICE WATCH","SIGNAL MONITOR","SAT LINK","DEVICE INTEL"};
-    for(int i=0;i<5;++i)toolButton(12,42+36*i,296,32,names[i],C_FG);
+    const char* names[]={"SPECTRAL INTEL","ICE WATCH","SIGNAL MONITOR","SAT LINK","DEVICE INTEL","DUAL CORE"};
+    for(int i=0;i<6;++i)toolButton(12,42+30*i,296,27,names[i],C_FG);
   }else if(toolPage==3){
     const auto rf=FGCore::rfView();uint32_t rate[11]={},peak=1;
     for(int i=0;i<11;++i){const auto& c=rf.channel[i];if(c.dwellMs)rate[i]=(uint64_t)c.frames*1000/c.dwellMs;if(rate[i]>peak)peak=rate[i];}
@@ -1196,6 +1200,15 @@ static bool standaloneUI(FGTouch::Action action){
     toolLine(105,"FLOCK SUSPECT","UNAVAILABLE",C_AMBER);
     toolLine(133,"DEVICE CLASSIFIER","PENDING",C_AMBER);
     toolLine(199,"LOGGING","DISABLED",C_AMBER);
+  }else if(toolPage==8){
+    const auto link=FGDualCore::status();
+    const bool recent=link.enabled && link.count && millis()-link.lastSeen<10000;
+    toolLine(49,"BLE RECEIVER",link.enabled?"SCANNING":link.ready?"STOPPED":"NOT STARTED",link.enabled?C_GREEN:C_AMBER);
+    toolLine(77,"NODE HEARTBEAT",recent?"DETECTED":"NOT SEEN",recent?C_GREEN:C_AMBER);
+    toolNumber(105,"HEARTBEATS",link.count);
+    char b[24];snprintf(b,sizeof(b),"%d dBm",link.rssi);toolLine(133,"LINK RSSI",recent?b:"--");
+    toolLine(157,"TRANSPORT","TEST ONLY",C_AMBER);
+    toolButton(12,184,296,40,link.enabled?"STOP LINK":"START LINK",C_FG);
   }
   return true;
 }
@@ -1205,6 +1218,7 @@ void loop() {
   tickUiTest();
 #endif
   FGGps::tick();
+  FGDualCore::tick();
   FGWardrive::checkGps();
   pollCore();
   FGStorage::tick();
