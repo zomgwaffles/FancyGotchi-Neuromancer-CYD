@@ -39,15 +39,17 @@ void start(){
   if(!scanner){initGuard=0;return;}
   scanner->setScanCallbacks(&receiver,true);
   scanner->setActiveScan(false);
-  scanner->setInterval(160);scanner->setWindow(32);
+  scanner->setInterval(160);scanner->setWindow(64);
+  scanner->setDuplicateFilter(false);
   scanner->setMaxResults(0);
   ready=true;initGuard=0;
  }
- packets.store(0);lastSeen.store(0);enabled.store(true);
+ packets.store(0);lastSeen.store(0);nextScan=0;enabled.store(true);
+ Serial.println("[DUAL] heartbeat monitor enabled");
 }
-void stop(){enabled.store(false);if(scanner&&scanner->isScanning())scanner->stop();}
+void stop(){enabled.store(false);if(scanner&&scanner->isScanning())scanner->stop();Serial.println("[DUAL] heartbeat monitor stopped");}
 void tick(){
- if(enabled.load()&&scanner&&!scanner->isScanning()&&(int32_t)(millis()-nextScan)>=0){nextScan=millis()+1000;if(!scanner->start(3000,false,true))Serial.println("[DUAL] scan start failed");}
+ if(enabled.load()&&scanner&&!scanner->isScanning()&&(int32_t)(millis()-nextScan)>=0){nextScan=millis()+1000;if(!scanner->start(0,false,true))Serial.println("[DUAL] scan start failed");}
 }
 Status status(){Status s;s.enabled=enabled.load();s.ready=ready;s.count=packets.load();s.lastSeen=lastSeen.load();s.rssi=linkRssi.load();return s;}
 }
