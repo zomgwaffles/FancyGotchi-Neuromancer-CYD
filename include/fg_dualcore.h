@@ -1,7 +1,15 @@
 #pragma once
 #include <Arduino.h>
+#include "fg_dual_survey.h"
 namespace FGDualCore {
 struct Status { bool enabled=false, ready=false; uint32_t count=0, lastSeen=0; int rssi=0; bool keyReady=false, verified=false, scanOk=false, dualBand=false; uint16_t ap24=0, ap5=0; uint32_t reports=0, reportAt=0; };
+struct SurveyStatus {
+ bool busy=false, fresh=false, truncated=false;
+ uint16_t count=0, ap24=0, ap5=0;
+ uint32_t epoch=0, seq=0, completed=0, errors=0, ageMs=0,durationMs=0;
+};
+SurveyStatus surveyStatus();
+size_t copySurvey(DualAP* out,size_t capacity);
 void begin();
 bool autoEnabled();
 bool setAutoEnabled(bool on);
