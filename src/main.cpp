@@ -582,11 +582,12 @@ static void renderGridPanel(){
 struct CasePose {
   size_t art;
   int8_t nod=0,lean=0,tear=0,breath=0;
-  uint8_t tearY=0;
+  uint8_t tearY=0,blink=0,mouth=0,expression=0;
 };
 static CasePose casePose(size_t mood,uint32_t age){
   CasePose p{};p.art=mood;
   const char* name=NEURO_ART[mood].name;
+  p.blink=(age%5100>=4800&&age%5100<4950)?1:0;
   if(!strcmp(name,"awake")||!strcmp(name,"awake_2")){
     const uint32_t t=age%6200;
     if(t>=2800&&t<4700)p.art=faceByName("awake_2",mood);
@@ -594,39 +595,38 @@ static CasePose casePose(size_t mood,uint32_t age){
     p.breath=(t>=800&&t<2300)||(t>=3900&&t<5300)?1:0;
   }else if(!strcmp(name,"happy")){
     const uint32_t t=age%2200;p.nod=t>=120&&t<460?-1:0;
-    p.breath=t>=140&&t<650?1:0;
+    p.breath=t>=140&&t<650?1:0;p.expression=1;
   }else if(!strcmp(name,"grin")){
     // Preserve the original red inverse/LED cadence.
-    p.nod=0;
+    p.nod=0;p.expression=1;p.mouth=1;
   }else if(!strcmp(name,"look_l")||!strcmp(name,"look_r")){
     p.lean=age>=140&&age<540?(!strcmp(name,"look_l")?-1:1):0;
   }else if(!strcmp(name,"sleep")){
     const uint32_t t=age%4000;
     p.nod=t>=1100&&t<2500?1:0;
-    p.breath=t>=650&&t<3000?1:0;
+    p.breath=t>=650&&t<3000?1:0;p.blink=2;p.expression=3;
   }else if(!strcmp(name,"bored")){
     const uint32_t t=age%5300;p.nod=t>=1900&&t<2800?1:0;
-    p.breath=t>=1500&&t<3100?1:0;
+    p.breath=t>=1500&&t<3100?1:0;p.expression=3;
   }else if(!strcmp(name,"sad")){
     const uint32_t t=age%4300;p.nod=t>=700&&t<2500?1:0;
-    p.breath=t>=1000&&t<2900?1:0;
+    p.breath=t>=1000&&t<2900?1:0;p.expression=3;
   }else if(!strcmp(name,"lonely")){
     const uint32_t t=age%6100;p.lean=t>=1400&&t<2300?-1:t>=3800&&t<4600?1:0;
   }else if(!strcmp(name,"angry")){
-    const uint32_t t=age%2700;p.nod=t>=180&&t<430?-1:0;
+    const uint32_t t=age%2700;p.nod=t>=180&&t<430?-1:0;p.expression=2;
   }else if(!strcmp(name,"broken")){
     const uint32_t t=age%3900;
     if(t>=900&&t<1060){p.tear=2;p.tearY=19;}
     else if(t>=1240&&t<1380){p.tear=-1;p.tearY=28;}
   }else if(!strncmp(name,"upload",6)){
-    const char* frames[]={"upload","upload1","upload2","upload1"};
-    p.art=faceByName(frames[(age/400)%4],mood);
+    p.tear=1;p.tearY=20+(age/180)%48;
   }else if(!strcmp(name,"ice")){
     const uint32_t t=age%2400;if(t>=1000&&t<1150){p.tear=1;p.tearY=24;}
   }
   return p;
 }
-static void renderCase(bool inverse){
+static void renderCase(bool inverse,const char* dialogue){
   constexpr int w=103,h=96,rowBytes=(w+7)/8;
   static uint8_t previous[h][rowBytes]={};
   static size_t mood=SIZE_MAX;
@@ -635,13 +635,23 @@ static void renderCase(bool inverse){
   static bool valid=false;
   const uint32_t now=millis();
   if(mood!=currentFace){mood=currentFace;moodAt=now;}
-  const CasePose p=casePose(mood,now-moodAt);
+  CasePose p=casePose(mood,now-moodAt);
+  // A new line starts a short visible speaking sequence; no audio or real
+  // speech synthesis. Idle breathing and blinking continue after it settles.
+  static char previousLine[160]={};
+  static uint32_t speechAt=0,speechMs=0;
+  if(dialogue&&strcmp(previousLine,dialogue)){
+    snprintf(previousLine,sizeof(previousLine),"%s",dialogue);
+    speechAt=now;speechMs=min(4800UL,900UL+strlen(previousLine)*65UL);
+  }
+  const uint32_t speechAge=now-speechAt;
+  if(p.blink!=2&&speechAge<speechMs&&((speechAge/140)%5==1||(speechAge/140)%5==3))p.mouth=1;
   const bool force=!valid||displayedFace==SIZE_MAX;
   const bool paletteChanged=displayedGrinInverse!=inverse;
   if(!force&&!paletteChanged&&displayedFace==mood&&last.art==p.art&&
-     last.nod==p.nod&&last.lean==p.lean&&last.tear==p.tear&&last.tearY==p.tearY&&last.breath==p.breath)return;
-  const bool newPortrait=!strcmp(NEURO_ART[p.art].name,"awake")||!strcmp(NEURO_ART[p.art].name,"awake_2");
-  const NeuromancerArt& art=newPortrait?GRID_CASE_AWAKE:NEURO_ART[p.art];
+     last.nod==p.nod&&last.lean==p.lean&&last.tear==p.tear&&last.tearY==p.tearY&&last.breath==p.breath&&last.blink==p.blink&&last.mouth==p.mouth&&last.expression==p.expression)return;
+  // Use the same character identity in every mood; legacy names drive expressions.
+  const NeuromancerArt& art=GRID_CASE;
   const int offsetX=(w-art.w)/2,offsetY=(h-art.h)/2;
   // Compose complete scanlines, then transfer only changed lines; there is
   // no separate clear/paint pass and no dynamic allocation or delay.
@@ -658,9 +668,26 @@ static void renderCase(bool inverse){
     for(int x=0;x<w;++x){
       int sx=x-offsetX-(ay<art.h*46/80?p.lean:0);
       if(p.tear&&ay>=p.tearY&&ay<p.tearY+3)sx-=p.tear;
+      // Local feature edits on the native Case bitmap. Keep hair, jaw and
+      // clothing fixed; only the eye and lip regions change with expression.
+      int sampleY=sy;
+      const bool leftEye=sx>=31&&sx<=41&&sy>=29&&sy<=35;
+      const bool rightEye=sx>=52&&sx<=64&&sy>=26&&sy<=32;
+      if(leftEye||rightEye){
+        const int eyeCenter=leftEye?32:29;
+        if(p.blink)sampleY=eyeCenter+(sy-eyeCenter)*2;
+        else if(p.expression==3)sampleY=sy+(sy<eyeCenter?-1:0);
+        else if(p.expression==2)sampleY=sy+(sx<(leftEye?36:58)?1:0);
+        sampleY=constrain(sampleY,eyeCenter-3,eyeCenter+3);
+      }
+      if(sx>=44&&sx<=57&&sy>=41&&sy<=48){
+        if(p.mouth&&sy>=44&&sy<=47)sampleY=sy==44?43:sy-1;
+        if(p.expression==1&&(sx<=46||sx>=55))sampleY=min(48,sampleY+1);
+        if(p.expression==3&&(sx<=46||sx>=55))sampleY=max(41,sampleY-1);
+      }
       bool on=false;
-      if(sx>=0&&sx<art.w&&sy>=0&&sy<art.h){
-        const uint32_t pos=(uint32_t)sy*art.w+sx;
+      if(sx>=0&&sx<art.w&&sampleY>=0&&sampleY<art.h){
+        const uint32_t pos=(uint32_t)sampleY*art.w+sx;
         on=(pgm_read_byte(art.data+(pos>>3))&(0x80>>(pos&7)))!=0;
       }
       if(on)packed[x>>3]|=(uint8_t)(0x80>>(x&7));
@@ -701,7 +728,12 @@ static void renderChanged() {
     testFace ? testGrinInverse :
 #endif
     FGBehavior::grinBlinkInverse());
-  renderCase(grinInverse);
+  const auto run=FGWardrive::status();
+  const char* transmission=run.suspended?"SAT LINK LOST // HOLD":FGBehavior::message();
+#ifdef FG_UI_TEST
+  if(testMessage)transmission=testMessage;
+#endif
+  renderCase(grinInverse,transmission);
   char buf[48];
   // Page-specific live values; each statistic has an independent layout ID.
   renderGridPanel();
@@ -729,7 +761,6 @@ static void renderChanged() {
     displayedC5State=c5State;
   }
   // The button keeps its live touch action even if its text is hidden.
-  const auto run=FGWardrive::status();
   const int wdState=run.suspended?(((millis()/500UL)%2)?2:3):run.logging?1:0;
   if(displayedWardriveState!=wdState){
     clearLayoutText(LT_operator_button);
@@ -747,10 +778,6 @@ static void renderChanged() {
     displayedWardriveState=wdState;
   }
   drawLayoutTime(LT_session_timer,"",run.elapsedMs);
-  const char* transmission=run.suspended?"SAT LINK LOST // HOLD":FGBehavior::message();
-#ifdef FG_UI_TEST
-  if(testMessage)transmission=testMessage;
-#endif
   // Pack the telemetry from the right edge with equal gaps. Recalculate
   // the message limit when a value changes width (for example MEM:99K).
   const auto footerSD=FGStorage::snapshot();
@@ -1229,7 +1256,7 @@ static bool presentGpsWarning(){
     if(phase!=gpsWarningPhase){
       gpsWarningPhase=phase;
       tft.fillRect(L_PORTRAIT.x,L_PORTRAIT.y,L_PORTRAIT.w,L_PORTRAIT.h,C_BG);
-      drawFace(NEURO_ART[faceByName(gpsWarningCode==3?"happy":"angry")],phase!=0);
+      drawFace(GRID_CASE,phase!=0);
     }
     updateRedLED(millis());
     return true;
