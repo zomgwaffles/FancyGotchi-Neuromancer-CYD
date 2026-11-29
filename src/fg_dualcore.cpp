@@ -16,6 +16,9 @@ std::atomic<uint32_t> packets{0}, lastSeen{0};
 std::atomic<int> linkRssi{0};
 std::atomic<bool> enabled{false};
 bool ready=false;
+std::atomic<bool> ghostOn{false},c5On{true};
+portMUX_TYPE ghostMux=portMUX_INITIALIZER_UNLOCKED;
+FGDualCore::GhostStatus ghost;
 portMUX_TYPE reportMux=portMUX_INITIALIZER_UNLOCKED;
 DualReport latest;
 uint32_t reports=0,reportAt=0;
@@ -87,6 +90,17 @@ RTC_NOINIT_ATTR uint32_t initGuard;
 class Receiver:public NimBLEScanCallbacks {
  void onResult(const NimBLEAdvertisedDevice* d) override {
   if(!enabled.load())return;
+  if(ghostOn.load()){
+    const int rssi=d->getRSSI();
+    const bool manufacturer=d->haveManufacturerData();
+    portENTER_CRITICAL(&ghostMux);
+    if(ghostOn.load()){
+      ++ghost.advertisements;if(manufacturer)++ghost.manufacturer;
+      if(rssi>=-60)++ghost.strong;else if(rssi>=-80)++ghost.medium;else ++ghost.weak;
+    }
+    portEXIT_CRITICAL(&ghostMux);
+  }
+  if(!c5On.load())return;
   if(d->haveManufacturerData()){
     const auto data=d->getManufacturerData();
     if(data.size()==sizeof(DualReport)){
@@ -112,9 +126,19 @@ bool autoOn=true, lastAllowed=false;
 uint32_t nextAttempt=0;
 }
 namespace FGDualCore {
+void setGhostEnabled(bool on){
+ const bool previous=ghostOn.exchange(on);
+ if(on&&!previous)resetGhost();
+}
+void resetGhost(){portENTER_CRITICAL(&ghostMux);ghost={};portEXIT_CRITICAL(&ghostMux);}
+GhostStatus ghostStatus(){
+ portENTER_CRITICAL(&ghostMux);GhostStatus s=ghost;portEXIT_CRITICAL(&ghostMux);
+ s.listening=ghostOn.load()&&enabled.load()&&!pullBusy.load()&&scanner&&scanner->isScanning();return s;
+}
 void begin(){
  Preferences p;
  if(p.begin("fg-dual",true)){autoOn=p.getBool("auto",true);p.end();}
+ c5On.store(autoOn);
  Serial.printf("[DUAL] auto monitor=%s\n",autoOn?"ON":"OFF");
 }
 bool autoEnabled(){return autoOn;}
@@ -123,12 +147,12 @@ bool setAutoEnabled(bool on){
  Preferences p;if(!p.begin("fg-dual",false)){Serial.println("[DUAL] setting save failed");return false;}
  const bool saved=p.putBool("auto",on)==1;p.end();
  if(!saved){Serial.println("[DUAL] setting save failed");return false;}
- autoOn=on;nextAttempt=0;
+ autoOn=on;c5On.store(on);nextAttempt=0;
  if(!on)stop();
  Serial.printf("[DUAL] auto monitor=%s\n",autoOn?"ON":"OFF");return true;
 }
 void maintain(bool allowed){
- if(!allowed||!autoOn){if(enabled.load())stop();lastAllowed=false;return;}
+ if(!allowed||(!autoOn&&!ghostOn.load())){if(enabled.load())stop();lastAllowed=false;return;}
  const uint32_t now=millis();
  if(!lastAllowed){nextAttempt=now;lastAllowed=true;}
  if(!enabled.load()&&(int32_t)(now-nextAttempt)>=0){
@@ -177,7 +201,7 @@ void tick(){
  const uint32_t now=millis();
  PullTarget t{};bool eligible=false;
  portENTER_CRITICAL(&reportMux);
- if(FG_DUAL_KEY_READY&&reportAt&&now-reportAt<20000&&(latest.flags&1)){
+ if(autoOn&&FG_DUAL_KEY_READY&&reportAt&&now-reportAt<20000&&(latest.flags&1)){
    t={nodeAddress,latest.epoch,latest.seq};eligible=true;
  }
  portEXIT_CRITICAL(&reportMux);
@@ -200,7 +224,7 @@ SurveyStatus surveyStatus(){
  portENTER_CRITICAL(&surveyMux);
  SurveyStatus s=survey;const uint32_t now=millis();
  s.ageMs=receivedAt?receivedAge+(uint32_t)(now-receivedAt):0;
- s.fresh=enabled.load()&&receivedAt&&s.ageMs<=35000;
+ s.fresh=autoOn&&enabled.load()&&receivedAt&&s.ageMs<=35000;
  if(!s.fresh)s.count=s.ap24=s.ap5=0;
  portEXIT_CRITICAL(&surveyMux);
  s.busy=pullBusy.load();return s;
@@ -208,10 +232,10 @@ SurveyStatus surveyStatus(){
 size_t copySurvey(DualAP* out,size_t capacity){
  if(!out||!capacity)return 0;
  portENTER_CRITICAL(&surveyMux);
- const bool fresh=enabled.load()&&receivedAt&&receivedAge+(uint32_t)(millis()-receivedAt)<=35000;
+ const bool fresh=autoOn&&enabled.load()&&receivedAt&&receivedAge+(uint32_t)(millis()-receivedAt)<=35000;
  const size_t n=fresh?min(capacity,(size_t)survey.count):0;
  if(n)memcpy(out,received,n*sizeof(DualAP));
  portEXIT_CRITICAL(&surveyMux);return n;
 }
-Status status(){Status s;s.enabled=enabled.load();s.ready=ready;s.count=packets.load();s.lastSeen=lastSeen.load();s.rssi=linkRssi.load();s.keyReady=FG_DUAL_KEY_READY;portENTER_CRITICAL(&reportMux);s.reports=reports;s.reportAt=reportAt;s.verified=s.enabled&&reports&&reportAt&&(uint32_t)(millis()-reportAt)<35000;s.scanOk=s.verified&&(latest.flags&1);s.dualBand=s.verified&&(latest.flags&2);if(s.scanOk){s.ap24=latest.ap24;s.ap5=latest.ap5;}portEXIT_CRITICAL(&reportMux);return s;}
+Status status(){Status s;s.enabled=enabled.load()&&autoOn;s.ready=ready;s.count=packets.load();s.lastSeen=lastSeen.load();s.rssi=linkRssi.load();s.keyReady=FG_DUAL_KEY_READY;portENTER_CRITICAL(&reportMux);s.reports=reports;s.reportAt=reportAt;s.verified=s.enabled&&reports&&reportAt&&(uint32_t)(millis()-reportAt)<35000;s.scanOk=s.verified&&(latest.flags&1);s.dualBand=s.verified&&(latest.flags&2);if(s.scanOk){s.ap24=latest.ap24;s.ap5=latest.ap5;}portEXIT_CRITICAL(&reportMux);return s;}
 }
