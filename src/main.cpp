@@ -498,7 +498,7 @@ static void renderGridPanel(){
           bool on=i==11?FGDualCore::autoEnabled():((mask>>i)&1);
           const uint16_t fill=on?0x032A:0x0863;
           tft.fillRect(x,y,43,22,fill);tft.drawRect(x,y,43,22,on?C_FG:C_DIM);
-          tft.setTextColor(on?C_FG:C_DIM,fill);
+          tft.setTextColor(on?(i==11?C_GREEN:C_FG):C_DIM,fill);
           if(i==11)snprintf(b,sizeof(b),"C5");else snprintf(b,sizeof(b),"%u",i+1);
           tft.drawCentreString(b,x+21,y+3,2);
         }
@@ -708,29 +708,14 @@ static void renderChanged() {
   // Home-screen GPS indicator, independent of the selected plugin.
   const int gpsState = FGWardrive::status().suspended?0:FGGps::hasFreshFix() ? 2 : (FGGps::receiving() ? 1 : 0);
   if (displayedGpsState != gpsState) {
-    // Diagonal 18x13 satellite bitmap: outlined solar arrays, central bus.
-    // No disconnected dot; each pixel is explicitly authored.
-    static const char* const sat[13] = {
-      "..............#...",
-      ".............###..",
-      "............#..#..",
-      "...........#..#...",
-      "..........#..#....",
-      ".........####.....",
-      "........####......",
-      ".......####.......",
-      "......####........",
-      ".....####.........",
-      "....#..#..........",
-      "...#..#...........",
-      "....##............"
-    };
-    const int sx=L_GPS_X, sy=L_GPS_Y;
+    // Compact location pin from the approved HUD; retain GPS fix colors.
+    const int sx=L_GPS_X,sy=L_GPS_Y;
     const uint16_t color=gpsState==2?C_GREEN:(gpsState==1?C_AMBER:C_RED);
-    tft.fillRect(sx,sy,18,13,C_BG);
-    for(int y=0;y<13;++y)
-      for(int x=0;x<18;++x)
-        if(sat[y][x]=='#')tft.drawPixel(sx+x,sy+y,color);
+    tft.fillRect(sx,sy-2,18,17,C_BG);
+    tft.drawCircle(sx+8,sy+3,4,color);
+    tft.drawPixel(sx+8,sy+3,color);
+    tft.drawLine(sx+4,sy+5,sx+8,sy+12,color);
+    tft.drawLine(sx+12,sy+5,sx+8,sy+12,color);
     displayedGpsState = gpsState;
   }
   const auto link=FGDualCore::status();
@@ -753,13 +738,13 @@ static void renderChanged() {
     tft.fillRect(L_BUTTON.x+1,L_BUTTON.y+1,L_BUTTON.w-2,L_BUTTON.h-2,wdState?C_BG:0x0200);
     drawLayoutBox(L_BUTTON,edge);
     if(!wdState)tft.fillTriangle(22,161,22,174,32,167,C_GREEN);
+    // Paint the label once per state, preserving the play glyph and avoiding flicker.
+    if(!L_TEXT[LT_operator_button].hide){
+      const char* label=run.suspended?"HOLD":wdState?"END RUN":"RUN";
+      tft.setTextColor(wdState?C_AMBER:C_GREEN,wdState?C_BG:0x0200);
+      tft.drawCentreString(label,wdState?59:67,160,2);
+    }
     displayedWardriveState=wdState;
-  }
-  // Use the button interior color as background, preserving the play glyph.
-  if(!L_TEXT[LT_operator_button].hide){
-    const char* label=run.suspended?"HOLD":wdState?"END RUN":"RUN";
-    tft.setTextColor(wdState?C_AMBER:C_GREEN,wdState?C_BG:0x0200);
-    tft.drawCentreString(label,wdState?59:67,160,2);
   }
   drawLayoutTime(LT_session_timer,"",run.elapsedMs);
   const char* transmission=run.suspended?"SAT LINK LOST // HOLD":FGBehavior::message();
