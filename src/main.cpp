@@ -582,7 +582,7 @@ static void renderGridPanel(){
 struct CasePose {
   size_t art;
   int8_t nod=0,lean=0,tear=0,breath=0;
-  uint8_t tearY=0,blink=0,mouth=0,expression=0;
+  uint8_t tearY=0,blink=0,mouth=0,expression=0,smoke=0;
 };
 static CasePose casePose(size_t mood,uint32_t age){
   CasePose p{};p.art=mood;
@@ -636,6 +636,7 @@ static void renderCase(bool inverse,const char* dialogue){
   const uint32_t now=millis();
   if(mood!=currentFace){mood=currentFace;moodAt=now;}
   CasePose p=casePose(mood,now-moodAt);
+  p.smoke=((now-moodAt)/420)%4;
   // A new line starts a short visible speaking sequence; no audio or real
   // speech synthesis. Idle breathing and blinking continue after it settles.
   static char previousLine[160]={};
@@ -649,7 +650,7 @@ static void renderCase(bool inverse,const char* dialogue){
   const bool force=!valid||displayedFace==SIZE_MAX;
   const bool paletteChanged=displayedGrinInverse!=inverse;
   if(!force&&!paletteChanged&&displayedFace==mood&&last.art==p.art&&
-     last.nod==p.nod&&last.lean==p.lean&&last.tear==p.tear&&last.tearY==p.tearY&&last.breath==p.breath&&last.blink==p.blink&&last.mouth==p.mouth&&last.expression==p.expression)return;
+     last.nod==p.nod&&last.lean==p.lean&&last.tear==p.tear&&last.tearY==p.tearY&&last.breath==p.breath&&last.blink==p.blink&&last.mouth==p.mouth&&last.expression==p.expression&&last.smoke==p.smoke)return;
   // Use the same character identity in every mood; legacy names drive expressions.
   const NeuromancerArt& art=GRID_CASE;
   const int offsetX=(w-art.w)/2,offsetY=(h-art.h)/2;
@@ -671,19 +672,25 @@ static void renderCase(bool inverse,const char* dialogue){
       // Local feature edits on the native Case bitmap. Keep hair, jaw and
       // clothing fixed; only the eye and lip regions change with expression.
       int sampleY=sy;
-      const bool leftEye=sx>=31&&sx<=41&&sy>=29&&sy<=35;
-      const bool rightEye=sx>=52&&sx<=64&&sy>=26&&sy<=32;
+      const bool leftEye=sx>=32&&sx<=44&&sy>=35&&sy<=44;
+      const bool rightEye=sx>=52&&sx<=66&&sy>=30&&sy<=38;
       if(leftEye||rightEye){
-        const int eyeCenter=leftEye?32:29;
+        const int eyeCenter=leftEye?39:34;
         if(p.blink)sampleY=eyeCenter+(sy-eyeCenter)*2;
         else if(p.expression==3)sampleY=sy+(sy<eyeCenter?-1:0);
-        else if(p.expression==2)sampleY=sy+(sx<(leftEye?36:58)?1:0);
-        sampleY=constrain(sampleY,eyeCenter-3,eyeCenter+3);
+        else if(p.expression==2)sampleY=sy+(sx<(leftEye?38:59)?1:0);
+        if(p.blink||p.expression==2||p.expression==3)sampleY=constrain(sampleY,eyeCenter-4,eyeCenter+4);
       }
-      if(sx>=44&&sx<=57&&sy>=41&&sy<=48){
-        if(p.mouth&&sy>=44&&sy<=47)sampleY=sy==44?43:sy-1;
-        if(p.expression==1&&(sx<=46||sx>=55))sampleY=min(48,sampleY+1);
-        if(p.expression==3&&(sx<=46||sx>=55))sampleY=max(41,sampleY-1);
+      if(sx>=45&&sx<=61&&sy>=50&&sy<=60){
+        if(p.mouth&&sy>=53&&sy<=58)sampleY=sy==53?52:sy-1;
+        if(p.expression==1&&(sx<=48||sx>=58))sampleY=min(60,sampleY+1);
+        if(p.expression==3&&(sx<=48||sx>=58))sampleY=max(50,sampleY-1);
+      }
+      // A restrained drifting smoke loop, independent of head movement.
+      // Restrict the shift to the negative space left of the face.
+      if(sx>=3&&sx<24&&sy>=35&&sy<65){
+        const int drift=p.smoke==1?1:p.smoke==3?-1:0;
+        sx=constrain(sx+drift,3,23);
       }
       bool on=false;
       if(sx>=0&&sx<art.w&&sampleY>=0&&sampleY<art.h){
@@ -1464,7 +1471,7 @@ static void drawDixieBitmap(int x,int y,int size,uint32_t phase,uint16_t color){
       bool on=false;
       if(i<size){
         int ax=i*GRID_DIXIE.w/size,sy=ay;
-        if(phase%4==1&&ax>=29&&ax<=46&&ay>=33&&ay<=42)sy=max(0,ay-1);
+        if(phase%4==1&&ax>=25&&ax<=42&&ay>=33&&ay<=42)sy=max(0,ay-1);
         if(phase%7==3&&ay>=22&&ay<=24)ax=min((int)GRID_DIXIE.w-1,ax+2);
         const uint32_t bit=(uint32_t)sy*GRID_DIXIE.w+ax;
         on=(pgm_read_byte(GRID_DIXIE.data+(bit>>3))&(0x80>>(bit&7)))!=0;
