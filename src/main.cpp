@@ -263,7 +263,9 @@ static void renderFrame() {
   drawLayoutChrome();
   resetLayoutText();
   displayedFooterTelemetry[0]=0;footerTelemetryLeft=307;
-  drawLayoutText(LT_main_title,"GRID RUNNER",193);
+  char identity[48];
+  snprintf(identity,sizeof(identity),"%s // %s",FGDeck::operatorName(),FGDeck::name());
+  drawLayoutText(LT_main_title,identity,193);
   drawUptime(true);
   drawLayoutText(LT_operator_title);
   displayedGridPage=255;displayedGpsState=-1;displayedC5State=-1;
