@@ -197,6 +197,7 @@ void drawProfile(TFT_eSPI& tft,uint32_t now,bool force=false){
   if(!strcmp(who,"MOLLY"))art=&GRID_MOLLY;
   else if(!strcmp(who,"DIXIE FLATLINE"))art=&GRID_DIXIE;
   else if(!strcmp(who,"WINTERMUTE"))art=&GRID_WINTERMUTE;
+  else if(!strcmp(who,"NEUROMANCER"))art=&GRID_NEUROMANCER;
   const uint8_t* bits=nullptr;int w=0,h=0;
   if(art){bits=art->data;w=art->w;h=art->h;}
   else if(portrait>=0){const auto& a=FG_INTRUSION_PORTRAITS[portrait];bits=a.bits;w=a.w;h=a.h;}
@@ -208,9 +209,10 @@ void drawProfile(TFT_eSPI& tft,uint32_t now,bool force=false){
   const uint32_t talkMs=min(9500UL,1200UL+strlen(line)*70UL);
   const bool talking=elapsed<talkMs;
   const bool mouth=talking&&(phase%5==1||phase%5==3);
-  const int nod=art==&GRID_MOLLY?(phase%19==7?1:0):art==&GRID_DIXIE?(phase%23>=15&&phase%23<=17?1:0):0;
-  const bool glitch=(art==&GRID_DIXIE||!art)&&phase%21==9;
-  const bool shimmer=art==&GRID_WINTERMUTE&&phase%14==5;
+  const int nod=art==&GRID_MOLLY?(phase%19>=7&&phase%19<=9?1:0):art==&GRID_DIXIE?(phase%23>=15&&phase%23<=17?1:0):art==&GRID_NEUROMANCER?(phase%41>=23&&phase%41<=26?1:0):0;
+  const bool glitch=(art==&GRID_DIXIE||art==&GRID_WINTERMUTE||!art)&&phase%21==9;
+  const bool reflection=art==&GRID_MOLLY&&phase%19>=11&&phase%19<=14;
+  const bool rioBlink=art==&GRID_NEUROMANCER&&phase%37==29;
   const int dw=min(PROFILE_W,max(1,w*PROFILE_H/h)),dh=min(PROFILE_H,max(1,h*PROFILE_W/w));
   const int ox=(PROFILE_W-dw)/2,oy=(PROFILE_H-dh)/2;
   uint16_t row[PROFILE_W];
@@ -224,18 +226,32 @@ void drawProfile(TFT_eSPI& tft,uint32_t now,bool force=false){
       bool on=false;
       if(sx>=0&&sx<dw&&sy>=0&&sy<dh){
         int ax=sx*w/dw,ay=sy*h/dh;
-        // Local lip motion for the new portraits; legacy art gets a mild
-        // transmission displacement rather than guessed facial coordinates.
+        // Feature regions are in the new native 76x76 art coordinates.
+        // The mirrored implants do not blink like organic eyes.
+        const int px=ax,py=ay;
         if(mouth){
-          if(art==&GRID_MOLLY&&ax>=30&&ax<=43&&ay>=33&&ay<=39)ay=max(0,ay-1);
-          else if(art==&GRID_DIXIE&&ax>=29&&ax<=46&&ay>=33&&ay<=42)ay=max(0,ay-1);
-          else if(art==&GRID_WINTERMUTE&&ax>=30&&ax<=45&&ay>=39&&ay<=44)ay=max(0,ay-1);
+          if(art==&GRID_MOLLY&&ax>=29&&ax<=40&&ay>=37&&ay<=44)ay=max(0,ay-1);
+          else if(art==&GRID_DIXIE&&ax>=25&&ax<=42&&ay>=33&&ay<=42)ay=max(0,ay-1);
+          else if(art==&GRID_WINTERMUTE&&ax>=38&&ax<=53&&ay>=39&&ay<=47)ay=max(0,ay-1);
+          else if(art==&GRID_NEUROMANCER&&ax>=32&&ax<=44&&ay>=37&&ay<=43)ay=max(0,ay-1);
           else if(!art&&sy>=dh/2&&sy<dh/2+2)ax=min(w-1,ax+1);
+        }
+        if(rioBlink&&((ax>=24&&ax<=33)||(ax>=43&&ax<=52))&&ay>=25&&ay<=30)
+          ay=constrain(27+(ay-27)*2,25,30);
+        // The beach/horizon bands move independently of Rio's face.
+        if(art==&GRID_NEUROMANCER&&ay>=46&&ay<=65&&(ax<19||ax>58)){
+          const int drift=(int)((phase/3)%3)-1;
+          ax=constrain(ax+drift,0,w-1);
         }
         const uint32_t bit=(uint32_t)ay*w+ax;
         on=(pgm_read_byte(bits+(bit>>3))&(0x80>>(bit&7)))!=0;
+        if(reflection){
+          // A narrow moving highlight stays inside each separate lens.
+          const int dx1=px-26,dy1=py-29,dx2=px-41,dy2=py-23;
+          const bool inside=dx1*dx1*4+dy1*dy1<=36||dx2*dx2+dy2*dy2<=16;
+          if(inside&&(px+py)%4==phase%4)on=true;
+        }
       }
-      if(shimmer&&y==oy+dh/3&&x>=ox&&x<ox+dw)on=true;
       if(on)packed[x>>3]|=(uint8_t)(0x80>>(x&7));
       row[x]=on?CYAN:TFT_BLACK;
     }
