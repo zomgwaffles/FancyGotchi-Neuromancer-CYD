@@ -517,12 +517,14 @@ static void renderChanged() {
     }
     if(gridPage==8){
       const auto c5=FGDualCore::status();
-      const char* status=!FGDualCore::autoEnabled()?"OFF":!c5.keyReady?"NO KEY":c5.verified?"LINKED":c5.enabled?(c5.reports?"STALE":"SEARCH"):"WAIT";
+      const auto survey=FGDualCore::surveyStatus();
+      const char* status=!FGDualCore::autoEnabled()?"OFF":!c5.keyReady?"NO KEY":survey.busy?"RX":survey.fresh?"READY":c5.verified?"WAIT AP":c5.enabled?"SEARCH":"WAIT";
       drawLayoutText(LT_rf_radio_name,"DUAL CORE");
-      drawLayoutFormat(LT_rf_radio_ch,"C5 : %s",status);
-      if(c5.scanOk)drawLayoutFormat(LT_rf_radio_frames,"2.4G : %u",(unsigned)c5.ap24);
+      if(survey.fresh)drawLayoutFormat(LT_rf_radio_ch,"C5 : %u%s AP",(unsigned)survey.count,survey.truncated?"+":"");
+      else drawLayoutFormat(LT_rf_radio_ch,"C5 : %s",status);
+      if(survey.fresh)drawLayoutFormat(LT_rf_radio_frames,"2.4G : %u",(unsigned)survey.ap24);
       else drawLayoutText(LT_rf_radio_frames,"2.4G : --");
-      if(c5.scanOk&&c5.dualBand)drawLayoutFormat(LT_rf_radio_drop,"5G : %u",(unsigned)c5.ap5);
+      if(survey.fresh)drawLayoutFormat(LT_rf_radio_drop,"5G : %u",(unsigned)survey.ap5);
       else drawLayoutText(LT_rf_radio_drop,"5G : --");
     }
     displayedGridPage=gridPage;lastGridPaint=millis();
@@ -710,7 +712,7 @@ void setup() {
   tft.setRotation(1);
   tft.invertDisplay(false); // ACCEPTED CYD ILI9341 hardware result
   currentFace = faceByName("awake");
-  Serial.println("[GRID RUNNER] V0.24 DUAL CORE // AUTO LINK");
+  Serial.println("[GRID RUNNER] V0.25 DUAL CORE // AP TRANSFER");
   // Boot terminal: real initialization stages plus cosmetic deck dialogue.
   FGDeck::begin();
   FGPlugins::begin();
@@ -742,7 +744,7 @@ void setup() {
   tft.drawCentreString("O N O - S E N D A I",211,22,1);
   tft.drawCentreString("GRID RUNNER",211,42,2);
   tft.setTextColor(C_WHITE,C_BG);
-  tft.drawCentreString("v0.24",211,65,1);
+  tft.drawCentreString("v0.25",211,65,1);
   tft.setTextColor(C_FG,C_BG);
   // Cosmetic auto-login: no real password is read, stored or authenticated.
   auto blinkCursor=[&](int x,int y,uint8_t cycles) {
@@ -924,6 +926,19 @@ static void tickUiTest(){
   else {stopUiTest();Serial.println("[UI TEST] sequence complete");}
 }
 static void uiTestCommand(const char* cmd){
+  if(!strcmp(cmd,"c5 survey")){
+    const auto s=FGDualCore::surveyStatus();
+    Serial.printf("[C5 AP] fresh=%u busy=%u epoch=%lu seq=%lu records=%u 2G=%u 5G=%u age=%lu ms duration=%lu ms completed=%lu errors=%lu truncated=%u\n",
+      s.fresh,s.busy,(unsigned long)s.epoch,(unsigned long)s.seq,s.count,s.ap24,s.ap5,(unsigned long)s.ageMs,(unsigned long)s.durationMs,(unsigned long)s.completed,(unsigned long)s.errors,s.truncated);
+    // Bounded read-only diagnostic; do not print keys or save observations.
+    DualAP rows[8];const size_t n=FGDualCore::copySurvey(rows,8);
+    for(size_t i=0;i<n;++i){
+      char name[33];snprintf(name,sizeof(name),"%s",rows[i].ssid);
+      for(char* p=name;*p;++p)if((unsigned char)*p<32||(unsigned char)*p>126)*p='?';
+      Serial.printf("[C5 AP] CH %u RSSI %d SSID %.32s\n",rows[i].channel,rows[i].rssi,name);
+    }
+    return;
+  }
   if(!strcmp(cmd,"touch status")){Serial.printf("[TOUCH] calibration=%s\n",FGTouch::calibrated()?"VALID":"MISSING");return;}
   if(!strcmp(cmd,"touch trace")){touchTrace=!touchTrace;Serial.printf("[TOUCH] trace=%s\n",touchTrace?"ON":"OFF");return;}
   if(!strcmp(cmd,"touch calibrate")){
