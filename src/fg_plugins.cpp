@@ -13,7 +13,7 @@
 
 namespace {
 constexpr uint8_t PIN_BL = 21;
-constexpr uint8_t PAGE_COUNT = 5;
+constexpr uint8_t PAGE_COUNT = 6;
 constexpr uint8_t SETTINGS_COUNT = 3;
 constexpr uint8_t BRIGHTNESS_COUNT = 3;
 uint8_t activeHop = 0;
@@ -189,6 +189,14 @@ FGPluginView render(const FGSnapshot& s) {
       snprintf(view.line2,sizeof(view.line2),"IP : %.22s",FGWeb::active()?FGWeb::address():"--");
       snprintf(view.line3,sizeof(view.line3),"HOLD : TOGGLE");
       break;
+    case 5:{
+      const auto fs=FGFiles::snapshot();
+      snprintf(view.title,sizeof(view.title),"DATA");
+      snprintf(view.line1,sizeof(view.line1),"SD : %s",fs.present?"READY":"CHECK");
+      snprintf(view.line2,sizeof(view.line2),"CSV / PCAP FILES");
+      snprintf(view.line3,sizeof(view.line3),"HOLD : OPEN");
+      break;
+    }
     default:
       snprintf(view.title,sizeof(view.title),"DECK");
       snprintf(view.line1,sizeof(view.line1),"NAME : %.22s",FGDeck::name());
