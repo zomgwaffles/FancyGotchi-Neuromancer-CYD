@@ -11,15 +11,10 @@ New feedback is appended here. Do not drop or silently replace a pending item. F
 | 05 | C5 actual AP record collection and authenticated transfer, default automatic reception. | V0.25 transfer implemented; two-board compile and hardware test pending. Volatile bounded records only; no GPS-linked exports yet. |
 | 06 | C5 selectable 5 GHz / dual-band / off; GPS timing validation, combined deduplicated public AP observations in existing export/database, safe loss-of-fix behavior. | Pending after transfer validation. |
 | 07 | Simplify AP INTEL: eliminate unnecessary L0–L4 presentation, preserve regular AP database; authorized security assessment completion inventory only. Do not build a credential-cracking or geolocated unauthorized-access target catalog. | Pending design and implementation. |
-
 | 08 | SENSE/NET feedback: borderless BACK, distinct tool icons, remove all tile subtext, larger view navigation, remove meaningless sector-opened dialogue and redundant mute control. | Implemented: header opens full-width view selector; distinct icons and no descriptions; plain BACK; useful Dixie messages retained without redundant controls. Build/hardware verification pending. |
-
 | 09 | Eliminate blinking during live tool refresh. | Implemented small off-screen strip compositor with unchanged-pixel skipping; low-memory direct-render fallback. Build, display and BLE coexistence validation pending. |
-
 | 10 | GRID RUNNER unified tall data/config panel, gear in former GPS location, header GPS and C5 link indicators, page arrows. | Implemented: tall panel, nine data views, three inline config pages, gear toggle, header GPS/C5 status to the left of right-aligned uptime, direct DATA VAULT and web enable. Changed-row refresh. Build/hardware verification pending; legacy layout-lab preview does not yet model the inline panel. |
-
 | 11 | Restore dynamic operator // deck identity in GRID RUNNER header, with GPS and C5 icons left of uptime and right-packed footer. | Implemented; compile/display verification pending. |
-
-| 12 | Subtle animation of Case's existing mood artwork without changing mood triggers or HUD layout. | Active portrait-only UI enhancement; prior validation and functional backlog retained. |
+| 12 | Subtle animation of Case's existing mood artwork without changing mood triggers or HUD layout. | Implemented pose-specific micro-motion, original awake/upload frames, scanline delta rendering, extended mood test; compile and visual validation pending. Existing mood triggers and grin/LED timing retained. |
 
 Do not erase SD/NVS or regenerate existing local C5 keys during ordinary updates. No change is marked hardware-tested without a real test result. Group deployments where practical, but do not skip validation blockers.
