@@ -954,12 +954,12 @@ void setup() {
 // Presentation-only test sequences: never modify radio counters or storage records.
 struct UiTestStep { const char* face; const char* message; uint32_t ms; int8_t overlay; };
 static const UiTestStep moodTests[]={
- {"awake","TEST // AWAKE",3000,-1},{"awake_2","TEST // AWAKE 2",3000,-1},
+ {"awake","TEST // AWAKE",6500,-1},{"awake_2","TEST // AWAKE 2",6500,-1},
  {"grin","New run on the grid.",3500,-1},{"happy","TEST // HAPPY",3000,-1},
  {"look_l","TEST // LOOK LEFT",3000,-1},{"look_r","TEST // LOOK RIGHT",3000,-1},
- {"sleep","TEST // SLEEP",3000,-1},{"angry","TEST // ANGRY",3000,-1},
- {"bored","TEST // BORED",3000,-1},{"sad","TEST // SAD",3000,-1},
- {"lonely","TEST // LONELY",3000,-1},{"broken","TEST // BROKEN",3000,-1},
+ {"sleep","TEST // SLEEP",4500,-1},{"angry","TEST // ANGRY",3000,-1},
+ {"bored","TEST // BORED",6500,-1},{"sad","TEST // SAD",4500,-1},
+ {"lonely","TEST // LONELY",6500,-1},{"broken","TEST // BROKEN",4500,-1},
  {"upload","TEST // UPLOAD",2000,-1},{"upload1","TEST // UPLOAD 1",2000,-1},
  {"upload2","TEST // UPLOAD 2",2000,-1},{"ice","TEST // ICE",3000,-1}};
 static const UiTestStep dialogueTests[]={
