@@ -435,11 +435,10 @@ static void drawGridGear(){
   const int8_t d[][2]={{0,-1},{1,-1},{1,0},{1,1},{0,1},{-1,1},{-1,0},{-1,-1}};
   for(auto &v:d)tft.drawLine(x+v[0]*5,y+v[1]*5,x+v[0]*8,y+v[1]*8,c);
 }
-static void panelArrows(uint8_t index,uint8_t count,const char* label){
+static void panelArrows(const char* label){
   tft.drawFastHLine(132,176,173,C_DIM);
   tft.setTextColor(C_FG,C_BG);tft.drawCentreString("<",150,181,2);tft.drawCentreString(">",288,181,2);
-  char b[35];snprintf(b,sizeof(b),"%s %u/%u",label,index+1,count);
-  tft.drawCentreString(b,219,185,1);
+  tft.drawCentreString(label,219,185,1);
 }
 static void panelAction(uint8_t row,const char* key,const char* value,uint16_t c=C_FG){
   // 28px high touch targets for system actions.
@@ -468,8 +467,7 @@ static void renderGridPanel(){
     memset(panelRows,0,sizeof(panelRows));
     tft.setTextColor(C_FG,C_BG);tft.drawString(gridConfig?"SYS // CONFIG":titles[gridPage],136,36,2);
     drawGridGear();
-    panelArrows(gridConfig?configPage:gridPage,gridConfig?CONFIG_PAGES:GRID_PAGES,
-      gridConfig?(configPage==0?"RADIO":configPage==1?"SYSTEM":"DECK"):"DATA");
+    panelArrows(gridConfig?(configPage==0?"RADIO":configPage==1?"SYSTEM":"DECK"):"DATA");
   }
   const auto run=FGWardrive::status();const auto db=FGAPDB::status();
   const auto sd=FGStorage::snapshot();const auto c5=FGDualCore::status();
