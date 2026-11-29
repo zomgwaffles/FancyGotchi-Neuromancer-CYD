@@ -452,7 +452,7 @@ static void renderGridPanel(){
     tft.setTextColor(C_FG,C_BG);tft.drawString(gridConfig?"SYS // CONFIG":titles[gridPage],136,36,2);
     drawGridGear();
     panelArrows(gridConfig?configPage:gridPage,gridConfig?CONFIG_PAGES:GRID_PAGES,
-      gridConfig?(configPage==0?"RADIO":configPage==1?"SYSTEM":"DECK/DATA"):"DATA");
+      gridConfig?(configPage==0?"RADIO":configPage==1?"SYSTEM":"DECK"):"DATA");
   }
   const auto run=FGWardrive::status();const auto db=FGAPDB::status();
   const auto sd=FGStorage::snapshot();const auto c5=FGDualCore::status();
