@@ -16,7 +16,7 @@
     {
       "id": "header.uptime.label",
       "text": "UP-TIME",
-      "x": 258,
+      "x": 307,
       "y": 7,
       "size": 1,
       "color": "#e13fff",
@@ -26,7 +26,7 @@
     {
       "id": "header.uptime.value",
       "text": "00:12:48",
-      "x": 258,
+      "x": 307,
       "y": 17,
       "size": 1,
       "color": "#39ff79",
@@ -847,7 +847,7 @@
     }
   ],
   "gpsIcon": {
-    "x": 265,
+    "x": 207,
     "y": 9
   },
   "plugin": "RADIO",
