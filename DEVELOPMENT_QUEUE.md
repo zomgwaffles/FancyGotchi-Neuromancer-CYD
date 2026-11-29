@@ -16,6 +16,6 @@ New feedback is appended here. Do not drop or silently replace a pending item. F
 
 | 09 | Eliminate blinking during live tool refresh. | Implemented small off-screen strip compositor with unchanged-pixel skipping; low-memory direct-render fallback. Build, display and BLE coexistence validation pending. |
 
-| 10 | GRID RUNNER unified tall data/config panel, gear in former GPS location, header GPS and C5 link indicators, page arrows. | Active HUD correction; prior pending work retained. |
+| 10 | GRID RUNNER unified tall data/config panel, gear in former GPS location, header GPS and C5 link indicators, page arrows. | Implemented: tall panel, nine data views, three inline config pages, gear toggle, header GPS/C5 status, direct DATA VAULT and web enable. Changed-row refresh. Build/hardware verification pending; legacy layout-lab preview does not yet model the inline panel. |
 
 Do not erase SD/NVS or regenerate existing local C5 keys during ordinary updates. No change is marked hardware-tested without a real test result. Group deployments where practical, but do not skip validation blockers.
