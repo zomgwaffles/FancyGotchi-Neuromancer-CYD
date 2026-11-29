@@ -261,7 +261,11 @@ static void renderFrame() {
   resetLayoutText();
   char identity[48];
   snprintf(identity,sizeof(identity),"%s // %s",FGDeck::operatorName(),FGDeck::name());
-  drawLayoutText(LT_main_title,identity,215);
+  drawLayoutText(LT_main_title,identity,178);
+  // Visible entry to Boot Manager; the entire header accepts a tap or hold.
+  tft.setTextSize(1);tft.setTextDatum(TL_DATUM);
+  tft.drawRect(192,5,58,20,C_MAGENTA);
+  tft.setTextColor(C_FG,C_BG);tft.drawCentreString("MODES",221,11,1);
   drawUptime(true);
   drawLayoutText(LT_operator_title);
   drawLayoutText(LT_rf_title);
@@ -1446,8 +1450,9 @@ static bool standaloneUI(FGTouch::Action action){
     if(terminalTransition(windowPage(toolPage)))return true;
   }
   if(!toolPage){
-    if(point && action==FGTouch::Action::Hold && y<30 && !FGPlugins::inSettings() && !FGKeyboard::active()){
+    if(point && (action==FGTouch::Action::Tap || action==FGTouch::Action::Hold || action==FGTouch::Action::LongHold) && y<=LD_header_magenta+3 && !FGPlugins::inSettings() && !FGKeyboard::active()){
       if(FGWardrive::status().logging){FGWardrive::notifyWebBlocked();return false;}
+      Serial.printf("[MODES] opening from header action=%u x=%d y=%d\n",(unsigned)action,x,y);
       toolPage=1;paintedTool=255;modeError=nullptr;FGWardrive::setStandaloneTools(true);
     }else return false;
   }else if(point && action==FGTouch::Action::Tap){
