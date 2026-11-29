@@ -1053,7 +1053,7 @@ static bool presentGpsWarning(){
   return false;
 }
 // Standalone tool shell: no persistence or active session in NETRUNNER.
-static uint8_t toolPage=0; // 0=GRID HUD, 1=mode selector, 2=tools, 3..7=modules
+static uint8_t toolPage=0; // 0=GRID RUNNER, 2=SENSE/NET launcher, other IDs=tools
 static uint8_t paintedTool=255;
 static uint8_t detailPage=0,detailOwner=0;
 static FGAccessPoint surveyAP[24];
@@ -1063,7 +1063,7 @@ static bool surveyFrozen=false;
 static uint32_t reconStarted=0,reconFrames=0,reconBeacons=0,reconDrops=0,reconElapsed=0;
 static bool reconRunning=false;
 static FGSnapshot reconEnd;
-static const uint8_t programs[9]={3,9,4,17,6,11,10,8,12};
+static const uint8_t programs[10]={15,4,3,9,17,6,11,10,8,12};
 static uint8_t windowPage(uint8_t p){switch(p){case 5:return 3;case 7:case 14:return 9;case 13:return 12;default:return p;}}
 static uint8_t groupTabs(uint8_t p){switch(windowPage(p)){case 3:case 12:return 2;case 9:return 3;default:return 1;}}
 static uint8_t groupIndex(uint8_t p){switch(p){case 5:case 7:case 13:return 1;case 14:return 2;default:return 0;}}
@@ -1119,15 +1119,13 @@ static void owTick(){
   owAlerts=rf.alerts;owGps=gps;owSd=present;owFault=fault;owRadio=radio;owNode=linked;owLow=low;
 }
 static bool detailDirty=false;
-static bool toolOffline=false;
 static uint8_t spectrumChannel=0;
 static uint8_t toolSignalChannel=0;
-static const char* modeError=nullptr;
 static uint32_t toolPaintAt=0;
 // Nonblocking terminal compositor. No sprite allocation or radio/SD changes.
 static uint8_t terminalShown=0, terminalTarget=0, terminalFrame=255;
 static uint32_t terminalStarted=0;
-static const char* const terminalNames[]={"GRID RUNNER","DECK // BOOT CONTROL","SENSE/NET","RF INTEL","ICE WATCH","RF INTEL","GEO INTEL","NET INTEL","DUAL CORE","NET INTEL","DATA VAULT","RECON","DECK CONTROL","DECK CONTROL","NET INTEL","BLACK ICE // OVERWATCH","GHOST SIGNAL","DIXIE // ROM CONSTRUCT"};
+static const char* const terminalNames[]={"GRID RUNNER","","SENSE/NET","RF INTEL","ICE WATCH","RF INTEL","GEO INTEL","NET INTEL","DUAL CORE","NET INTEL","DATA VAULT","RECON","DECK CONTROL","DECK CONTROL","NET INTEL","BLACK ICE // OVERWATCH","GHOST SIGNAL","DIXIE // ROM CONSTRUCT"};
 static bool terminalTransition(uint8_t target){
   if(terminalTarget!=target){
     terminalTarget=target;terminalStarted=millis();terminalFrame=255;
@@ -1234,26 +1232,18 @@ static void senseNetGlyph(int x,int y,uint8_t i,uint16_t color){
   tft.drawLine(x+8,y,x+8,y+14,color);
   if(i==3)tft.drawFastHLine(x+3,y+7,11,color);
 }
+// Ten direct-access tools, two columns, five rows.
+static constexpr int menuX=10, menuY=42, menuStepX=151, menuStepY=33, menuW=148, menuH=31;
 static void senseNetSector(int x,int y,uint8_t i,const char* name,const char* desc,uint16_t color,bool pending){
   const uint16_t panel=0x0862;
-  tft.fillRect(x,y,98,51,panel);
-  tft.drawRect(x,y,98,51,C_DIM);
-  tft.drawFastHLine(x,y,20,color);tft.drawFastVLine(x,y,9,color);
-  tft.drawFastHLine(x+78,y+50,20,color);tft.drawFastVLine(x+97,y+42,9,color);
-  char id[16];snprintf(id,sizeof(id),"S%02u %s",i+1,pending?"LOCKED":"LOCAL");
-  tft.setTextColor(color,panel);tft.drawString(id,x+6,y+5,1);
-  senseNetGlyph(x+76,y+4,i,color);
-  tft.setTextColor(pending?C_DIM:C_WHITE,panel);tft.drawString(name,x+6,y+21,1);
-  tft.setTextColor(color,panel);tft.drawString(desc,x+6,y+37,1);
-}
-static void bootEntry(int y,const char* code,const char* name,const char* desc,uint16_t accent){
-  const uint16_t panel=0x0862;
-  tft.fillRect(12,y,296,32,panel);tft.drawRect(12,y,296,32,C_DIM);
-  tft.fillRect(12,y,3,32,accent);
-  tft.setTextColor(accent,panel);tft.drawString(code,21,y+5,1);
-  tft.setTextColor(C_WHITE,panel);tft.drawString(name,49,y+2,2);
-  tft.setTextColor(accent,panel);tft.drawString(desc,49,y+21,1);
-  tft.drawString(">",294,y+13,1);
+  tft.fillRect(x,y,menuW,menuH,panel);
+  tft.drawRect(x,y,menuW,menuH,C_DIM);
+  tft.drawFastVLine(x,y,menuH,color);
+  tft.drawFastHLine(x,y,20,color);
+  tft.setTextColor(pending?C_DIM:C_WHITE,panel);
+  tft.drawString(name,x+6,y+5,1);
+  tft.setTextColor(color,panel);tft.drawString(desc,x+6,y+19,1);
+  (void)i;
 }
 // ROM construct: original low-resolution CRT portrait; no bitmap or heap allocation.
 static uint8_t dixieTopic=0;
@@ -1413,8 +1403,8 @@ static void detailRows(){
 }
 static void closeToolShell(){
   if(FGWeb::active())FGWeb::stop();
-  if(toolOffline && !FGCore::setOffline(false)){modeError="RADIO RESTART FAILED";paintedTool=255;return;}
-  toolOffline=false;toolPage=0;paintedTool=255;FGWardrive::setStandaloneTools(false);
+  reconRunning=false;
+  toolPage=0;paintedTool=255;detailOwner=0;detailPage=0;FGWardrive::setStandaloneTools(false);
   // Restore GRID HUD only after the close animation finishes.
 }
 static bool standaloneUI(FGTouch::Action action){
@@ -1428,33 +1418,23 @@ static bool standaloneUI(FGTouch::Action action){
   if(terminalFrame!=255 && terminalTarget==windowPage(toolPage)){
     if(terminalTransition(windowPage(toolPage)))return true;
   }
+  // Only the first Hold event switches modes; LongHold from the same
+  // continuous press must not immediately switch back.
   if(!toolPage){
-    if(point && (action==FGTouch::Action::Hold || action==FGTouch::Action::LongHold) && y<=LD_header_magenta+5 && !FGPlugins::inSettings() && !FGKeyboard::active()){
+    if(point && action==FGTouch::Action::Hold && y<=LD_header_magenta+5 && !FGPlugins::inSettings() && !FGKeyboard::active()){
       if(FGWardrive::status().logging){FGWardrive::notifyWebBlocked();return false;}
-      Serial.printf("[MODES] opening from header action=%u x=%d y=%d\n",(unsigned)action,x,y);
-      toolPage=1;paintedTool=255;modeError=nullptr;FGWardrive::setStandaloneTools(true);
+      if(FGWeb::active())FGWeb::stop();
+      FGWardrive::setStandaloneTools(true);
+      toolPage=2;paintedTool=255;detailOwner=0;detailPage=0;
+      Serial.println("[MODE] NET RUNNER");
     }else return false;
+  }else if(point && action==FGTouch::Action::Hold && y<35){
+    closeToolShell();Serial.println("[MODE] GRID RUNNER");
   }else if(point && action==FGTouch::Action::Tap){
-    if(toolPage!=1 && y>=4 && y<35 && x>=248 && x<312){
+    if(y>=4 && y<35 && x>=248 && x<312){
       if(toolPage==11)reconRunning=false;
-      if(toolPage==2||toolPage==15)toolPage=1;
+      if(toolPage==2){closeToolShell();Serial.println("[MODE] GRID RUNNER");}
       else toolPage=2;
-    }else if(toolPage==1){
-      modeError=nullptr;paintedTool=255;
-      if(y>=42 && y<74){closeToolShell();}
-      else if((y>=77 && y<109)||(y>=112 && y<144)){
-        if(FGWeb::active())FGWeb::stop();
-        if(toolOffline && !FGCore::setOffline(false)){modeError="RADIO RESTART FAILED";}
-        else {toolOffline=false;toolPage=y<109?2:15;}
-      }else if(y>=147 && y<179){
-        if(FGWeb::active())FGWeb::stop();
-        else if(toolOffline && !FGCore::setOffline(false))modeError="RADIO RESTART FAILED";
-        else {toolOffline=false;if(!FGWeb::start())modeError="COMMAND LINK FAILED";}
-      }else if(y>=182 && y<214){
-        if(FGWeb::active())FGWeb::stop();
-        if(FGCore::setOffline(!toolOffline))toolOffline=!toolOffline;
-        else modeError="RADIO MODE FAILED";
-      }
     }else if(toolPage==2 && y>=210 && y<235){
       if(x>=12 && x<308){matrixBrief();matrixFooter();}
     }else if(groupTabs(toolPage)>1 && y>=19 && y<35 && x>=12 && x<240){
@@ -1509,15 +1489,16 @@ static bool standaloneUI(FGTouch::Action action){
     }else if(detailPage==0 && toolPage==5 && y>=174 && y<205){toolSignalChannel=(toolSignalChannel+1)%12;paintedTool=255;
     }else if(detailPage==0 && toolPage==8 && x>=12 && x<308 && y>=180 && y<205){
       FGDualCore::setAutoEnabled(!FGDualCore::autoEnabled());detailDirty=true;
-    }else if(toolPage==2 && y>=42 && y<210 && x>=10 && x<310){
-      const int col=(x-10)/101,row=(y-42)/56;
-      if(row<3 && col<3 && x<10+101*col+98 && y<42+56*row+51){
-        const uint8_t target=programs[row*3+col];
-        if(target!=16){
-          matrixVisited|=1U<<(row*3+col);
-          matrixMessage="DIXIE // Sector opened locally.";matrixMessageColor=C_FG;
-          toolPage=target;if(toolPage==17)dixieTopic=0;if(toolPage==9){surveyFrozen=false;surveyCount=0;}if(toolPage==10){fileOffset=0;FGFiles::refresh();}
-        }else{matrixMessage="DIXIE // Module not installed.";matrixMessageColor=C_AMBER;matrixFooter();}
+    }else if(toolPage==2 && y>=menuY && y<menuY+5*menuStepY && x>=menuX && x<menuX+2*menuStepX){
+      const int col=(x-menuX)/menuStepX,row=(y-menuY)/menuStepY;
+      if(row<5 && col<2 && x<menuX+col*menuStepX+menuW && y<menuY+row*menuStepY+menuH){
+        const uint8_t target=programs[row*2+col];
+        matrixVisited|=1U<<(row*2+col);
+        matrixMessage="DIXIE // Sector opened locally.";matrixMessageColor=C_FG;
+        toolPage=target;detailPage=0;detailOwner=0;
+        if(toolPage==17)dixieTopic=0;
+        if(toolPage==9){surveyFrozen=false;surveyCount=0;}
+        if(toolPage==10){fileOffset=0;FGFiles::refresh();}
       }
     }
   }
@@ -1526,7 +1507,6 @@ static bool standaloneUI(FGTouch::Action action){
   if(detailOwner!=toolPage){detailOwner=toolPage;detailPage=0;detailDirty=true;}
   const uint32_t now=millis();
   if(!detailDirty && paintedTool==toolPage){
-    if(toolPage==1)return true;
     if(now-toolPaintAt<1000)return true;
     if(toolPage==2){matrixFooter();toolPaintAt=now;return true;}
   }
@@ -1545,7 +1525,7 @@ static bool standaloneUI(FGTouch::Action action){
       tft.drawString(title,12,4,2);
     }else tft.drawString(terminalNames[windowPage(toolPage)],12,4,2);
     tft.setTextColor(C_WHITE,panel);
-    const char* tags[]={"","DECK // BOOT CONTROL","ONO-SENDAI // LOCAL SIM / PASSIVE","RF // CHANNEL TELEMETRY","RF // ANOMALY MONITOR","RF // SIGNAL TELEMETRY","GPS // RECEIVER STATUS","INTEL // LOCAL DATABASE","BLE // REMOTE NODE","RF // VOLATILE SURVEY","SD // READ ONLY","RF // SESSION COUNTERS","DECK // CONFIGURATION","NETWORK // LOCAL STATUS","AUDIT // PASSIVE REVIEW","AUTONOMOUS // PASSIVE MONITOR","BLE // PENDING","LOCAL ROM // DIAGNOSTIC CONSTRUCT"};
+    const char* tags[]={"","","ONO-SENDAI // LOCAL SIM / PASSIVE","RF // CHANNEL TELEMETRY","RF // ANOMALY MONITOR","RF // SIGNAL TELEMETRY","GPS // RECEIVER STATUS","INTEL // LOCAL DATABASE","BLE // REMOTE NODE","RF // VOLATILE SURVEY","SD // READ ONLY","RF // SESSION COUNTERS","DECK // CONFIGURATION","NETWORK // LOCAL STATUS","AUDIT // PASSIVE REVIEW","AUTONOMOUS // PASSIVE MONITOR","BLE // PENDING","LOCAL ROM // DIAGNOSTIC CONSTRUCT"};
     if(groupTabs(toolPage)>1){
       const int count=groupTabs(toolPage),w=228/count;
       for(int i=0;i<count;++i){
@@ -1557,28 +1537,20 @@ static bool standaloneUI(FGTouch::Action action){
         tft.drawCentreString(groupTabLabel(toolPage,i),x+(w-3)/2,23,1);
       }
     }else if(toolPage==2)tft.drawString("NET RUNNER // LOCAL TOOLS",12,24,1);
-    else if(toolPage!=1)tft.drawString(tags[toolPage],12,24,1);
-    if(toolPage!=1)toolButton(248,5,64,28,toolPage==2?"< BACK":toolPage==15?"MODES":"BACK",C_FG);
+    else tft.drawString(tags[toolPage],12,24,1);
+    toolButton(248,5,64,28,"< BACK",C_FG);
     tft.drawFastHLine(8,35,304,accent);
     tft.drawFastHLine(3,3,18,accent);tft.drawFastVLine(3,3,12,accent);
     tft.drawFastHLine(299,236,18,accent);tft.drawFastVLine(316,225,12,accent);
   }
   if(toolPage==17&&!full){tft.fillRect(128,38,184,114,C_BG);tft.fillRect(8,152,304,83,C_BG);}
   else tft.fillRect(8,38,304,193,C_BG);
-  if(toolPage==1){
-    bootEntry(42,"01","GRID RUNNER","GPS / WARDRIVE / LOCAL DATABASE",C_FG);
-    bootEntry(77,"02","NET RUNNER","SENSE/NET // LOCAL TOOLS",C_MAGENTA);
-    bootEntry(112,"03","BLACK ICE // OVERWATCH","AUTONOMOUS PASSIVE MONITOR",C_AMBER);
-    bootEntry(147,"04",FGWeb::active()?"STOP COMMAND LINK":"START COMMAND LINK",FGWeb::active()?"WEB MANAGEMENT // ONLINE":"WEB MANAGEMENT // OFFLINE",C_FG);
-    bootEntry(182,"05",toolOffline?"ENABLE RADIO":"DISABLE RADIO",toolOffline?"PASSIVE MONITOR // DISABLED":"PASSIVE MONITOR // ENABLED",C_WHITE);
-    tft.setTextColor(modeError?C_RED:C_WHITE,C_BG);tft.drawCentreString(modeError?modeError:FGWeb::active()?"192.168.4.1 // WIFI GRID-RUNNER":"SELECT OPERATING MODE",160,220,1);
-  }else if(toolPage==2){
-    const char* desc[]={"Spectrum / RSSI","APs / DB / audit","RF alerts","ROM diagnostics","GPS status","Timed survey","SD files","C5 surveys","Radio / display"};
-    for(uint8_t i=0;i<9;++i){
-      const uint8_t p=programs[i];const int x=10+101*(i%3),y=42+56*(i/3);
-      const uint16_t color=p==16?C_DIM:terminalAccent(p);
+  if(toolPage==2){
+    const char* desc[]={"Autonomous monitor","RF alerts","Spectrum / RSSI","APs / DB / audit","ROM diagnostics","GPS status","Timed survey","SD files","C5 surveys","Radio / display"};
+    for(uint8_t i=0;i<10;++i){
+      const uint8_t p=programs[i];const int x=menuX+menuStepX*(i%2),y=menuY+menuStepY*(i/2);
       const char* name=p==17?"DIXIE ROM":terminalNames[p];
-      senseNetSector(x,y,i,name,desc[i],color,p==16);
+      senseNetSector(x,y,i,name,desc[i],terminalAccent(p),false);
     }
     matrixFooter();
   }else if(detailPage && toolPage<=8){
@@ -1829,7 +1801,7 @@ void loop() {
   }
   if(presentGpsWarning()){paintedTool=255;delay(20);return;}
   if(touchCalibrationUI(action)){delay(20);return;}
-  FGDualCore::maintain(!toolOffline && !FGCore::offline() && !FGWeb::active());
+  FGDualCore::maintain(!FGCore::offline() && !FGWeb::active());
   if(!FGIntrusion::active() && standaloneUI(action)){delay(20);return;}
   pollFaultAlerts(!FGPlugins::inSettings() && !FGKeyboard::active()
 #ifdef FG_UI_TEST
