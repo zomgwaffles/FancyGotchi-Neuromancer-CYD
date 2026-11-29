@@ -261,7 +261,7 @@ static void drawUptime(bool force=false) {
 static void renderFrame() {
   drawLayoutChrome();
   resetLayoutText();
-  drawLayoutText(LT_main_title,"GRID RUNNER",215);
+  drawLayoutText(LT_main_title,"GRID RUNNER",193);
   drawUptime(true);
   drawLayoutText(LT_operator_title);
   displayedGridPage=255;displayedGpsState=-1;displayedC5State=-1;
@@ -614,10 +614,10 @@ static void renderChanged() {
   const auto link=FGDualCore::status();
   const int c5State=!FGDualCore::autoEnabled()?0:link.verified?3:link.enabled?2:1;
   if(displayedC5State!=c5State){
-    tft.fillRect(289,7,21,17,C_BG);
+    tft.fillRect(231,7,21,17,C_BG);
     const uint16_t c=c5State==3?C_GREEN:c5State==2?C_AMBER:c5State==1?C_RED:C_DIM;
-    tft.drawRoundRect(290,10,10,7,2,c);tft.drawRoundRect(299,14,10,7,2,c);
-    tft.drawLine(297,16,302,14,c);
+    tft.drawRoundRect(232,10,10,7,2,c);tft.drawRoundRect(241,14,10,7,2,c);
+    tft.drawLine(239,16,244,14,c);
     displayedC5State=c5State;
   }
   // The button keeps its live touch action even if its text is hidden.
