@@ -195,11 +195,11 @@ static void notifyCompletedCapture(bool diagnostic, const char* ap) {
     FGIntrusion::verifiedCapture(ap);
   }
 }
-static bool faceVariant = false;
-static bool displayedFaceVariant = false;
+
+
 static char displayedDeck[21] = {};
 static char displayedOperator[21] = {};
-static uint32_t lastFaceVariantAt = 0;
+
 
 // Individual text elements are compiled directly from the editable layout JSON.
 struct LayoutPaintCache {
@@ -547,6 +547,96 @@ static void renderGridPanel(){
   }
 }
 
+// Case animation: pose selection and tiny pixel-space motion only.
+// The behavior engine remains the sole owner of mood and event timing.
+struct CasePose {
+  size_t art;
+  int8_t nod=0,lean=0,tear=0;
+  uint8_t tearY=0;
+};
+static CasePose casePose(size_t mood,uint32_t age){
+  CasePose p{};p.art=mood;
+  const char* name=NEURO_ART[mood].name;
+  if(!strcmp(name,"awake")||!strcmp(name,"awake_2")){
+    const uint32_t t=age%6200;
+    if(t>=2800&&t<4700)p.art=faceByName("awake_2",mood);
+    p.nod=(t>=1200&&t<2100)||(t>=4400&&t<5100)?1:0;
+  }else if(!strcmp(name,"happy")){
+    const uint32_t t=age%2200;p.nod=t>=120&&t<460?-1:0;
+  }else if(!strcmp(name,"grin")){
+    // Preserve the original red inverse/LED cadence.
+    p.nod=0;
+  }else if(!strcmp(name,"look_l")||!strcmp(name,"look_r")){
+    p.lean=age>=140&&age<540?(!strcmp(name,"look_l")?-1:1):0;
+  }else if(!strcmp(name,"sleep")){
+    const uint32_t t=age%3200;p.nod=t>=800&&t<2100?1:0;
+  }else if(!strcmp(name,"bored")){
+    const uint32_t t=age%5300;p.nod=t>=1900&&t<2800?1:0;
+  }else if(!strcmp(name,"sad")){
+    const uint32_t t=age%4300;p.nod=t>=700&&t<2500?1:0;
+  }else if(!strcmp(name,"lonely")){
+    const uint32_t t=age%6100;p.lean=t>=1400&&t<2300?-1:t>=3800&&t<4600?1:0;
+  }else if(!strcmp(name,"angry")){
+    const uint32_t t=age%2700;p.nod=t>=180&&t<430?-1:0;
+  }else if(!strcmp(name,"broken")){
+    const uint32_t t=age%3900;
+    if(t>=900&&t<1060){p.tear=2;p.tearY=19;}
+    else if(t>=1240&&t<1380){p.tear=-1;p.tearY=28;}
+  }else if(!strncmp(name,"upload",6)){
+    const char* frames[]={"upload","upload1","upload2","upload1"};
+    p.art=faceByName(frames[(age/400)%4],mood);
+  }else if(!strcmp(name,"ice")){
+    const uint32_t t=age%2400;if(t>=1000&&t<1150){p.tear=1;p.tearY=24;}
+  }
+  return p;
+}
+static void renderCase(bool inverse){
+  constexpr int w=77,h=80,rowBytes=(w+7)/8;
+  static uint8_t previous[h][rowBytes]={};
+  static size_t mood=SIZE_MAX;
+  static uint32_t moodAt=0;
+  static CasePose last{};
+  static bool valid=false;
+  const uint32_t now=millis();
+  if(mood!=currentFace){mood=currentFace;moodAt=now;}
+  const CasePose p=casePose(mood,now-moodAt);
+  const bool force=!valid||displayedFace==SIZE_MAX;
+  const bool paletteChanged=displayedGrinInverse!=inverse;
+  if(!force&&!paletteChanged&&displayedFace==mood&&last.art==p.art&&
+     last.nod==p.nod&&last.lean==p.lean&&last.tear==p.tear&&last.tearY==p.tearY)return;
+  const NeuromancerArt& art=NEURO_ART[p.art];
+  // Compose complete scanlines, then transfer only changed lines; there is
+  // no separate clear/paint pass and no dynamic allocation or delay.
+  uint16_t pixels[w];
+  const bool oldSwap=tft.getSwapBytes();
+  tft.setSwapBytes(true);
+  for(int y=0;y<h;++y){
+    uint8_t packed[rowBytes]={};
+    // Shift only the upper pose, settling back to the original shoulders.
+    int sy=y-(y<46?p.nod:0);
+    if(y==46&&p.nod<0)sy=y+1;
+    for(int x=0;x<w;++x){
+      int sx=x-(y<46?p.lean:0);
+      if(p.tear&&y>=p.tearY&&y<p.tearY+3)sx-=p.tear;
+      bool on=false;
+      if(sx>=0&&sx<art.w&&sy>=0&&sy<art.h){
+        const uint32_t pos=(uint32_t)sy*art.w+sx;
+        on=(pgm_read_byte(art.data+(pos>>3))&(0x80>>(pos&7)))!=0;
+      }
+      if(on)packed[x>>3]|=(uint8_t)(0x80>>(x&7));
+      pixels[x]=inverse&&x<art.w&&y<art.h?(on?C_BG:C_RED):(on?C_FG:C_BG);
+    }
+    if(force||paletteChanged||memcmp(previous[y],packed,rowBytes)!=0||
+       (inverse&&last.art!=p.art)){
+      tft.pushImage(L_PORTRAIT.x,L_PORTRAIT.y+y,w,1,pixels);
+      memcpy(previous[y],packed,rowBytes);
+    }
+  }
+  tft.setSwapBytes(oldSwap);
+  if(force&&L_PORTRAIT.h>h)tft.fillRect(L_PORTRAIT.x,L_PORTRAIT.y+h,w,L_PORTRAIT.h-h,C_BG);
+  displayedFace=mood;displayedGrinInverse=inverse;last=p;valid=true;
+}
+
 static void renderChanged() {
   if (FGKeyboard::active()) { FGKeyboard::draw(tft); return; }
   if (FGPlugins::inSettings()) { renderSettings(); return; }
@@ -563,27 +653,14 @@ static void renderChanged() {
     renderFrame();
   }
   drawUptime();
-  // Variants are source-accurate original portraits, when imported; swapping only
-  // while Case is awake keeps the character from staring motionless for hours.
-  const bool wantsVariant = NEURO_ART_COUNT && strcmp(NEURO_ART[currentFace].name,"awake")==0 && faceVariant && faceByName("awake_2",-1)>=0;
-  // Red inverse blinks for the first 3s only; keep the grin steady for 0.5s, then smile.
-  const bool grinActive = strcmp(NEURO_ART[currentFace].name,"grin")==0;
-  const bool grinInverse = grinActive && (
+  // Keep the established startup grin/LED timing while animating other moods.
+  const bool grinActive=strcmp(NEURO_ART[currentFace].name,"grin")==0;
+  const bool grinInverse=grinActive&&(
 #ifdef FG_UI_TEST
     testFace ? testGrinInverse :
 #endif
     FGBehavior::grinBlinkInverse());
-  if (displayedFace != currentFace || displayedFaceVariant != wantsVariant || displayedGrinInverse != grinInverse) {
-    // Case communicates mood through the original portrait alone.
-    // Preserve the reserved lower COMMS area as clean negative space.
-    // Clear the entire artwork footprint, not just the narrower layout frame.
-    // The red inverse previously left pixels at the right/bottom edges.
-    tft.fillRect(L_PORTRAIT.x,L_PORTRAIT.y,max(77,L_PORTRAIT.w),max(89,L_PORTRAIT.h),C_BG);
-    drawFace(NEURO_ART[wantsVariant ? (size_t)faceByName("awake_2") : currentFace],grinInverse);
-    displayedFace = currentFace;
-    displayedFaceVariant = wantsVariant;
-    displayedGrinInverse = grinInverse;
-  }
+  renderCase(grinInverse);
   char buf[48];
   // Page-specific live values; each statistic has an independent layout ID.
   renderGridPanel();
@@ -722,9 +799,6 @@ static void pollCore() {
   updateRedLED(now);
   updateBlueLED(now);
   FGBehavior::update(state, !FGIntrusion::active());
-  if ((uint32_t)(now-lastFaceVariantAt)>=30000UL) {
-    faceVariant=!faceVariant; lastFaceVariantAt=now;
-  }
   const char* behaviorFace=FGBehavior::face();
   const char* mood = (FGPlugins::moodsEnabled() || strcmp(behaviorFace,"grin")==0) ? behaviorFace : "awake";
   currentFace = faceByName(FGWardrive::status().suspended?"angry":mood);
