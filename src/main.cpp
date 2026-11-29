@@ -539,11 +539,13 @@ static void renderGridPanel(){
         if(full){tft.setTextColor(C_WHITE,C_BG);tft.drawCentreString(String(i+1),x+6,141,1);}
       }
       panelRow(6,"ICE WATCH",rf.paused?"FROZEN":rf.elapsedMs?"SAMPLED":"WAITING",C_AMBER);break;}
-    case 8:
-      panelRow(0,"C5",!FGDualCore::autoEnabled()?"OFF":!c5.keyReady?"NO KEY":survey.busy?"RX":survey.fresh?"READY":c5.verified?"WAIT AP":"SEARCH",survey.fresh?C_GREEN:C_AMBER);
+    case 8:{
+      using L=FGDualCore::LinkState;
+      const uint16_t linkColor=c5.link==L::Fault?C_RED:c5.link==L::Linked?C_GREEN:(c5.link==L::Off||c5.link==L::Paused)?C_DIM:C_AMBER;
+      panelRow(0,"C5",c5.link==L::Linked?(survey.busy?"RX":survey.fresh?"READY":c5.scanOk?"WAIT AP":c5.reason):c5.reason,linkColor);
       if(survey.fresh){panelNum(1,"2.4 GHz",survey.ap24);panelNum(2,"5 GHz",survey.ap5,0xB39F);panelNum(3,"RECEIVED",survey.count);panelNum(4,"AGE (s)",survey.ageMs/1000);}
-      else{panelRow(1,"2.4 GHz","--");panelRow(2,"5 GHz","--",0xB39F);panelRow(3,"RECEIVED","--");panelRow(4,"AGE (s)","--");}
-      panelNum(5,"TRANSFERS",survey.completed);panelNum(6,"ERRORS",survey.errors,C_AMBER);break;
+      else{panelRow(1,"2.4 GHz","--");panelRow(2,"5 GHz","--",0xB39F);panelRow(3,"RECEIVED","--");if(c5.retryMs)panelNum(4,"RETRY (s)",(c5.retryMs+999)/1000,C_AMBER);else panelRow(4,"AGE (s)","--");}
+      panelNum(5,"TRANSFERS",survey.completed);panelNum(6,"ERRORS",survey.errors,C_AMBER);break;}
   }
 }
 
@@ -693,7 +695,8 @@ static void renderChanged() {
     displayedGpsState = gpsState;
   }
   const auto link=FGDualCore::status();
-  const int c5State=!FGDualCore::autoEnabled()?0:link.verified?3:link.enabled?2:1;
+  using L=FGDualCore::LinkState;
+  const int c5State=link.link==L::Linked?3:link.link==L::Fault?1:link.link==L::Retrying?2:link.link==L::Connecting?((millis()/500)%2?2:4):0;
   if(displayedC5State!=c5State){
     tft.fillRect(231,7,21,17,C_BG);
     const uint16_t c=c5State==3?C_GREEN:c5State==2?C_AMBER:c5State==1?C_RED:C_DIM;
@@ -1056,6 +1059,8 @@ static void tickUiTest(){
 }
 static void uiTestCommand(const char* cmd){
   if(!strcmp(cmd,"c5 survey")){
+    const auto link=FGDualCore::status();
+    Serial.printf("[DUAL] status=%s retry=%lu ms receiver=%u verified=%u key=%u\n",link.reason,(unsigned long)link.retryMs,link.enabled,link.verified,link.keyReady);
     const auto s=FGDualCore::surveyStatus();
     Serial.printf("[C5 AP] fresh=%u busy=%u epoch=%lu seq=%lu records=%u 2G=%u 5G=%u age=%lu ms duration=%lu ms completed=%lu errors=%lu truncated=%u\n",
       s.fresh,s.busy,(unsigned long)s.epoch,(unsigned long)s.seq,s.count,s.ap24,s.ap5,(unsigned long)s.ageMs,(unsigned long)s.durationMs,(unsigned long)s.completed,(unsigned long)s.errors,s.truncated);
