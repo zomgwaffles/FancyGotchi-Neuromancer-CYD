@@ -571,7 +571,7 @@ static void renderGridPanel(){
 // The behavior engine remains the sole owner of mood and event timing.
 struct CasePose {
   size_t art;
-  int8_t nod=0,lean=0,tear=0;
+  int8_t nod=0,lean=0,tear=0,breath=0;
   uint8_t tearY=0;
 };
 static CasePose casePose(size_t mood,uint32_t age){
@@ -581,19 +581,25 @@ static CasePose casePose(size_t mood,uint32_t age){
     const uint32_t t=age%6200;
     if(t>=2800&&t<4700)p.art=faceByName("awake_2",mood);
     p.nod=(t>=1200&&t<2100)||(t>=4400&&t<5100)?1:0;
+    p.breath=(t>=800&&t<2300)||(t>=3900&&t<5300)?1:0;
   }else if(!strcmp(name,"happy")){
     const uint32_t t=age%2200;p.nod=t>=120&&t<460?-1:0;
+    p.breath=t>=140&&t<650?1:0;
   }else if(!strcmp(name,"grin")){
     // Preserve the original red inverse/LED cadence.
     p.nod=0;
   }else if(!strcmp(name,"look_l")||!strcmp(name,"look_r")){
     p.lean=age>=140&&age<540?(!strcmp(name,"look_l")?-1:1):0;
   }else if(!strcmp(name,"sleep")){
-    const uint32_t t=age%3200;p.nod=t>=800&&t<2100?1:0;
+    const uint32_t t=age%4000;
+    p.nod=t>=1100&&t<2500?1:0;
+    p.breath=t>=650&&t<3000?1:0;
   }else if(!strcmp(name,"bored")){
     const uint32_t t=age%5300;p.nod=t>=1900&&t<2800?1:0;
+    p.breath=t>=1500&&t<3100?1:0;
   }else if(!strcmp(name,"sad")){
     const uint32_t t=age%4300;p.nod=t>=700&&t<2500?1:0;
+    p.breath=t>=1000&&t<2900?1:0;
   }else if(!strcmp(name,"lonely")){
     const uint32_t t=age%6100;p.lean=t>=1400&&t<2300?-1:t>=3800&&t<4600?1:0;
   }else if(!strcmp(name,"angry")){
@@ -623,18 +629,19 @@ static void renderCase(bool inverse){
   const bool force=!valid||displayedFace==SIZE_MAX;
   const bool paletteChanged=displayedGrinInverse!=inverse;
   if(!force&&!paletteChanged&&displayedFace==mood&&last.art==p.art&&
-     last.nod==p.nod&&last.lean==p.lean&&last.tear==p.tear&&last.tearY==p.tearY)return;
+     last.nod==p.nod&&last.lean==p.lean&&last.tear==p.tear&&last.tearY==p.tearY&&last.breath==p.breath)return;
   const NeuromancerArt& art=NEURO_ART[p.art];
   // Compose complete scanlines, then transfer only changed lines; there is
   // no separate clear/paint pass and no dynamic allocation or delay.
   uint16_t pixels[w];
   const bool oldSwap=tft.getSwapBytes();
   tft.setSwapBytes(true);
+  tft.startWrite();
   for(int y=0;y<h;++y){
     uint8_t packed[rowBytes]={};
-    // Shift only the upper pose, settling back to the original shoulders.
-    int sy=y-(y<46?p.nod:0);
-    if(y==46&&p.nod<0)sy=y+1;
+    // Move head and chest separately; retain the base and portrait footprint.
+    // Choose source rows in increasing order (a row may repeat or be skipped).
+    const int sy=y-(y<46?p.nod:(y>=48&&y<73?-p.breath:0));
     for(int x=0;x<w;++x){
       int sx=x-(y<46?p.lean:0);
       if(p.tear&&y>=p.tearY&&y<p.tearY+3)sx-=p.tear;
@@ -652,6 +659,7 @@ static void renderCase(bool inverse){
       memcpy(previous[y],packed,rowBytes);
     }
   }
+  tft.endWrite();
   tft.setSwapBytes(oldSwap);
   if(force&&L_PORTRAIT.h>h)tft.fillRect(L_PORTRAIT.x,L_PORTRAIT.y+h,w,L_PORTRAIT.h-h,C_BG);
   displayedFace=mood;displayedGrinInverse=inverse;last=p;valid=true;
@@ -978,7 +986,7 @@ static const UiTestStep moodTests[]={
  {"awake","TEST // AWAKE",6500,-1},{"awake_2","TEST // AWAKE 2",6500,-1},
  {"grin","New run on the grid.",3500,-1},{"happy","TEST // HAPPY",3000,-1},
  {"look_l","TEST // LOOK LEFT",3000,-1},{"look_r","TEST // LOOK RIGHT",3000,-1},
- {"sleep","TEST // SLEEP",4500,-1},{"angry","TEST // ANGRY",3000,-1},
+ {"sleep","TEST // SLEEP",8500,-1},{"angry","TEST // ANGRY",3000,-1},
  {"bored","TEST // BORED",6500,-1},{"sad","TEST // SAD",4500,-1},
  {"lonely","TEST // LONELY",6500,-1},{"broken","TEST // BROKEN",4500,-1},
  {"upload","TEST // UPLOAD",2000,-1},{"upload1","TEST // UPLOAD 1",2000,-1},
@@ -1097,7 +1105,7 @@ static void uiTestCommand(const char* cmd){
     if(FGWardrive::status().logging){Serial.println("[TOUCH] End run before recalibrating");return;}
     touchCalibrationRequested=true;Serial.println("[TOUCH] Calibration requested; follow on-screen targets");return;
   }
-  if(!strcmp(cmd,"test help")){Serial.println("test moods | dialogue | incursion | incursions | molly | dixie | wintermute | neuromancer | ice | dissolve | blackice | storage | green | red | blue | gpio17 | all | stop");return;}
+  if(!strcmp(cmd,"test help")){Serial.println("test moods | mood <name> | dialogue | incursion | incursions | molly | dixie | wintermute | neuromancer | ice | dissolve | blackice | storage | green | red | blue | gpio17 | all | stop");return;}
   if(!strcmp(cmd,"test stop")){redTestUntil=0;handshakeLedUntil=0;if(blueLedUntil){digitalWrite(CYD_LED_BLUE,HIGH);blueLedUntil=0;}stopUiTest();updateRedLED(millis());return;}
   if(strncmp(cmd,"test ",5))return;
   if(FGWardrive::status().logging || FGPlugins::inSettings() || FGKeyboard::active() || FGIntrusion::active() || testSteps){
@@ -1123,6 +1131,14 @@ static void uiTestCommand(const char* cmd){
     Serial.printf("[LED TEST] GREEN GPIO=%u enabled=%s (2s)\n",(unsigned)CYD_LED_GREEN,FGPlugins::ledEnabled()?"YES":"NO");
     if(FGPlugins::ledEnabled()){pinMode(CYD_LED_GREEN,OUTPUT);handshakeLedUntil=millis()+2000UL;digitalWrite(CYD_LED_GREEN,LOW);}
     return;
+  }
+  if(!strncmp(name,"mood ",5)){
+    // Preview a single existing mood long enough to see several motion cycles.
+    const int face=faceByName(name+5,-1);
+    if(face<0){Serial.println("[UI TEST] unknown mood; use test moods");return;}
+    static UiTestStep single;
+    single={NEURO_ART[face].name,"TEST // CASE ANIMATION",15000,-1};
+    startUiTest(&single,1);return;
   }
   if(!strcmp(name,"moods")||!strcmp(name,"all")){
     testAll=!strcmp(name,"all");testGroup=0;startUiTest(moodTests,sizeof(moodTests)/sizeof(*moodTests));return;}
