@@ -415,21 +415,21 @@
     {
       "id": "footer.ch",
       "text": "CH:06",
-      "x": 181,
+      "x": 219,
       "y": 219,
       "size": 1,
       "color": "#e9f7fa",
-      "align": "left",
+      "align": "right",
       "hide": false
     },
     {
       "id": "footer.sd",
       "text": "SD:OK",
-      "x": 220,
+      "x": 257,
       "y": 219,
       "size": 1,
       "color": "#e9f7fa",
-      "align": "left",
+      "align": "right",
       "hide": false
     },
     {
