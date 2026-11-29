@@ -1451,12 +1451,36 @@ static void matrixBrief(){
     default:matrixMessage=FGStorage::snapshot().present?"DIXIE // Local archive present.":"DIXIE // Local archive unavailable.";break;
   }
 }
-static void matrixFooter(){
+static void drawDixieBitmap(int x,int y,int size,uint32_t phase,uint16_t color){
+  // Compose on the existing strip canvas so no extra sprite or heap is needed.
+  int first=0,last=size;
+  if(toolCanvas.sprite){
+    first=max(0,toolCanvas.yOffset-y);
+    last=min(size,toolCanvas.yOffset+toolCanvas.sprite->height()-y);
+  }
+  for(int j=first;j<last;++j){
+    int ay=j*GRID_DIXIE.h/size,start=-1;
+    for(int i=0;i<=size;++i){
+      bool on=false;
+      if(i<size){
+        int ax=i*GRID_DIXIE.w/size,sy=ay;
+        if(phase%4==1&&ax>=29&&ax<=46&&ay>=33&&ay<=42)sy=max(0,ay-1);
+        if(phase%7==3&&ay>=22&&ay<=24)ax=min((int)GRID_DIXIE.w-1,ax+2);
+        const uint32_t bit=(uint32_t)sy*GRID_DIXIE.w+ax;
+        on=(pgm_read_byte(GRID_DIXIE.data+(bit>>3))&(0x80>>(bit&7)))!=0;
+      }
+      if(on&&start<0)start=i;
+      else if(!on&&start>=0){toolCanvas.drawFastHLine(x+start,y+j,i-start,color);start=-1;}
+    }
+  }
+}
+static void matrixFooter(uint32_t now){
   toolCanvas.fillRect(8,210,304,25,C_BG);
   toolCanvas.drawFastHLine(12,210,296,C_DIM);
+  drawDixieBitmap(12,213,21,now/1000,C_FG);
   toolCanvas.setTextColor(matrixMessageColor,C_BG);
-  char shortMsg[49];snprintf(shortMsg,sizeof(shortMsg),"%.48s",matrixMessage);
-  toolCanvas.drawString(shortMsg,12,221,1);
+  char shortMsg[45];snprintf(shortMsg,sizeof(shortMsg),"%.44s",matrixMessage);
+  toolCanvas.drawString(shortMsg,39,221,1);
 }
 static void senseNetGlyph(int x,int y,uint8_t i,uint16_t c){
   if(i==0){
@@ -1488,39 +1512,19 @@ static void senseNetSector(int x,int y,uint8_t i,const char* name,uint16_t color
 }
 // ROM construct: original low-resolution CRT portrait; no bitmap or heap allocation.
 static uint8_t dixieTopic=0;
-static void dixiePortrait(){
-  constexpr uint16_t phosphor=0x47EA,dim=0x1A46;
+static void dixiePortrait(uint32_t now){
   const int x=12,y=43;
-  toolCanvas.fillRect(x,y,112,106,0x0020);
-  toolCanvas.drawRect(x,y,112,106,dim);
-  for(int j=4;j<104;j+=4)toolCanvas.drawFastHLine(x+2,y+j,108,0x0820);
-  // Polygonal head, cropped hair, cheekbones and crooked grin.
-  const int16_t outline[][2]={{30,24},{36,15},{51,10},{70,12},{80,21},{85,36},{81,53},{73,68},{61,76},{49,75},{37,65},{30,48},{30,24}};
-  for(unsigned i=1;i<sizeof(outline)/sizeof(outline[0]);++i)
-    toolCanvas.drawLine(x+outline[i-1][0],y+outline[i-1][1],x+outline[i][0],y+outline[i][1],phosphor);
-  toolCanvas.drawLine(x+31,y+26,x+43,y+20,phosphor);
-  toolCanvas.drawLine(x+43,y+20,x+58,y+25,phosphor);
-  toolCanvas.drawLine(x+58,y+25,x+80,y+22,phosphor);
-  toolCanvas.drawLine(x+37,y+34,x+49,y+31,phosphor);
-  toolCanvas.drawLine(x+64,y+31,x+76,y+35,phosphor);
-  toolCanvas.drawRect(x+36,y+37,17,7,dim);toolCanvas.drawRect(x+62,y+37,17,7,dim);
-  toolCanvas.fillRect(x+44,y+39,4,3,phosphor);toolCanvas.fillRect(x+68,y+39,4,3,phosphor);
-  toolCanvas.drawLine(x+57,y+39,x+53,y+53,phosphor);
-  toolCanvas.drawLine(x+53,y+53,x+61,y+54,dim);
-  toolCanvas.drawLine(x+42,y+60,x+51,y+64,phosphor);
-  toolCanvas.drawLine(x+51,y+64,x+69,y+59,phosphor);
-  toolCanvas.drawLine(x+46,y+66,x+64,y+67,dim);
-  toolCanvas.drawLine(x+38,y+69,x+38,y+80,dim);toolCanvas.drawLine(x+73,y+68,x+73,y+80,dim);
-  toolCanvas.drawLine(x+38,y+80,x+16,y+90,phosphor);toolCanvas.drawLine(x+73,y+80,x+96,y+90,phosphor);
-  toolCanvas.drawLine(x+16,y+90,x+8,y+98,phosphor);toolCanvas.drawLine(x+96,y+90,x+103,y+98,phosphor);
-  toolCanvas.setTextColor(phosphor,0x0020);toolCanvas.drawString("ROM // 01",x+4,y+3,1);
+  toolCanvas.fillRect(x,y,112,106,C_BG);
+  toolCanvas.drawRect(x,y,112,106,C_FG);
+  drawDixieBitmap(x+15,y+13,82,now/1000,C_FG);
+  toolCanvas.setTextColor(C_GREEN,C_BG);toolCanvas.drawString("ROM // 01",x+4,y+3,1);
   toolCanvas.drawRightString("READ ONLY",x+108,y+96,1);
 }
 static void dixieRow(int y,const char* label,const char* value,uint16_t color){
   toolCanvas.setTextColor(C_WHITE,C_BG);toolCanvas.drawString(label,133,y,1);
   toolCanvas.setTextColor(color,C_BG);toolCanvas.drawRightString(value,306,y,1);
 }
-static void dixieConsole(bool full){
+static void dixieConsole(bool full,uint32_t now){
   const auto rf=FGCore::rfView();
   const auto sd=FGStorage::snapshot();
   const auto db=FGAPDB::status();
@@ -1529,7 +1533,7 @@ static void dixieConsole(bool full){
   const bool fault=sd.fault||db.fault;
   const char* speech="";
   char b[32];
-  if(full)dixiePortrait();
+  if(full)dixiePortrait(now);
   toolCanvas.setTextColor(C_GREEN,C_BG);toolCanvas.drawString("McCOY PAULEY",133,45,2);
   toolCanvas.setTextColor(C_DIM,C_BG);toolCanvas.drawString("DIXIE FLATLINE / LOCAL ROM",133,65,1);
   switch(dixieTopic){
@@ -1811,7 +1815,7 @@ static bool standaloneUI(FGTouch::Action action){
       const char* name=p==15?"BLACK ICE":terminalNames[p];
       senseNetSector(x,y,i,name,terminalAccent(p));
     }
-    matrixFooter();
+    matrixFooter(now);
   }else if(detailPage && toolPage<=8){
     detailRows();
   }else if(toolPage==3){
@@ -1927,7 +1931,7 @@ static bool standaloneUI(FGTouch::Action action){
     toolButton(12,174,296,30,"RESET COUNTERS",0xB39F);
     toolCanvas.setTextColor(C_DIM,C_BG);toolCanvas.drawString("Packets, not unique devices. RAM only.",12,218,1);
   }
-  else if(toolPage==17){dixieConsole(true);}
+  else if(toolPage==17){dixieConsole(true,now);}
   else if(toolPage==15){
     const auto rf=FGCore::rfView();const auto& node=nodeFrame;const auto sd=FGStorage::snapshot();
     if(detailPage==0){
