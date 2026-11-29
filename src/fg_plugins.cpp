@@ -125,6 +125,13 @@ bool settingsHold() {
   save();
   return false;
 }
+bool applySetting(uint8_t category,uint8_t option){
+  if(category>4)return false;
+  activePage=category;selected=option;
+  if(option>=optionCount()){selected=0;return false;}
+  settingsHold();selected=0;
+  return true;
+}
 bool consumeKeyboardRequest() { bool requested=keyboardRequested; keyboardRequested=false; return requested; }
 bool inSettings() { return settingsOpen; }
 void openSettings() { settingsOpen = true; selected = 0; Serial.printf("[SETTINGS] category=%u options=%u\\n",(unsigned)activePage,(unsigned)optionCount()); }
