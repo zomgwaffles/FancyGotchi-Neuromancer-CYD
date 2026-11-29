@@ -496,7 +496,8 @@ static void renderGridPanel(){
       panelNum(2,"TOTAL",intel.wifi);panelNum(3,"CAP",run.fourWayCaptures,C_AMBER);
       if(intel.bleReady)panelNum(4,"BLE",intel.ble,0xB39F);else panelRow(4,"BLE","--",0xB39F);
       panelNum(5,"CSV ROWS",run.realObservations);
-      panelRow(6,"RUN",run.suspended?"HOLD":run.logging?"ACTIVE":"IDLE",run.suspended?C_AMBER:C_FG);break;
+      snprintf(b,sizeof(b),"%s %u ms",FGPlugins::hopMode(),(unsigned)FGPlugins::hopMs());
+      panelRow(6,"HOP",b);break;
     case 1:
       if(db.mounted||db.uniqueCommitted)panelNum(0,"WIFI",db.uniqueCommitted);else panelRow(0,"WIFI","--");
       panelNum(1,"RUNS",run.lifetimeRuns);panelNum(2,"CAP",run.lifetimeCAP,C_AMBER);
