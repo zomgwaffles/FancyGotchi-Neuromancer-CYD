@@ -121,6 +121,7 @@ static uint32_t displayedUnique = UINT32_MAX;
 static uint32_t displayedNew = UINT32_MAX;
 static uint32_t displayedCycles = UINT32_MAX;
 static char displayedFooterTelemetry[80] = {};
+static int footerTelemetryLeft=307;
 static uint32_t lastFooterTelemetryPaint = 0;
 // Footer element positions mirror the editable Layout Lab JSON defaults.
 // Apply exported coordinates here when approving a revised layout.
@@ -261,6 +262,7 @@ static void drawUptime(bool force=false) {
 static void renderFrame() {
   drawLayoutChrome();
   resetLayoutText();
+  displayedFooterTelemetry[0]=0;footerTelemetryLeft=307;
   drawLayoutText(LT_main_title,"GRID RUNNER",193);
   drawUptime(true);
   drawLayoutText(LT_operator_title);
@@ -635,17 +637,47 @@ static void renderChanged() {
 #ifdef FG_UI_TEST
   if(testMessage)transmission=testMessage;
 #endif
-  int messageLimit=0;
+  // Pack the telemetry from the right edge with equal gaps. Recalculate
+  // the message limit when a value changes width (for example MEM:99K).
+  const auto footerSD=FGStorage::snapshot();
+  const auto footerDB=FGAPDB::status();
+  const char* sdText=hudSDStatus(footerSD,footerDB);
+  char fields[3][24];
+  snprintf(fields[0],sizeof(fields[0]),"CH:%02u",(unsigned)state.channel);
+  snprintf(fields[1],sizeof(fields[1]),"SD:%s",sdText);
+  snprintf(fields[2],sizeof(fields[2]),"MEM:%luK",(unsigned long)(ESP.getFreeHeap()/1024UL));
+  const LayoutTextId ids[]={LT_footer_ch,LT_footer_sd,LT_footer_mem};
+  tft.setTextSize(1);tft.setTextDatum(TL_DATUM);
+  int right=L_TEXT[LT_footer_mem].x,left=right;
+  constexpr int gap=8;
+  int positions[3]={};
+  char telemetry[80]={};
+  bool any=false;
+  for(int i=2;i>=0;--i){
+    if(L_TEXT[ids[i]].hide)continue;
+    if(any)left-=gap;
+    left-=tft.textWidth(fields[i],1);
+    positions[i]=left;any=true;
+  }
+  snprintf(telemetry,sizeof(telemetry),"%s|%s|%s",
+    L_TEXT[ids[0]].hide?"":fields[0],L_TEXT[ids[1]].hide?"":fields[1],L_TEXT[ids[2]].hide?"":fields[2]);
+  const bool footerChanged=strcmp(displayedFooterTelemetry,telemetry)!=0||footerTelemetryLeft!=left;
+  if(footerChanged){
+    if(footerTelemetryLeft!=left)clearLayoutText(LT_footer_message);
+    const int start=min(footerTelemetryLeft,left);
+    if(right>start)tft.fillRect(start,219,right-start,tft.fontHeight(1),C_BG);
+    footerTelemetryLeft=left;
+    snprintf(displayedFooterTelemetry,sizeof(displayedFooterTelemetry),"%s",telemetry);
+  }
   const auto& msg=L_TEXT[LT_footer_message];
-  if(msg.align==0){
-    for(LayoutTextId id:{LT_footer_ch,LT_footer_sd,LT_footer_mem}){
-      const auto& s=L_TEXT[id];
-      if(!s.hide && abs(s.y-msg.y)<8 && s.x>msg.x && s.align==0){
-        int gap=s.x-msg.x-4;if(gap>0 && (!messageLimit||gap<messageLimit))messageLimit=gap;
-      }
+  drawLayoutText(LT_footer_message,transmission,max(1,left-msg.x-4));
+  if(footerChanged){
+    for(int i=0;i<3;++i){
+      if(L_TEXT[ids[i]].hide)continue;
+      tft.setTextColor(i==1&&!strcmp(sdText,"ERR")?C_RED:L_TEXT[ids[i]].color,C_BG);
+      tft.drawString(fields[i],positions[i],219,1);
     }
   }
-  drawLayoutText(LT_footer_message,transmission,messageLimit);
   if(strcmp(displayedDeck,FGDeck::name())!=0 || strcmp(displayedOperator,FGDeck::operatorName())!=0){
     snprintf(displayedDeck,sizeof(displayedDeck),"%s",FGDeck::name());
     snprintf(displayedOperator,sizeof(displayedOperator),"%s",FGDeck::operatorName());
@@ -659,12 +691,6 @@ static void renderChanged() {
     displayedLine1[0]=displayedLine2[0]=displayedLine3[0]=0;
     return;
   }
-  // Independently positioned/hideable footer telemetry.
-  const auto footerSD=FGStorage::snapshot();
-  const auto footerDB=FGAPDB::status();
-  drawLayoutFormat(LT_footer_ch,"CH:%02u",(unsigned)state.channel);
-  drawLayoutFormat(LT_footer_sd,"SD:%s",hudSDStatus(footerSD,footerDB));
-  drawLayoutFormat(LT_footer_mem,"MEM:%luK",(unsigned long)(ESP.getFreeHeap()/1024UL));
 }
 
 static uint32_t lastAPDBReport = 0;
