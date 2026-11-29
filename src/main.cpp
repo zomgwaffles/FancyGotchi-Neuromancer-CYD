@@ -6,6 +6,7 @@
 #include <stdarg.h>
 #include "fg_layout_generated.h"
 #include "neuromancer_art.h"
+#include "grid_case_art.h"
 
 // FancyGotchi Neuromancer Edition V0.11 - GPS parser and real logging + event-driven behaviors.
 // CYD ILI9341_2, rotation 1, color inversion disabled (hardware confirmed).
@@ -79,22 +80,22 @@ static void drawLayoutBox(const LayoutBox &b,uint16_t color=0) {
 }
 static void drawLayoutChrome(){
   tft.fillScreen(C_BG);
-  tft.drawRect(3,3,314,234,C_FG);
+  tft.drawRect(3,3,314,25,C_FG);
   tft.drawFastHLine(4,LD_header_magenta,312,C_MAGENTA);
-  tft.drawFastHLine(4,LD_footer,312,C_DIM);
+  tft.drawRect(3,LD_footer,314,240-LD_footer-3,C_FG);
   drawLayoutBox(L_OPERATOR);drawLayoutBox(L_RF);
-  drawLayoutBox(L_PORTRAIT);
   if(L_OPERATOR.w>2){
     tft.drawFastHLine(L_OPERATOR.x+1,LD_operator_magenta,L_OPERATOR.w-2,C_MAGENTA);
-    tft.drawFastHLine(L_OPERATOR.x+1,LD_operator_bottom,L_OPERATOR.w-2,C_DIM);
+    tft.drawFastHLine(L_OPERATOR.x+1,LD_operator_magenta+18,L_OPERATOR.w-2,C_FG);
+    tft.drawFastHLine(L_OPERATOR.x+4,LD_operator_bottom,L_OPERATOR.w-8,C_MAGENTA);
   }
   if(L_RF.w>2)tft.drawFastHLine(L_RF.x+1,LD_rf_magenta,L_RF.w-2,C_MAGENTA);
 }
 
 static void drawFace(const NeuromancerArt &a, bool redInverse=false) {
   // Native 1:1 rendering; anchored near the upper left of the comms window.
-  const int x0 = L_PORTRAIT.x;
-  const int y0 = L_PORTRAIT.y;
+  const int x0 = L_PORTRAIT.x+(L_PORTRAIT.w-a.w)/2;
+  const int y0 = L_PORTRAIT.y+(L_PORTRAIT.h-a.h)/2;
   const uint32_t bits = (uint32_t)a.w * a.h;
   if(redInverse) tft.fillRect(x0,y0,a.w,a.h,C_RED);
   for (uint32_t y = 0; y < a.h; ++y) {
@@ -121,7 +122,7 @@ static uint32_t displayedUnique = UINT32_MAX;
 static uint32_t displayedNew = UINT32_MAX;
 static uint32_t displayedCycles = UINT32_MAX;
 static char displayedFooterTelemetry[80] = {};
-static int footerTelemetryLeft=307;
+static int footerTelemetryLeft=310;
 static uint32_t lastFooterTelemetryPaint = 0;
 // Footer element positions mirror the editable Layout Lab JSON defaults.
 // Apply exported coordinates here when approving a revised layout.
@@ -262,7 +263,8 @@ static void drawUptime(bool force=false) {
 static void renderFrame() {
   drawLayoutChrome();
   resetLayoutText();
-  displayedFooterTelemetry[0]=0;footerTelemetryLeft=307;
+  displayedFooterTelemetry[0]=0;footerTelemetryLeft=L_TEXT[LT_footer_mem].x;
+  displayedFace=SIZE_MAX;displayedWardriveState=-1;
   // Identity comes exclusively from the user's saved deck settings.
   // Fit both names into the space before the GPS/C5 indicators.
   char identity[48];
@@ -285,6 +287,7 @@ static void renderFrame() {
   }
   drawUptime(true);
   drawLayoutText(LT_operator_title);
+  tft.setTextColor(C_FG,C_BG);tft.drawString("SESSION:",10,185,1);
   displayedGridPage=255;displayedGpsState=-1;displayedC5State=-1;
 }
 
@@ -412,16 +415,17 @@ static void panelRow(uint8_t row,const char* key,const char* val,uint16_t color=
   char combined[64];snprintf(combined,sizeof(combined),"%s|%s",key,val);
   if(!strcmp(panelRows[row],combined)&&panelColors[row]==color)return;
   snprintf(panelRows[row],sizeof(panelRows[row]),"%s",combined);panelColors[row]=color;
-  const int y=57+row*17;
-  tft.fillRect(132,y,173,16,C_BG);
-  tft.setTextDatum(TL_DATUM);tft.setTextColor(C_WHITE,C_BG);
-  tft.drawString(key,136,y,1);
+  const int y=59+row*16;
+  tft.fillRect(124,y,188,15,C_BG);
+  tft.drawFastHLine(126,y+14,185,0x032A);
+  tft.setTextDatum(TL_DATUM);tft.setTextColor(C_FG,C_BG);
+  tft.drawString(key,127,y+3,1);
   tft.setTextColor(color,C_BG);
-  const int available=300-136-tft.textWidth(key,1)-5;
+  const int available=309-127-tft.textWidth(key,1)-7;
   char shortVal[48];snprintf(shortVal,sizeof(shortVal),"%s",val);
-  uint8_t font=tft.textWidth(shortVal,2)<=available?2:1;
+  const uint8_t font=1;
   while(shortVal[0]&&tft.textWidth(shortVal,font)>available)shortVal[strlen(shortVal)-1]=0;
-  tft.drawRightString(shortVal,300,y,font);
+  tft.drawRightString(shortVal,309,y+3,font);
 }
 static void panelNum(uint8_t row,const char* key,uint64_t value,uint16_t color=C_GREEN){
   char b[24];snprintf(b,sizeof(b),"%llu",(unsigned long long)value);panelRow(row,key,b,color);
@@ -430,29 +434,35 @@ static void panelTime(uint8_t row,const char* key,uint64_t ms){
   char b[32];uint64_t sec=ms/1000;snprintf(b,sizeof(b),"%02llu:%02u:%02u",(unsigned long long)(sec/3600),(unsigned)(sec/60%60),(unsigned)(sec%60));panelRow(row,key,b);
 }
 static void drawGridGear(){
-  const uint16_t c=gridConfig?C_AMBER:C_FG;const int x=296,y=44;
+  const uint16_t c=gridConfig?C_AMBER:C_FG;const int x=304,y=44;
   tft.drawCircle(x,y,6,c);tft.drawCircle(x,y,2,c);
   const int8_t d[][2]={{0,-1},{1,-1},{1,0},{1,1},{0,1},{-1,1},{-1,0},{-1,-1}};
   for(auto &v:d)tft.drawLine(x+v[0]*5,y+v[1]*5,x+v[0]*8,y+v[1]*8,c);
 }
-static void panelArrows(const char* label){
-  tft.drawFastHLine(132,176,173,C_DIM);
-  tft.setTextColor(C_FG,C_BG);tft.drawCentreString("<",150,181,2);tft.drawCentreString(">",288,181,2);
-  tft.drawCentreString(label,219,185,1);
+static void panelArrows(uint8_t page,uint8_t count){
+  tft.drawFastHLine(124,183,188,C_MAGENTA);
+  tft.drawLine(139,188,135,193,C_FG);tft.drawLine(135,193,139,198,C_FG);
+  tft.drawLine(298,188,302,193,C_FG);tft.drawLine(302,193,298,198,C_FG);
+  constexpr int pitch=13;
+  const int first=218-(count-1)*pitch/2;
+  for(uint8_t i=0;i<count;++i){
+    tft.fillCircle(first+i*pitch,193,3,i==page?C_GREEN:0x032A);
+  }
 }
 static void panelAction(uint8_t row,const char* key,const char* value,uint16_t c=C_FG){
   // 28px high touch targets for system actions.
-  const int y=57+row*29;
+  const int y=75+row*26;
   char b[64];snprintf(b,sizeof(b),"%s|%s",key,value);
   if(!strcmp(panelRows[row],b)&&panelColors[row]==c)return;
   snprintf(panelRows[row],sizeof(panelRows[row]),"%s",b);panelColors[row]=c;
-  tft.fillRect(133,y,171,27,C_BG);tft.drawRect(133,y,171,27,C_DIM);
-  tft.setTextColor(C_WHITE,C_BG);tft.drawString(key,139,y+9,1);
+  const int height=configPage==0?19:23;
+  tft.fillRect(126,y,185,height,C_BG);tft.drawRect(126,y,185,height,C_FG);
+  tft.setTextColor(C_FG,C_BG);tft.drawString(key,130,y+6,1);
   char v[45];snprintf(v,sizeof(v),"%s",value);
-  const int limit=298-139-tft.textWidth(key,1)-5;
-  const uint8_t font=tft.textWidth(v,2)<=limit?2:1;
+  const int limit=306-130-tft.textWidth(key,1)-5;
+  const uint8_t font=1;
   while(v[0]&&tft.textWidth(v,font)>limit)v[strlen(v)-1]=0;
-  tft.setTextColor(c,C_BG);tft.drawRightString(v,298,y+7,font);
+  tft.setTextColor(c==C_FG?C_GREEN:c,C_BG);tft.drawRightString(v,306,y+6,font);
 }
 static void renderGridPanel(){
   const uint8_t key=gridConfig?100+configPage:gridPage;
@@ -462,12 +472,14 @@ static void renderGridPanel(){
   tft.setTextDatum(TL_DATUM);tft.setTextSize(1);
   const char* titles[]={"RUN DATA","OVERALL","HANDSHAKES","SAT LINK","SCANNER","STORAGE","AP INTEL","SPECTRAL","DUAL CORE"};
   if(full){
-    tft.fillRect(129,35,179,165,C_BG);
-    tft.drawFastHLine(129,53,179,C_MAGENTA);
+    tft.fillRect(120,34,196,170,C_BG);
+    tft.drawFastHLine(124,56,188,C_MAGENTA);
     memset(panelRows,0,sizeof(panelRows));
-    tft.setTextColor(C_FG,C_BG);tft.drawString(gridConfig?"SYS // CONFIG":titles[gridPage],136,36,2);
+    tft.setTextColor(C_MAGENTA,C_BG);tft.drawString("///",126,41,1);
+    tft.setTextColor(C_FG,C_BG);tft.drawString(gridConfig?"SYS // CONFIG":titles[gridPage],150,37,2);
     drawGridGear();
-    panelArrows(gridConfig?(configPage==0?"RADIO":configPage==1?"SYSTEM":"DECK"):"DATA");
+    panelArrows(gridConfig?configPage:gridPage,gridConfig?CONFIG_PAGES:GRID_PAGES);
+    if(gridConfig){tft.setTextColor(C_GREEN,C_BG);tft.drawString(configPage==0?"RADIO":configPage==1?"SYSTEM":"DECK",128,61,1);}
   }
   const auto run=FGWardrive::status();const auto db=FGAPDB::status();
   const auto sd=FGStorage::snapshot();const auto c5=FGDualCore::status();
@@ -482,13 +494,13 @@ static void renderGridPanel(){
       static uint16_t previous=0xffff;
       if(full||previous!=signature){
         for(uint8_t i=0;i<12;++i){
-          int x=134+(i%4)*43,y=87+(i/4)*28;
+          int x=126+(i%4)*46,y=98+(i/4)*25;
           bool on=i==11?FGDualCore::autoEnabled():((mask>>i)&1);
-          const uint16_t fill=on?C_FG:0x0863;
-          tft.fillRect(x,y,40,25,fill);
-          tft.setTextColor(on?C_BG:C_WHITE,fill);
+          const uint16_t fill=on?0x032A:0x0863;
+          tft.fillRect(x,y,43,22,fill);tft.drawRect(x,y,43,22,on?C_FG:C_DIM);
+          tft.setTextColor(on?C_FG:C_DIM,fill);
           if(i==11)snprintf(b,sizeof(b),"C5");else snprintf(b,sizeof(b),"%u",i+1);
-          tft.drawCentreString(b,x+20,y+5,2);
+          tft.drawCentreString(b,x+21,y+3,2);
         }
         previous=signature;
       }
@@ -547,12 +559,12 @@ static void renderGridPanel(){
       static uint8_t oldH[11]={};static uint16_t oldC[11]={};
       for(unsigned i=0;i<11;++i){
         uint8_t h=(uint64_t)rate[i]*79/peak;uint16_t color=rf.channel[i].disconnects>=20?C_RED:C_FG;
-        int x=134+i*15;
+        int x=128+i*17;
         if(full||h!=oldH[i]||color!=oldC[i]){
-          tft.fillRect(x,59,12,79-h,C_BG);if(h)tft.fillRect(x,138-h,12,h,color);
+          tft.fillRect(x,60,13,79-h,C_BG);if(h)tft.fillRect(x,139-h,13,h,color);
           oldH[i]=h;oldC[i]=color;
         }
-        if(full){tft.setTextColor(C_WHITE,C_BG);tft.drawCentreString(String(i+1),x+6,141,1);}
+        if(full){tft.setTextColor(C_WHITE,C_BG);tft.drawCentreString(String(i+1),x+6,142,1);}
       }
       panelRow(6,"ICE WATCH",rf.paused?"FROZEN":rf.elapsedMs?"SAMPLED":"WAITING",C_AMBER);break;}
     case 8:{
@@ -615,7 +627,7 @@ static CasePose casePose(size_t mood,uint32_t age){
   return p;
 }
 static void renderCase(bool inverse){
-  constexpr int w=77,h=80,rowBytes=(w+7)/8;
+  constexpr int w=103,h=96,rowBytes=(w+7)/8;
   static uint8_t previous[h][rowBytes]={};
   static size_t mood=SIZE_MAX;
   static uint32_t moodAt=0;
@@ -628,7 +640,9 @@ static void renderCase(bool inverse){
   const bool paletteChanged=displayedGrinInverse!=inverse;
   if(!force&&!paletteChanged&&displayedFace==mood&&last.art==p.art&&
      last.nod==p.nod&&last.lean==p.lean&&last.tear==p.tear&&last.tearY==p.tearY&&last.breath==p.breath)return;
-  const NeuromancerArt& art=NEURO_ART[p.art];
+  const bool newPortrait=!strcmp(NEURO_ART[p.art].name,"awake")||!strcmp(NEURO_ART[p.art].name,"awake_2");
+  const NeuromancerArt& art=newPortrait?GRID_CASE_AWAKE:NEURO_ART[p.art];
+  const int offsetX=(w-art.w)/2,offsetY=(h-art.h)/2;
   // Compose complete scanlines, then transfer only changed lines; there is
   // no separate clear/paint pass and no dynamic allocation or delay.
   uint16_t pixels[w];
@@ -639,17 +653,18 @@ static void renderCase(bool inverse){
     uint8_t packed[rowBytes]={};
     // Move head and chest separately; retain the base and portrait footprint.
     // Choose source rows in increasing order (a row may repeat or be skipped).
-    const int sy=y-(y<46?p.nod:(y>=48&&y<73?-p.breath:0));
+    const int ay=y-offsetY;
+    const int sy=ay-(ay<art.h*46/80?p.nod:(ay>=art.h*48/80&&ay<art.h*73/80?-p.breath:0));
     for(int x=0;x<w;++x){
-      int sx=x-(y<46?p.lean:0);
-      if(p.tear&&y>=p.tearY&&y<p.tearY+3)sx-=p.tear;
+      int sx=x-offsetX-(ay<art.h*46/80?p.lean:0);
+      if(p.tear&&ay>=p.tearY&&ay<p.tearY+3)sx-=p.tear;
       bool on=false;
       if(sx>=0&&sx<art.w&&sy>=0&&sy<art.h){
         const uint32_t pos=(uint32_t)sy*art.w+sx;
         on=(pgm_read_byte(art.data+(pos>>3))&(0x80>>(pos&7)))!=0;
       }
       if(on)packed[x>>3]|=(uint8_t)(0x80>>(x&7));
-      pixels[x]=inverse&&x<art.w&&y<art.h?(on?C_BG:C_RED):(on?C_FG:C_BG);
+      pixels[x]=inverse&&x>=offsetX&&x<offsetX+art.w&&y>=offsetY&&y<offsetY+art.h?(on?C_BG:C_RED):(on?C_FG:C_BG);
     }
     if(force||paletteChanged||memcmp(previous[y],packed,rowBytes)!=0||
        (inverse&&last.art!=p.art)){
@@ -734,10 +749,18 @@ static void renderChanged() {
   if(displayedWardriveState!=wdState){
     clearLayoutText(LT_operator_button);
     tft.fillRect(L_BUTTON.x,L_BUTTON.y,L_BUTTON.w,L_BUTTON.h,C_BG);
-    drawLayoutBox(L_BUTTON,wdState==3?C_DIM:wdState?C_AMBER:L_BUTTON.color);
+    const uint16_t edge=wdState==3?C_DIM:wdState?C_AMBER:L_BUTTON.color;
+    tft.fillRect(L_BUTTON.x+1,L_BUTTON.y+1,L_BUTTON.w-2,L_BUTTON.h-2,wdState?C_BG:0x0200);
+    drawLayoutBox(L_BUTTON,edge);
+    if(!wdState)tft.fillTriangle(22,161,22,174,32,167,C_GREEN);
     displayedWardriveState=wdState;
   }
-  drawLayoutText(LT_operator_button,run.suspended?"HOLD":wdState?"END RUN":"RUN THE GRID");
+  // Use the button interior color as background, preserving the play glyph.
+  if(!L_TEXT[LT_operator_button].hide){
+    const char* label=run.suspended?"HOLD":wdState?"END RUN":"RUN";
+    tft.setTextColor(wdState?C_AMBER:C_GREEN,wdState?C_BG:0x0200);
+    tft.drawCentreString(label,wdState?59:67,160,2);
+  }
   drawLayoutTime(LT_session_timer,"",run.elapsedMs);
   const char* transmission=run.suspended?"SAT LINK LOST // HOLD":FGBehavior::message();
 #ifdef FG_UI_TEST
@@ -771,7 +794,7 @@ static void renderChanged() {
   if(footerChanged){
     if(footerTelemetryLeft!=left)clearLayoutText(LT_footer_message);
     const int start=min(footerTelemetryLeft,left);
-    if(right>start)tft.fillRect(start,219,right-start,tft.fontHeight(1),C_BG);
+    if(right>start)tft.fillRect(start,L_TEXT[LT_footer_mem].y,right-start,tft.fontHeight(1),C_BG);
     footerTelemetryLeft=left;
     snprintf(displayedFooterTelemetry,sizeof(displayedFooterTelemetry),"%s",telemetry);
   }
@@ -781,7 +804,7 @@ static void renderChanged() {
     for(int i=0;i<3;++i){
       if(L_TEXT[ids[i]].hide)continue;
       tft.setTextColor(i==1&&!strcmp(sdText,"ERR")?C_RED:L_TEXT[ids[i]].color,C_BG);
-      tft.drawString(fields[i],positions[i],219,1);
+      tft.drawString(fields[i],positions[i],L_TEXT[LT_footer_mem].y,1);
     }
   }
   if(strcmp(displayedDeck,FGDeck::name())!=0 || strcmp(displayedOperator,FGDeck::operatorName())!=0){
@@ -868,7 +891,7 @@ void setup() {
   tft.setRotation(1);
   tft.invertDisplay(false); // ACCEPTED CYD ILI9341 hardware result
   currentFace = faceByName("awake");
-  Serial.println("[GRID RUNNER] V0.25 DUAL CORE // AP TRANSFER");
+  Serial.println("[GRID RUNNER] V0.26 // HUD REDESIGN");
   // Boot terminal: real initialization stages plus cosmetic deck dialogue.
   FGDeck::begin();
   FGPlugins::begin();
@@ -900,7 +923,7 @@ void setup() {
   tft.drawCentreString("O N O - S E N D A I",211,22,1);
   tft.drawCentreString("GRID RUNNER",211,42,2);
   tft.setTextColor(C_WHITE,C_BG);
-  tft.drawCentreString("v0.25",211,65,1);
+  tft.drawCentreString("v0.26",211,65,1);
   tft.setTextColor(C_FG,C_BG);
   // Cosmetic auto-login: no real password is read, stored or authenticated.
   auto blinkCursor=[&](int x,int y,uint8_t cycles) {
@@ -1200,8 +1223,8 @@ static bool presentGpsWarning(){
     renderFrame();
     const bool recovery=gpsWarningCode==3;
     const uint16_t edge=recovery?C_GREEN:C_RED;
-    tft.fillRect(128,34,181,167,C_BG);
-    tft.drawRect(128,34,181,167,edge);
+    tft.fillRect(L_RF.x,L_RF.y,L_RF.w,L_RF.h,C_BG);
+    tft.drawRect(L_RF.x,L_RF.y,L_RF.w,L_RF.h,edge);
     tft.fillRect(131,37,175,22,recovery?0x0320:0x7800);
     tft.setTextColor(C_WHITE,recovery?0x0320:0x7800);
     tft.drawCentreString(recovery?"SYSTEM // RECOVERY":"SYSTEM // WARNING",218,42,2);
@@ -1220,7 +1243,7 @@ static bool presentGpsWarning(){
     const int phase=gpsRedPhase(millis())?1:0;
     if(phase!=gpsWarningPhase){
       gpsWarningPhase=phase;
-      tft.fillRect(L_PORTRAIT.x,L_PORTRAIT.y,max(77,L_PORTRAIT.w),max(89,L_PORTRAIT.h),C_BG);
+      tft.fillRect(L_PORTRAIT.x,L_PORTRAIT.y,L_PORTRAIT.w,L_PORTRAIT.h,C_BG);
       drawFace(NEURO_ART[faceByName(gpsWarningCode==3?"happy":"angry")],phase!=0);
     }
     updateRedLED(millis());
@@ -2152,29 +2175,29 @@ void loop() {
     if(FGTouch::screenPoint(tx,ty)) {
       if(tx>=L_BUTTON.x&&tx<L_BUTTON.x+L_BUTTON.w&&ty>=L_BUTTON.y&&ty<L_BUTTON.y+L_BUTTON.h)
         FGWardrive::toggleRealSession();
-      else if(tx>=280&&tx<313&&ty>=32&&ty<57){
+      else if(tx>=287&&tx<317&&ty>=33&&ty<57){
         gridConfig=!gridConfig;displayedGridPage=255;
-      }else if(tx>=L_RF.x&&tx<L_RF.x+L_RF.w&&ty>=176&&ty<202){
-        if(tx<181||tx>=257){
-          const int delta=tx<181?-1:1;
+      }else if(tx>=L_RF.x&&tx<L_RF.x+L_RF.w&&ty>=183&&ty<205){
+        if(tx<155||tx>=282){
+          const int delta=tx<155?-1:1;
           if(gridConfig)configPage=(configPage+CONFIG_PAGES+delta)%CONFIG_PAGES;
           else gridPage=(gridPage+GRID_PAGES+delta)%GRID_PAGES;
           displayedGridPage=255;
         }
-      }else if(gridConfig&&tx>=132&&tx<307&&ty>=57&&ty<175){
+      }else if(gridConfig&&tx>=126&&tx<311&&ty>=75&&ty<181){
         if(configPage==0){
-          if(ty<84)FGPlugins::nextHopInterval();
-          else if(ty>=87&&ty<171&&(ty-87)%28<25){
-            const int col=(tx-134)/43,row=(ty-87)/28;
-            if(tx>=134&&col<4&&row<3&&(tx-134)%43<40){
+          if(ty<94)FGPlugins::nextHopInterval();
+          else if(ty>=98&&ty<173&&(ty-98)%25<22){
+            const int col=(tx-126)/46,row=(ty-98)/25;
+            if(col<4&&row<3&&(tx-126)%46<43){
               const uint8_t index=row*4+col;
               if(index==11)FGDualCore::setAutoEnabled(!FGDualCore::autoEnabled());
               else FGPlugins::toggleChannel(index+1);
             }
           }
         }else{
-          const uint8_t row=(ty-57)/29;
-          if(row<4&&(ty-57)%29<27){
+          const uint8_t row=(ty-75)/26;
+          if(row<4&&(ty-75)%26<23){
             if(configPage==1){
               if(row==0)FGPlugins::applySetting(1,0);
               else if(row==1)FGPlugins::applySetting(2,0);
@@ -2195,7 +2218,7 @@ void loop() {
           }
         }
         lastGridPaint=millis()-1000;
-      }else if(!gridConfig&&tx>=L_RF.x&&tx<L_RF.x+L_RF.w&&ty>=57&&ty<176){
+      }else if(!gridConfig&&tx>=L_RF.x&&tx<L_RF.x+L_RF.w&&ty>=57&&ty<183){
         gridPage=(gridPage+1)%GRID_PAGES;displayedGridPage=255;
       }
     }
