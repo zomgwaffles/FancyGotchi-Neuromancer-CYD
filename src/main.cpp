@@ -515,6 +515,16 @@ static void renderChanged() {
       String label=rf.paused?String("FROZEN / WEB"):!rf.elapsedMs?String("SAMPLING..."):String("ICE WATCH: ")+rf.alerts;
       tft.drawString(label,x,y+h-8,1);
     }
+    if(gridPage==8){
+      const auto c5=FGDualCore::status();
+      const char* status=!FGDualCore::autoEnabled()?"OFF":!c5.keyReady?"NO KEY":c5.verified?"LINKED":c5.enabled?(c5.reports?"STALE":"SEARCH"):"WAIT";
+      drawLayoutText(LT_rf_radio_name,"DUAL CORE");
+      drawLayoutFormat(LT_rf_radio_ch,"C5 : %s",status);
+      if(c5.scanOk)drawLayoutFormat(LT_rf_radio_frames,"2.4G : %u",(unsigned)c5.ap24);
+      else drawLayoutText(LT_rf_radio_frames,"2.4G : --");
+      if(c5.scanOk&&c5.dualBand)drawLayoutFormat(LT_rf_radio_drop,"5G : %u",(unsigned)c5.ap5);
+      else drawLayoutText(LT_rf_radio_drop,"5G : --");
+    }
     displayedGridPage=gridPage;lastGridPaint=millis();
   }
   // Home-screen GPS indicator, independent of the selected plugin.
@@ -1899,7 +1909,7 @@ void loop() {
       if(tx>=L_BUTTON.x&&tx<L_BUTTON.x+L_BUTTON.w&&ty>=L_BUTTON.y&&ty<L_BUTTON.y+L_BUTTON.h)
         FGWardrive::toggleRealSession();
       else if(tx>=L_RF.x&&tx<L_RF.x+L_RF.w&&ty>=L_RF.y&&ty<L_RF.y+L_RF.h){
-        gridPage=(gridPage+1)%8;displayedGridPage=255;
+        gridPage=(gridPage+1)%9;displayedGridPage=255;
       }else if(tx>=L_MODS.x&&tx<L_MODS.x+L_MODS.w&&ty>=L_MODS.y&&ty<L_MODS.y+L_MODS.h)
         FGPlugins::next();
     }
