@@ -5,7 +5,7 @@
   "elements": [
     {
       "id": "main.title",
-      "text": "OPERATOR // NEUROMANCER",
+      "text": "GRID RUNNER",
       "x": 10,
       "y": 7,
       "size": 2,
@@ -16,7 +16,7 @@
     {
       "id": "header.uptime.label",
       "text": "UP-TIME",
-      "x": 307,
+      "x": 258,
       "y": 7,
       "size": 1,
       "color": "#e13fff",
@@ -26,7 +26,7 @@
     {
       "id": "header.uptime.value",
       "text": "00:12:48",
-      "x": 307,
+      "x": 258,
       "y": 17,
       "size": 1,
       "color": "#39ff79",
@@ -788,7 +788,7 @@
       "x": 128,
       "y": 34,
       "w": 181,
-      "h": 80,
+      "h": 167,
       "color": "#50626f",
       "thickness": 1
     },
@@ -847,8 +847,8 @@
     }
   ],
   "gpsIcon": {
-    "x": 288,
-    "y": 37
+    "x": 265,
+    "y": 9
   },
   "plugin": "RADIO",
   "pluginWords": {
@@ -915,8 +915,8 @@
   },
   "bindings": {
     "main.title": {
-      "type": "dynamic",
-      "source": "operator.name + \" // \" + deck.name"
+      "type": "static",
+      "source": null
     },
     "header.uptime.label": {
       "type": "static",
