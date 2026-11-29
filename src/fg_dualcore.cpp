@@ -124,6 +124,9 @@ uint32_t nextScan=0;
 bool attempted=false;
 bool autoOn=true, lastAllowed=false;
 uint32_t nextAttempt=0;
+enum class ReceiverIssue:uint8_t { None, LowHeap, Quarantine, InitFailed, NoScanner, ScanFailed };
+ReceiverIssue receiverIssue=ReceiverIssue::None;
+bool maintainSeen=false;
 }
 namespace FGDualCore {
 void setGhostEnabled(bool on){
@@ -152,6 +155,7 @@ bool setAutoEnabled(bool on){
  Serial.printf("[DUAL] auto monitor=%s\n",autoOn?"ON":"OFF");return true;
 }
 void maintain(bool allowed){
+ maintainSeen=true;
  if(!allowed||(!autoOn&&!ghostOn.load())){if(enabled.load())stop();lastAllowed=false;return;}
  const uint32_t now=millis();
  if(!lastAllowed){nextAttempt=now;lastAllowed=true;}
@@ -164,18 +168,18 @@ void start(){
  if(enabled.load())return;
  if(!ready){
   if(esp_reset_reason()==ESP_RST_POWERON && !attempted)initGuard=0;
-  if(initGuard==0x44434f52){Serial.println("[DUAL] BLE init quarantined; power cycle required");return;}
+  if(initGuard==0x44434f52){receiverIssue=ReceiverIssue::Quarantine;Serial.println("[DUAL] BLE init quarantined; power cycle required");return;}
   if(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<64*1024 ||
      heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<24*1024){
-    Serial.println("[DUAL] insufficient internal heap");return;
+    receiverIssue=ReceiverIssue::LowHeap;Serial.println("[DUAL] insufficient internal heap");return;
   }
   initGuard=0x44434f52;
   attempted=true;
   Serial.printf("[DUAL] controller=%d internal=%u largest=%u IDF=%s\n",(int)esp_bt_controller_get_status(),(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),esp_get_idf_version());Serial.flush();
-  if(!NimBLEDevice::init("")){Serial.println("[DUAL] NimBLE init failed; restart required");return;}
+  if(!NimBLEDevice::init("")){receiverIssue=ReceiverIssue::InitFailed;Serial.println("[DUAL] NimBLE init failed; restart required");return;}
   NimBLEDevice::setMTU(247);
   scanner=NimBLEDevice::getScan();
-  if(!scanner){initGuard=0;return;}
+  if(!scanner){receiverIssue=ReceiverIssue::NoScanner;initGuard=0;Serial.println("[DUAL] BLE scanner unavailable");return;}
   scanner->setScanCallbacks(&receiver,true);
   scanner->setActiveScan(false);
   scanner->setInterval(160);scanner->setWindow(64);
@@ -187,6 +191,7 @@ void start(){
  packets.store(0);lastSeen.store(0);nextScan=0;nextPull=0;
  portENTER_CRITICAL(&surveyMux);receivedAt=0;survey.epoch=survey.seq=0;survey.count=survey.ap24=survey.ap5=0;portEXIT_CRITICAL(&surveyMux);
  portENTER_CRITICAL(&reportMux);reportAt=0;portEXIT_CRITICAL(&reportMux);
+ receiverIssue=ReceiverIssue::None;
  enabled.store(true);
  Serial.println("[DUAL] heartbeat monitor enabled");
 }
@@ -218,7 +223,8 @@ void tick(){
      }
    }else Serial.println("[C5 AP] low heap; survey pull deferred");
  }
- if(!scanner->isScanning()&&(int32_t)(now-nextScan)>=0){nextScan=now+1000;if(!scanner->start(0,false,true))Serial.println("[DUAL] scan start failed");}
+ if(!scanner->isScanning()&&(int32_t)(now-nextScan)>=0){nextScan=now+1000;if(!scanner->start(0,false,true)){receiverIssue=ReceiverIssue::ScanFailed;Serial.println("[DUAL] scan start failed");}else receiverIssue=ReceiverIssue::None;}
+ else if(scanner->isScanning()&&receiverIssue==ReceiverIssue::ScanFailed)receiverIssue=ReceiverIssue::None;
 }
 SurveyStatus surveyStatus(){
  portENTER_CRITICAL(&surveyMux);
@@ -237,5 +243,25 @@ size_t copySurvey(DualAP* out,size_t capacity){
  if(n)memcpy(out,received,n*sizeof(DualAP));
  portEXIT_CRITICAL(&surveyMux);return n;
 }
-Status status(){Status s;s.enabled=enabled.load()&&autoOn;s.ready=ready;s.count=packets.load();s.lastSeen=lastSeen.load();s.rssi=linkRssi.load();s.keyReady=FG_DUAL_KEY_READY;portENTER_CRITICAL(&reportMux);s.reports=reports;s.reportAt=reportAt;s.verified=s.enabled&&reports&&reportAt&&(uint32_t)(millis()-reportAt)<35000;s.scanOk=s.verified&&(latest.flags&1);s.dualBand=s.verified&&(latest.flags&2);if(s.scanOk){s.ap24=latest.ap24;s.ap5=latest.ap5;}portEXIT_CRITICAL(&reportMux);return s;}
+Status status(){Status s;s.enabled=enabled.load()&&autoOn;s.ready=ready;s.count=packets.load();s.lastSeen=lastSeen.load();s.rssi=linkRssi.load();s.keyReady=FG_DUAL_KEY_READY;portENTER_CRITICAL(&reportMux);s.reports=reports;s.reportAt=reportAt;s.verified=s.enabled&&reports&&reportAt&&(uint32_t)(millis()-reportAt)<35000;s.scanOk=s.verified&&(latest.flags&1);s.dualBand=s.verified&&(latest.flags&2);if(s.scanOk){s.ap24=latest.ap24;s.ap5=latest.ap5;}portEXIT_CRITICAL(&reportMux);
+ const uint32_t now=millis();
+ if(!autoOn){s.link=LinkState::Off;s.reason="OFF";}
+ else if(maintainSeen&&!lastAllowed){s.link=LinkState::Paused;s.reason="RADIO PAUSED";}
+ else if(!s.keyReady){s.link=LinkState::Fault;s.reason="NO KEY";}
+ else if(receiverIssue==ReceiverIssue::Quarantine||receiverIssue==ReceiverIssue::InitFailed){
+   s.link=LinkState::Fault;s.reason=receiverIssue==ReceiverIssue::Quarantine?"POWER CYCLE":"BLE INIT FAILED";
+ }else if(s.verified){s.link=LinkState::Linked;s.reason=s.scanOk?"LINKED":"C5 SCAN WAIT";}
+ else if(receiverIssue==ReceiverIssue::LowHeap||receiverIssue==ReceiverIssue::NoScanner){
+   s.link=LinkState::Retrying;s.reason=receiverIssue==ReceiverIssue::LowHeap?"LOW HEAP":"NO SCANNER";
+   if((int32_t)(nextAttempt-now)>0)s.retryMs=nextAttempt-now;
+ }else if(receiverIssue==ReceiverIssue::ScanFailed){
+   s.link=LinkState::Retrying;s.reason="BLE SCAN RETRY";
+   if((int32_t)(nextScan-now)>0)s.retryMs=nextScan-now;
+ }else if(s.enabled&&s.reportAt){
+   s.link=LinkState::Retrying;s.reason="SIGNAL LOST";
+ }else{
+   s.link=LinkState::Connecting;s.reason=s.enabled?"SEARCHING":"STARTING";
+ }
+ return s;
+}
 }
