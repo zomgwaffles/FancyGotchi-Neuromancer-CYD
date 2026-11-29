@@ -9,6 +9,7 @@
 #include <atomic>
 #include <esp_bt.h>
 #include <esp_system.h>
+#include <esp_random.h>
 namespace {
 constexpr char service[]="7a3c1001-cc51-4c50-9a11-706169726564";
 std::atomic<uint32_t> packets{0}, lastSeen{0};
@@ -68,6 +69,7 @@ static void pullTask(void*){
  if(client){if(client->isConnected())client->disconnect();NimBLEDevice::deleteClient(client);}
  ok=ok&&!pullCancel.load()&&enabled.load();
  portENTER_CRITICAL(&surveyMux);
+ ok=ok&&!pullCancel.load()&&enabled.load();
  if(ok){
    memcpy(received,staging,total*sizeof(DualAP));
    survey.epoch=t.epoch;survey.seq=t.seq;survey.count=total;survey.ap24=ap24;survey.ap5=ap5;
@@ -159,6 +161,7 @@ void start(){
  }
  if(pullBusy.load())return;
  packets.store(0);lastSeen.store(0);nextScan=0;nextPull=0;
+ portENTER_CRITICAL(&surveyMux);receivedAt=0;survey.epoch=survey.seq=0;survey.count=survey.ap24=survey.ap5=0;portEXIT_CRITICAL(&surveyMux);
  portENTER_CRITICAL(&reportMux);reportAt=0;portEXIT_CRITICAL(&reportMux);
  enabled.store(true);
  Serial.println("[DUAL] heartbeat monitor enabled");
