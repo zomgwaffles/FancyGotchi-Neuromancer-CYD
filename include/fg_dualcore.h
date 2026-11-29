@@ -10,6 +10,10 @@ struct SurveyStatus {
 };
 SurveyStatus surveyStatus();
 size_t copySurvey(DualAP* out,size_t capacity);
+struct GhostStatus {uint32_t advertisements=0, manufacturer=0, strong=0, medium=0, weak=0; bool listening=false;};
+void setGhostEnabled(bool on);
+void resetGhost();
+GhostStatus ghostStatus();
 void begin();
 bool autoEnabled();
 bool setAutoEnabled(bool on);
