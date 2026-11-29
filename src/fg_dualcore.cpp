@@ -1,5 +1,7 @@
 #include "fg_dualcore.h"
 #include "fg_dual_protocol.h"
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <cstring>
 #include <Preferences.h>
 #include <NimBLEDevice.h>
@@ -16,6 +18,68 @@ bool ready=false;
 portMUX_TYPE reportMux=portMUX_INITIALIZER_UNLOCKED;
 DualReport latest;
 uint32_t reports=0,reportAt=0;
+ble_addr_t nodeAddress{};
+std::atomic<bool> pullBusy{false},pullCancel{false};
+portMUX_TYPE surveyMux=portMUX_INITIALIZER_UNLOCKED;
+DualAP received[DUAL_MAX_AP], staging[DUAL_MAX_AP];
+FGDualCore::SurveyStatus survey;
+uint32_t receivedAt=0,receivedAge=0,nextPull=0;
+struct PullTarget {ble_addr_t address;uint32_t epoch,seq;};
+PullTarget target{};
+static void pullTask(void*){
+ const PullTarget t=target;
+ bool ok=false,truncated=false;
+ uint16_t total=0,ap24=0,ap5=0;
+ uint32_t age=0,duration=0,started=millis();
+ NimBLEClient* client=NimBLEDevice::createClient();
+ do {
+  if(!client||pullCancel.load())break;
+  client->setConnectTimeout(3000);
+  if(!client->connect(NimBLEAddress(t.address),true,false,true))break;
+  auto* service=client->getService(DUAL_SURVEY_SERVICE);if(!service)break;
+  auto* request=service->getCharacteristic(DUAL_SURVEY_REQUEST);
+  auto* reply=service->getCharacteristic(DUAL_SURVEY_REPLY);
+  if(!request||!reply||!request->canWrite()||!reply->canRead())break;
+  for(unsigned offset=0;offset<DUAL_MAX_AP;offset+=DUAL_PAGE_AP){
+    if(pullCancel.load()||millis()-started>12000)break;
+    DualRequest req;req.epoch=t.epoch;req.seq=t.seq;req.offset=offset;
+    req.nonce=((uint64_t)esp_random()<<32)|esp_random();if(!req.nonce)req.nonce=1;
+    if(!dualSurveySign(req)||!request->writeValue(reinterpret_cast<const uint8_t*>(&req),sizeof(req),true))break;
+    const auto value=reply->readValue();
+    if(value.size()!=sizeof(DualPage))break;
+    DualPage page;memcpy(&page,value.data(),sizeof(page));
+    if(page.magic!=0xa2||page.version!=1||page.epoch!=t.epoch||page.seq!=t.seq||page.nonce!=req.nonce||
+       page.offset!=offset||page.total>DUAL_MAX_AP||offset>page.total||page.count>DUAL_PAGE_AP||
+       page.count!=min((unsigned)DUAL_PAGE_AP,(unsigned)(page.total-offset))||
+       page.ageMs>35000||page.durationMs>35000||page.truncated>1||!dualSurveyVerify(page))break;
+    if(offset==0){total=page.total;truncated=page.truncated;duration=page.durationMs;}
+    else if(total!=page.total||truncated!=(bool)page.truncated||duration!=page.durationMs)break;
+    age=page.ageMs;
+    bool valid=true;
+    for(unsigned i=0;i<page.count&&valid;++i){
+      const auto& a=page.ap[i];if(!dualAPValid(a)){valid=false;break;}
+      for(unsigned j=0;j<offset+i;++j)if(!memcmp(staging[j].bssid,a.bssid,6)){valid=false;break;}
+      if(valid){staging[offset+i]=a;if(a.channel<=14)++ap24;else ++ap5;}
+    }
+    if(!valid)break;
+    if(offset+page.count==total){ok=true;break;}
+  }
+ }while(false);
+ if(client){if(client->isConnected())client->disconnect();NimBLEDevice::deleteClient(client);}
+ ok=ok&&!pullCancel.load()&&enabled.load();
+ portENTER_CRITICAL(&surveyMux);
+ if(ok){
+   memcpy(received,staging,total*sizeof(DualAP));
+   survey.epoch=t.epoch;survey.seq=t.seq;survey.count=total;survey.ap24=ap24;survey.ap5=ap5;
+   survey.truncated=truncated;survey.durationMs=duration;++survey.completed;
+   receivedAt=millis();receivedAge=age;
+ }else if(!pullCancel.load())++survey.errors;
+ portEXIT_CRITICAL(&surveyMux);
+ if(ok)Serial.printf("[C5 AP] survey=%lu records=%u 2G=%u 5G=%u truncated=%u duration=%lu ms\n",(unsigned long)t.seq,total,ap24,ap5,truncated,(unsigned long)duration);
+ else if(!pullCancel.load())Serial.println("[C5 AP] transfer failed; retry on next eligible survey");
+ pullBusy.store(false);
+ vTaskDelete(nullptr);
+}
 NimBLEScan* scanner=nullptr;
 RTC_NOINIT_ATTR uint32_t initGuard;
 class Receiver:public NimBLEScanCallbacks {
@@ -28,7 +92,7 @@ class Receiver:public NimBLEScanCallbacks {
       if(dualVerify(r)){
         portENTER_CRITICAL(&reportMux);
         const bool newer=!reports||r.epoch>latest.epoch||(r.epoch==latest.epoch&&r.seq>latest.seq);
-        if(newer){latest=r;++reports;reportAt=millis();}
+        if(newer){latest=r;nodeAddress=*d->getAddress().getBase();++reports;reportAt=millis();}
         portEXIT_CRITICAL(&reportMux);
         if(newer){linkRssi.store(d->getRSSI());lastSeen.store(millis());packets.fetch_add(1);}
         return;
@@ -83,6 +147,7 @@ void start(){
   attempted=true;
   Serial.printf("[DUAL] controller=%d internal=%u largest=%u IDF=%s\n",(int)esp_bt_controller_get_status(),(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),esp_get_idf_version());Serial.flush();
   if(!NimBLEDevice::init("")){Serial.println("[DUAL] NimBLE init failed; restart required");return;}
+  NimBLEDevice::setMTU(247);
   scanner=NimBLEDevice::getScan();
   if(!scanner){initGuard=0;return;}
   scanner->setScanCallbacks(&receiver,true);
@@ -92,14 +157,58 @@ void start(){
   scanner->setMaxResults(0);
   ready=true;initGuard=0;
  }
- packets.store(0);lastSeen.store(0);nextScan=0;
+ if(pullBusy.load())return;
+ packets.store(0);lastSeen.store(0);nextScan=0;nextPull=0;
  portENTER_CRITICAL(&reportMux);reportAt=0;portEXIT_CRITICAL(&reportMux);
  enabled.store(true);
  Serial.println("[DUAL] heartbeat monitor enabled");
 }
-void stop(){enabled.store(false);if(scanner&&scanner->isScanning())scanner->stop();Serial.println("[DUAL] heartbeat monitor stopped");}
+void stop(){
+ enabled.store(false);pullCancel.store(true);
+ if(scanner&&!pullBusy.load()&&scanner->isScanning())scanner->stop();
+ portENTER_CRITICAL(&surveyMux);receivedAt=0;survey.count=survey.ap24=survey.ap5=0;portEXIT_CRITICAL(&surveyMux);
+ Serial.println("[DUAL] heartbeat monitor stopped");
+}
 void tick(){
- if(enabled.load()&&scanner&&!scanner->isScanning()&&(int32_t)(millis()-nextScan)>=0){nextScan=millis()+1000;if(!scanner->start(0,false,true))Serial.println("[DUAL] scan start failed");}
+ if(!enabled.load()||!scanner||pullBusy.load())return;
+ const uint32_t now=millis();
+ PullTarget t{};bool eligible=false;
+ portENTER_CRITICAL(&reportMux);
+ if(FG_DUAL_KEY_READY&&reportAt&&now-reportAt<20000&&(latest.flags&1)){
+   t={nodeAddress,latest.epoch,latest.seq};eligible=true;
+ }
+ portEXIT_CRITICAL(&reportMux);
+ const auto previous=surveyStatus();
+ if(eligible&&(t.epoch!=previous.epoch||t.seq!=previous.seq)&&(int32_t)(now-nextPull)>=0){
+   nextPull=now+5000;
+   if(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)>=24*1024 &&
+      heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)>=10*1024){
+     if(scanner->isScanning())scanner->stop();
+     if(!scanner->isScanning()){
+       target=t;pullCancel.store(false);pullBusy.store(true);
+       if(xTaskCreate(pullTask,"c5-pull",6144,nullptr,1,nullptr)==pdPASS)return;
+       pullBusy.store(false);Serial.println("[C5 AP] worker allocation failed");
+     }
+   }else Serial.println("[C5 AP] low heap; survey pull deferred");
+ }
+ if(!scanner->isScanning()&&(int32_t)(now-nextScan)>=0){nextScan=now+1000;if(!scanner->start(0,false,true))Serial.println("[DUAL] scan start failed");}
+}
+SurveyStatus surveyStatus(){
+ portENTER_CRITICAL(&surveyMux);
+ SurveyStatus s=survey;const uint32_t now=millis();
+ s.ageMs=receivedAt?receivedAge+(uint32_t)(now-receivedAt):0;
+ s.fresh=enabled.load()&&receivedAt&&s.ageMs<=35000;
+ if(!s.fresh)s.count=s.ap24=s.ap5=0;
+ portEXIT_CRITICAL(&surveyMux);
+ s.busy=pullBusy.load();return s;
+}
+size_t copySurvey(DualAP* out,size_t capacity){
+ if(!out||!capacity)return 0;
+ portENTER_CRITICAL(&surveyMux);
+ const bool fresh=enabled.load()&&receivedAt&&receivedAge+(uint32_t)(millis()-receivedAt)<=35000;
+ const size_t n=fresh?min(capacity,(size_t)survey.count):0;
+ if(n)memcpy(out,received,n*sizeof(DualAP));
+ portEXIT_CRITICAL(&surveyMux);return n;
 }
 Status status(){Status s;s.enabled=enabled.load();s.ready=ready;s.count=packets.load();s.lastSeen=lastSeen.load();s.rssi=linkRssi.load();s.keyReady=FG_DUAL_KEY_READY;portENTER_CRITICAL(&reportMux);s.reports=reports;s.reportAt=reportAt;s.verified=s.enabled&&reports&&reportAt&&(uint32_t)(millis()-reportAt)<35000;s.scanOk=s.verified&&(latest.flags&1);s.dualBand=s.verified&&(latest.flags&2);if(s.scanOk){s.ap24=latest.ap24;s.ap5=latest.ap5;}portEXIT_CRITICAL(&reportMux);return s;}
 }
