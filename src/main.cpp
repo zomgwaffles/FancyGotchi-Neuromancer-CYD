@@ -263,9 +263,26 @@ static void renderFrame() {
   drawLayoutChrome();
   resetLayoutText();
   displayedFooterTelemetry[0]=0;footerTelemetryLeft=307;
+  // Identity comes exclusively from the user's saved deck settings.
+  // Fit both names into the space before the GPS/C5 indicators.
   char identity[48];
   snprintf(identity,sizeof(identity),"%s // %s",FGDeck::operatorName(),FGDeck::name());
-  drawLayoutText(LT_main_title,identity,193);
+  const auto& title=L_TEXT[LT_main_title];
+  const int available=203-title.x;
+  if(!title.hide){
+    tft.setTextSize(1);tft.setTextDatum(TL_DATUM);
+    tft.setTextColor(title.color,C_BG);
+    if(tft.textWidth(identity,2)<=available){
+      tft.drawString(identity,title.x,title.y,2);
+    }else if(tft.textWidth(identity,1)<=available){
+      tft.drawString(identity,title.x,title.y+4,1);
+    }else{
+      char first[24];
+      snprintf(first,sizeof(first),"%s //",FGDeck::operatorName());
+      tft.drawString(first,title.x,title.y,1);
+      tft.drawString(FGDeck::name(),title.x,title.y+9,1);
+    }
+  }
   drawUptime(true);
   drawLayoutText(LT_operator_title);
   displayedGridPage=255;displayedGpsState=-1;displayedC5State=-1;
@@ -2080,6 +2097,12 @@ void loop() {
       wasSettings=false;
       lastSettingsSelection=255;
       displayedDeck[0]=0;
+      // Restore the HUD after SAVE or CANCEL, even when names are unchanged.
+      if(!FGPlugins::inSettings()){
+        renderFrame();displayedFace=SIZE_MAX;displayedRunSecond=UINT32_MAX;
+        displayedRunAPs=UINT32_MAX;displayedWardriveState=-1;
+        displayedTransmission[0]=0;
+      }
     }
   } else if (FGPlugins::inSettings()) {
     if(action==FGTouch::Action::Tap){
