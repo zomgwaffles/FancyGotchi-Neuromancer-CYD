@@ -1,6 +1,7 @@
 #include "fg_dualcore.h"
 #include "fg_dual_protocol.h"
 #include <cstring>
+#include <Preferences.h>
 #include <NimBLEDevice.h>
 #include <esp_heap_caps.h>
 #include <atomic>
@@ -41,8 +42,34 @@ class Receiver:public NimBLEScanCallbacks {
 } receiver;
 uint32_t nextScan=0;
 bool attempted=false;
+bool autoOn=true, lastAllowed=false;
+uint32_t nextAttempt=0;
 }
 namespace FGDualCore {
+void begin(){
+ Preferences p;
+ if(p.begin("fg-dual",true)){autoOn=p.getBool("auto",true);p.end();}
+ Serial.printf("[DUAL] auto monitor=%s\n",autoOn?"ON":"OFF");
+}
+bool autoEnabled(){return autoOn;}
+bool setAutoEnabled(bool on){
+ if(on==autoOn)return true;
+ Preferences p;if(!p.begin("fg-dual",false)){Serial.println("[DUAL] setting save failed");return false;}
+ const bool saved=p.putBool("auto",on)==1;p.end();
+ if(!saved){Serial.println("[DUAL] setting save failed");return false;}
+ autoOn=on;nextAttempt=0;
+ if(!on)stop();
+ Serial.printf("[DUAL] auto monitor=%s\n",autoOn?"ON":"OFF");return true;
+}
+void maintain(bool allowed){
+ if(!allowed||!autoOn){if(enabled.load())stop();lastAllowed=false;return;}
+ const uint32_t now=millis();
+ if(!lastAllowed){nextAttempt=now;lastAllowed=true;}
+ if(!enabled.load()&&(int32_t)(now-nextAttempt)>=0){
+   nextAttempt=now+15000;start();
+ }
+ tick();
+}
 void start(){
  if(enabled.load())return;
  if(!ready){
