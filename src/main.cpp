@@ -82,14 +82,13 @@ static void drawLayoutChrome(){
   tft.drawRect(3,3,314,234,C_FG);
   tft.drawFastHLine(4,LD_header_magenta,312,C_MAGENTA);
   tft.drawFastHLine(4,LD_footer,312,C_DIM);
-  drawLayoutBox(L_OPERATOR);drawLayoutBox(L_RF);drawLayoutBox(L_MODS);
+  drawLayoutBox(L_OPERATOR);drawLayoutBox(L_RF);
   drawLayoutBox(L_PORTRAIT);
   if(L_OPERATOR.w>2){
     tft.drawFastHLine(L_OPERATOR.x+1,LD_operator_magenta,L_OPERATOR.w-2,C_MAGENTA);
     tft.drawFastHLine(L_OPERATOR.x+1,LD_operator_bottom,L_OPERATOR.w-2,C_DIM);
   }
   if(L_RF.w>2)tft.drawFastHLine(L_RF.x+1,LD_rf_magenta,L_RF.w-2,C_MAGENTA);
-  if(L_MODS.w>2)tft.drawFastHLine(L_MODS.x+1,LD_mods_magenta,L_MODS.w-2,C_MAGENTA);
 }
 
 static void drawFace(const NeuromancerArt &a, bool redInverse=false) {
@@ -140,6 +139,9 @@ static uint32_t lastPluginPaint = 0;
 static uint8_t displayedPage = 255;
 static uint8_t gridPage = 0; // RUN, OVERALL, HANDSHAKES, SAT LINK, SCANNER, STORAGE, AP INTEL
 static uint8_t displayedGridPage = 255;
+static bool gridConfig=false;
+static uint8_t configPage=0;
+static int displayedC5State=-1;
 static uint32_t lastGridPaint = 0;
 static char displayedLine1[32] = {};
 static char displayedLine2[32] = {};
@@ -262,9 +264,7 @@ static void renderFrame() {
   drawLayoutText(LT_main_title,"GRID RUNNER",215);
   drawUptime(true);
   drawLayoutText(LT_operator_title);
-  drawLayoutText(LT_rf_title);
-  displayedGridPage=255;
-  drawLayoutText(LT_mods_heading);
+  displayedGridPage=255;displayedGpsState=-1;displayedC5State=-1;
 }
 
 static void renderSettings() {
@@ -381,6 +381,168 @@ static const char* hudSDStatus(const FGStorageStats& capture,const FGAPDB::Statu
   return (capture.present || db.mounted)?"OK":"--";
 }
 
+// Unified GRID panel. Each row is independently cached; only changed rows
+// are repainted. A complete panel clear happens only on view changes.
+static constexpr uint8_t GRID_PAGES=9, CONFIG_PAGES=3;
+static char panelRows[7][64]={};
+static uint16_t panelColors[7]={};
+static void panelRow(uint8_t row,const char* key,const char* val,uint16_t color=C_GREEN){
+  if(row>=7)return;
+  char combined[64];snprintf(combined,sizeof(combined),"%s|%s",key,val);
+  if(!strcmp(panelRows[row],combined)&&panelColors[row]==color)return;
+  snprintf(panelRows[row],sizeof(panelRows[row]),"%s",combined);panelColors[row]=color;
+  const int y=57+row*17;
+  tft.fillRect(132,y,173,16,C_BG);
+  tft.setTextDatum(TL_DATUM);tft.setTextColor(C_WHITE,C_BG);
+  tft.drawString(key,136,y,1);
+  tft.setTextColor(color,C_BG);
+  const int available=300-136-tft.textWidth(key,1)-5;
+  char shortVal[48];snprintf(shortVal,sizeof(shortVal),"%s",val);
+  uint8_t font=tft.textWidth(shortVal,2)<=available?2:1;
+  while(shortVal[0]&&tft.textWidth(shortVal,font)>available)shortVal[strlen(shortVal)-1]=0;
+  tft.drawRightString(shortVal,300,y,font);
+}
+static void panelNum(uint8_t row,const char* key,uint64_t value,uint16_t color=C_GREEN){
+  char b[24];snprintf(b,sizeof(b),"%llu",(unsigned long long)value);panelRow(row,key,b,color);
+}
+static void panelTime(uint8_t row,const char* key,uint64_t ms){
+  char b[32];uint64_t sec=ms/1000;snprintf(b,sizeof(b),"%02llu:%02u:%02u",(unsigned long long)(sec/3600),(unsigned)(sec/60%60),(unsigned)(sec%60));panelRow(row,key,b);
+}
+static void drawGridGear(){
+  const uint16_t c=gridConfig?C_AMBER:C_FG;const int x=296,y=44;
+  tft.drawCircle(x,y,6,c);tft.drawCircle(x,y,2,c);
+  const int8_t d[][2]={{0,-1},{1,-1},{1,0},{1,1},{0,1},{-1,1},{-1,0},{-1,-1}};
+  for(auto &v:d)tft.drawLine(x+v[0]*5,y+v[1]*5,x+v[0]*8,y+v[1]*8,c);
+}
+static void panelArrows(uint8_t index,uint8_t count,const char* label){
+  tft.drawFastHLine(132,176,173,C_DIM);
+  tft.setTextColor(C_FG,C_BG);tft.drawCentreString("<",150,181,2);tft.drawCentreString(">",288,181,2);
+  char b[35];snprintf(b,sizeof(b),"%s %u/%u",label,index+1,count);
+  tft.drawCentreString(b,219,185,1);
+}
+static void panelAction(uint8_t row,const char* key,const char* value,uint16_t c=C_FG){
+  // 28px high touch targets for system actions.
+  const int y=57+row*29;
+  char b[64];snprintf(b,sizeof(b),"%s|%s",key,value);
+  if(!strcmp(panelRows[row],b)&&panelColors[row]==c)return;
+  snprintf(panelRows[row],sizeof(panelRows[row]),"%s",b);panelColors[row]=c;
+  tft.fillRect(133,y,171,27,C_BG);tft.drawRect(133,y,171,27,C_DIM);
+  tft.setTextColor(C_WHITE,C_BG);tft.drawString(key,139,y+9,1);
+  char v[45];snprintf(v,sizeof(v),"%s",value);
+  const int limit=298-139-tft.textWidth(key,1)-5;
+  const uint8_t font=tft.textWidth(v,2)<=limit?2:1;
+  while(v[0]&&tft.textWidth(v,font)>limit)v[strlen(v)-1]=0;
+  tft.setTextColor(c,C_BG);tft.drawRightString(v,298,y+7,font);
+}
+static void renderGridPanel(){
+  const uint8_t key=gridConfig?100+configPage:gridPage;
+  const bool full=displayedGridPage!=key;
+  if(!full&&millis()-lastGridPaint<1000)return;
+  displayedGridPage=key;lastGridPaint=millis();
+  tft.setTextDatum(TL_DATUM);tft.setTextSize(1);
+  const char* titles[]={"RUN DATA","OVERALL","HANDSHAKES","SAT LINK","SCANNER","STORAGE","AP INTEL","SPECTRAL","DUAL CORE"};
+  if(full){
+    tft.fillRect(129,35,179,165,C_BG);
+    tft.drawFastHLine(129,53,179,C_MAGENTA);
+    memset(panelRows,0,sizeof(panelRows));
+    tft.setTextColor(C_FG,C_BG);tft.drawString(gridConfig?"SYS // CONFIG":titles[gridPage],136,36,2);
+    drawGridGear();
+    panelArrows(gridConfig?configPage:gridPage,gridConfig?CONFIG_PAGES:GRID_PAGES,
+      gridConfig?(configPage==0?"RADIO":configPage==1?"SYSTEM":"DECK/DATA"):"DATA");
+  }
+  const auto run=FGWardrive::status();const auto db=FGAPDB::status();
+  const auto sd=FGStorage::snapshot();const auto c5=FGDualCore::status();
+  const auto survey=FGDualCore::surveyStatus();
+  char b[48];
+  if(gridConfig){
+    if(configPage==0){
+      snprintf(b,sizeof(b),"%s %u ms",FGPlugins::hopMode(),FGPlugins::hopMs());
+      panelAction(0,"HOP",b);
+      const uint16_t mask=FGPlugins::channelsMask();
+      const uint16_t signature=mask|(FGDualCore::autoEnabled()?0x8000:0);
+      static uint16_t previous=0xffff;
+      if(full||previous!=signature){
+        for(uint8_t i=0;i<12;++i){
+          int x=134+(i%4)*43,y=87+(i/4)*28;
+          bool on=i==11?FGDualCore::autoEnabled():((mask>>i)&1);
+          const uint16_t fill=on?C_FG:0x0863;
+          tft.fillRect(x,y,40,25,fill);
+          tft.setTextColor(on?C_BG:C_WHITE,fill);
+          if(i==11)snprintf(b,sizeof(b),"C5");else snprintf(b,sizeof(b),"%u",i+1);
+          tft.drawCentreString(b,x+20,y+5,2);
+        }
+        previous=signature;
+      }
+    }else if(configPage==1){
+      panelAction(0,"PCAP",FGPlugins::loggingEnabled()?"ON":"OFF");
+      snprintf(b,sizeof(b),"%u%%",FGPlugins::brightnessPercent());panelAction(1,"BRIGHT",b);
+      panelAction(2,"LED",FGPlugins::ledEnabled()?"ON":"OFF");
+      panelAction(3,"WEB",FGWeb::active()?"ON":"OFF",FGWeb::active()?C_GREEN:C_FG);
+    }else{
+      panelAction(0,"DECK",FGDeck::name());panelAction(1,"USER",FGDeck::operatorName());
+      panelAction(2,"DATA VAULT","OPEN");
+      panelAction(3,"WEB FILES",FGWeb::active()?"ONLINE":"START",FGWeb::active()?C_GREEN:C_FG);
+    }
+    return;
+  }
+  const auto intel=FGRunIntel::status();const auto hs=FGHandshake::status();const auto gps=FGGps::snapshot();
+  switch(gridPage){
+    case 0:
+      panelNum(0,"AP IN RANGE",state.activeAPs);panelNum(1,"NEW",run.newAPs);
+      panelNum(2,"TOTAL",intel.wifi);panelNum(3,"CAP",run.fourWayCaptures,C_AMBER);
+      if(intel.bleReady)panelNum(4,"BLE",intel.ble,0xB39F);else panelRow(4,"BLE","--",0xB39F);
+      panelNum(5,"CSV ROWS",run.realObservations);
+      panelRow(6,"RUN",run.suspended?"HOLD":run.logging?"ACTIVE":"IDLE",run.suspended?C_AMBER:C_FG);break;
+    case 1:
+      if(db.mounted||db.uniqueCommitted)panelNum(0,"WIFI",db.uniqueCommitted);else panelRow(0,"WIFI","--");
+      panelNum(1,"RUNS",run.lifetimeRuns);panelNum(2,"CAP",run.lifetimeCAP,C_AMBER);
+      if(intel.lifetimeKnown)panelNum(3,"BLE",intel.lifetimeBLE,0xB39F);else panelRow(3,"BLE","--",0xB39F);
+      panelTime(4,"TOTAL TIME",run.lifetimeElapsedMs);panelRow(5,"SD",hudSDStatus(sd,db));break;
+    case 2:
+      panelNum(0,"EAPOL",hs.eapolKey);panelNum(1,"PARTIAL",hs.partial);
+      panelNum(2,"4WAY",hs.complete,C_AMBER);panelNum(3,"SAVED",sd.saved);break;
+    case 3:{
+      const bool fix=FGGps::hasFreshFix();
+      panelRow(0,"FIX",fix?"LOCKED":"NO FIX",fix?C_GREEN:C_AMBER);panelNum(1,"SAT",gps.satellites);
+      snprintf(b,sizeof(b),"%.6f",gps.latitude);panelRow(2,"LAT",fix?b:"--");
+      snprintf(b,sizeof(b),"%.6f",gps.longitude);panelRow(3,"LON",fix?b:"--");
+      snprintf(b,sizeof(b),"%.1f km/h",gps.speedKph);panelRow(4,"SPEED",fix?b:"--");
+      snprintf(b,sizeof(b),"%.1f m",gps.altitudeM);panelRow(5,"ALT",fix&&gps.altitudeValid&&millis()-gps.lastGgaMs<=5000?b:"--");
+      panelRow(6,"UART",FGGps::receiving()?"ONLINE":"OFFLINE");break;}
+    case 4:
+      panelNum(0,"CHANNEL",state.channel);panelNum(1,"STATIONS",state.activeStations);
+      panelNum(2,"FRAMES",state.frames);panelNum(3,"DROPS",state.dropped,C_AMBER);
+      panelNum(4,"BEACONS",state.beacons);panelNum(5,"HOP MS",FGCore::hopInterval());
+      panelRow(6,"RADIO",FGCore::hopPaused()?"PAUSED":"PASSIVE");break;
+    case 5:
+      panelRow(0,"SD",hudSDStatus(sd,db));panelRow(1,"LOG",sd.enabled?(run.gpsLoggingAllowed?"ON":"HOLD"):"OFF");
+      panelNum(2,"SAVED",sd.saved);panelNum(3,"ERRORS",sd.errors,C_AMBER);panelNum(4,"DB RECORDS",db.recordsCommitted);
+      panelNum(5,"DB ERRORS",db.ioErrors,C_AMBER);break;
+    case 6:
+      for(uint8_t i=0;i<5;++i){char label[8];snprintf(label,sizeof(label),"L%u",i);if(db.intelReady)panelNum(i,label,db.intelLevels[i]);else panelRow(i,label,"--");}
+      panelRow(5,"STATUS",db.intelFault?"ERROR":!db.intelReady?"LOADING":db.intelScopeConfigured?"READY":"AP ONLY");break;
+    case 7:{
+      const auto rf=FGCore::rfView();uint32_t rate[11]={},peak=1;
+      for(unsigned i=0;i<11;++i){const auto& c=rf.channel[i];if(c.dwellMs)rate[i]=(uint64_t)c.frames*1000/c.dwellMs;peak=max(peak,rate[i]);}
+      static uint8_t oldH[11]={};static uint16_t oldC[11]={};
+      for(unsigned i=0;i<11;++i){
+        uint8_t h=(uint64_t)rate[i]*79/peak;uint16_t color=rf.channel[i].disconnects>=20?C_RED:C_FG;
+        int x=134+i*15;
+        if(full||h!=oldH[i]||color!=oldC[i]){
+          tft.fillRect(x,59,12,79-h,C_BG);if(h)tft.fillRect(x,138-h,12,h,color);
+          oldH[i]=h;oldC[i]=color;
+        }
+        if(full){tft.setTextColor(C_WHITE,C_BG);tft.drawCentreString(String(i+1),x+6,141,1);}
+      }
+      panelRow(6,"ICE WATCH",rf.paused?"FROZEN":rf.elapsedMs?"SAMPLED":"WAITING",C_AMBER);break;}
+    case 8:
+      panelRow(0,"C5",!FGDualCore::autoEnabled()?"OFF":!c5.keyReady?"NO KEY":survey.busy?"RX":survey.fresh?"READY":c5.verified?"WAIT AP":"SEARCH",survey.fresh?C_GREEN:C_AMBER);
+      if(survey.fresh){panelNum(1,"2.4 GHz",survey.ap24);panelNum(2,"5 GHz",survey.ap5,0xB39F);panelNum(3,"RECEIVED",survey.count);panelNum(4,"AGE (s)",survey.ageMs/1000);}
+      else{panelRow(1,"2.4 GHz","--");panelRow(2,"5 GHz","--",0xB39F);panelRow(3,"RECEIVED","--");panelRow(4,"AGE (s)","--");}
+      panelNum(5,"TRANSFERS",survey.completed);panelNum(6,"ERRORS",survey.errors,C_AMBER);break;
+  }
+}
+
 static void renderChanged() {
   if (FGKeyboard::active()) { FGKeyboard::draw(tft); return; }
   if (FGPlugins::inSettings()) { renderSettings(); return; }
@@ -420,115 +582,7 @@ static void renderChanged() {
   }
   char buf[48];
   // Page-specific live values; each statistic has an independent layout ID.
-  if(displayedGridPage!=gridPage || (uint32_t)(millis()-lastGridPaint)>=1000UL) {
-    if(displayedGridPage!=gridPage){
-      // A page invalidation may set displayedGridPage to 255 before rendering.
-      // Always clear the RF content area on transitions, including raw graph pixels.
-      tft.fillRect(L_RF.x+3,LD_rf_magenta+2,L_RF.w-6,L_RF.y+L_RF.h-LD_rf_magenta-4,C_BG);
-      for(unsigned i=0;i<LT_COUNT;++i)if(L_TEXT[i].page>=0 && L_TEXT[i].page<7)clearLayoutText((LayoutTextId)i);
-    }
-    const auto hs=FGHandshake::status();
-    const auto sd=FGStorage::snapshot();
-    const auto gps=FGGps::snapshot();
-    const auto run=FGWardrive::status();
-    const auto intel=FGRunIntel::status();
-    const auto db=FGAPDB::status();
-    switch(gridPage) {
-      case 0:
-        drawLayoutText(LT_rf_run_name);
-        drawLayoutFormat(LT_rf_run_ap,"AP : %d",nearby);
-        drawLayoutFormat(LT_rf_run_rssi,"RSSI : %d",strongest);
-        drawLayoutFormat(LT_rf_run_new,"NEW : %lu",(unsigned long)run.newAPs);
-        drawLayoutFormat(LT_rf_run_total,"TOT : %lu",(unsigned long)intel.wifi);
-        drawLayoutFormat(LT_rf_run_logged,"CAP : %lu",(unsigned long)run.fourWayCaptures);
-        if(intel.bleReady)drawLayoutFormat(LT_rf_run_ble,"BLE : %lu",(unsigned long)intel.ble);
-        else drawLayoutText(LT_rf_run_ble,"BLE : --");
-        drawLayoutTime(LT_rf_run_time,"TIME : ",run.elapsedMs);
-        break;
-      case 1:
-        drawLayoutText(LT_rf_overall_name);
-        if(db.mounted || db.uniqueCommitted)
-          drawLayoutFormat(LT_rf_overall_total,"WIFI : %lu",(unsigned long)db.uniqueCommitted);
-        else drawLayoutText(LT_rf_overall_total,"WIFI : --");
-        drawLayoutFormat(LT_rf_overall_runs,"RUNS : %lu",(unsigned long)run.lifetimeRuns);
-        drawLayoutFormat(LT_rf_overall_cap,"CAP : %llu",(unsigned long long)run.lifetimeCAP);
-        if(intel.lifetimeKnown)drawLayoutFormat(LT_rf_overall_ble,"BLE : %lu",(unsigned long)intel.lifetimeBLE);
-        else drawLayoutText(LT_rf_overall_ble,"BLE : --");
-        drawLayoutTime(LT_rf_overall_time,"TIME : ",run.lifetimeElapsedMs);
-        break;
-      case 2:
-        drawLayoutText(LT_rf_handshakes_name);
-        drawLayoutFormat(LT_rf_handshakes_eapol,"EAPOL : %lu",(unsigned long)hs.eapolKey);
-        drawLayoutFormat(LT_rf_handshakes_partial,"PARTIAL : %lu",(unsigned long)hs.partial);
-        drawLayoutFormat(LT_rf_handshakes_complete,"4WAY : %lu",(unsigned long)hs.complete);
-        break;
-      case 3:
-        drawLayoutText(LT_rf_gps_name);
-        drawLayoutFormat(LT_rf_gps_fix,"FIX : %s",FGGps::hasFreshFix()?"YES":"NO");
-        drawLayoutFormat(LT_rf_gps_sat,"SAT : %u",(unsigned)gps.satellites);
-        if(FGGps::hasFreshFix()){
-          drawLayoutFormat(LT_rf_gps_lat,"LAT : %.6f",gps.latitude);
-          drawLayoutFormat(LT_rf_gps_lon,"LON : %.6f",gps.longitude);
-        }else{
-          drawLayoutText(LT_rf_gps_lat,"LAT : --");drawLayoutText(LT_rf_gps_lon,"LON : --");
-        }
-        break;
-      case 4:
-        drawLayoutText(LT_rf_radio_name);
-        drawLayoutFormat(LT_rf_radio_ch,"CH : %02u",(unsigned)state.channel);
-        drawLayoutFormat(LT_rf_radio_sta,"STA : %u",(unsigned)state.activeStations);
-        drawLayoutFormat(LT_rf_radio_frames,"FRAMES : %lu",(unsigned long)state.frames);
-        drawLayoutFormat(LT_rf_radio_drop,"DROP : %lu",(unsigned long)state.dropped);
-        break;
-      case 5:
-        drawLayoutText(LT_rf_storage_name);
-        drawLayoutFormat(LT_rf_storage_sd,"SD : %s",hudSDStatus(sd,db));
-        drawLayoutFormat(LT_rf_storage_log,"LOG : %s",sd.enabled?(run.gpsLoggingAllowed?"ON":"HOLD"):"OFF");
-        drawLayoutFormat(LT_rf_storage_saved,"SAVED : %lu",(unsigned long)sd.saved);
-        drawLayoutFormat(LT_rf_storage_errors,"ERRORS : %lu",(unsigned long)sd.errors);
-        break;
-      case 6: {
-        drawLayoutText(LT_rf_intel_name);
-        const LayoutTextId ids[]={LT_rf_intel_l0,LT_rf_intel_l1,LT_rf_intel_l2,LT_rf_intel_l3,LT_rf_intel_l4};
-        for(unsigned i=0;i<5;++i){
-          if(db.intelReady)drawLayoutFormat(ids[i],"L%u : %lu",i,(unsigned long)db.intelLevels[i]);
-          else drawLayoutFormat(ids[i],"L%u : --",i);
-        }
-        drawLayoutText(LT_rf_intel_state,db.intelFault?"INTEL ERR":!db.intelReady?"LOADING":db.intelScopeConfigured?"READY":"AP ONLY");
-        break;
-      }
-    }
-    if(gridPage==7){
-      const auto rf=FGCore::rfView();
-      const int x=L_RF.x+5,y=LD_rf_magenta+3,w=L_RF.w-10,h=L_RF.y+L_RF.h-y-3;
-      tft.fillRect(x,y,w,h,C_BG);
-      drawLayoutText(LT_rf_radio_name,"SPECTRAL INTEL");
-      uint32_t rates[11]={},peak=1;
-      for(unsigned i=0;i<11;++i){const auto& c=rf.channel[i];if(c.dwellMs)rates[i]=(uint64_t)c.frames*1000/c.dwellMs;if(rates[i]>peak)peak=rates[i];}
-      const int barW=w/11,barH=max(1,h-23);
-      for(unsigned i=0;i<11;++i){
-        const int bh=(uint64_t)rates[i]*barH/peak;
-        if(bh)tft.fillRect(x+i*barW,y+barH-bh,max(1,barW-2),bh,rf.channel[i].disconnects>=20?C_RED:C_FG);
-        tft.setTextColor(C_WHITE,C_BG);tft.drawString(String(i+1),x+i*barW,y+1+barH,1);
-      }
-      tft.setTextColor(rf.alerts?C_AMBER:C_FG,C_BG);
-      String label=rf.paused?String("FROZEN / WEB"):!rf.elapsedMs?String("SAMPLING..."):String("ICE WATCH: ")+rf.alerts;
-      tft.drawString(label,x,y+h-8,1);
-    }
-    if(gridPage==8){
-      const auto c5=FGDualCore::status();
-      const auto survey=FGDualCore::surveyStatus();
-      const char* status=!FGDualCore::autoEnabled()?"OFF":!c5.keyReady?"NO KEY":survey.busy?"RX":survey.fresh?"READY":c5.verified?"WAIT AP":c5.enabled?"SEARCH":"WAIT";
-      drawLayoutText(LT_rf_radio_name,"DUAL CORE");
-      if(survey.fresh)drawLayoutFormat(LT_rf_radio_ch,"C5 : %u%s AP",(unsigned)survey.count,survey.truncated?"+":"");
-      else drawLayoutFormat(LT_rf_radio_ch,"C5 : %s",status);
-      if(survey.fresh)drawLayoutFormat(LT_rf_radio_frames,"2.4G : %u",(unsigned)survey.ap24);
-      else drawLayoutText(LT_rf_radio_frames,"2.4G : --");
-      if(survey.fresh)drawLayoutFormat(LT_rf_radio_drop,"5G : %u",(unsigned)survey.ap5);
-      else drawLayoutText(LT_rf_radio_drop,"5G : --");
-    }
-    displayedGridPage=gridPage;lastGridPaint=millis();
-  }
+  renderGridPanel();
   // Home-screen GPS indicator, independent of the selected plugin.
   const int gpsState = FGWardrive::status().suspended?0:FGGps::hasFreshFix() ? 2 : (FGGps::receiving() ? 1 : 0);
   if (displayedGpsState != gpsState) {
@@ -557,6 +611,15 @@ static void renderChanged() {
         if(sat[y][x]=='#')tft.drawPixel(sx+x,sy+y,color);
     displayedGpsState = gpsState;
   }
+  const auto link=FGDualCore::status();
+  const int c5State=!FGDualCore::autoEnabled()?0:link.verified?3:link.enabled?2:1;
+  if(displayedC5State!=c5State){
+    tft.fillRect(289,7,21,17,C_BG);
+    const uint16_t c=c5State==3?C_GREEN:c5State==2?C_AMBER:c5State==1?C_RED:C_DIM;
+    tft.drawRoundRect(290,10,10,7,2,c);tft.drawRoundRect(299,14,10,7,2,c);
+    tft.drawLine(297,16,302,14,c);
+    displayedC5State=c5State;
+  }
   // The button keeps its live touch action even if its text is hidden.
   const auto run=FGWardrive::status();
   const int wdState=run.suspended?(((millis()/500UL)%2)?2:3):run.logging?1:0;
@@ -583,48 +646,6 @@ static void renderChanged() {
     }
   }
   drawLayoutText(LT_footer_message,transmission,messageLimit);
-  if(displayedPage!=FGPlugins::page() || (uint32_t)(millis()-lastPluginPaint)>=1000UL){
-    const FGPluginView view=FGPlugins::render(state);
-    if(displayedPage!=FGPlugins::page())for(unsigned i=0;i<LT_COUNT;++i)if(L_TEXT[i].page>=7)clearLayoutText((LayoutTextId)i);
-    switch(FGPlugins::page()) {
-      case 0:
-        drawLayoutText(LT_mods_radio_name);
-        drawLayoutText(LT_mods_radio_mode,view.line1);
-        drawLayoutText(LT_mods_radio_channels,view.line2);
-        drawLayoutText(LT_mods_radio_hint,view.line3);
-        break;
-      case 1:
-        drawLayoutText(LT_mods_capture_name);
-        drawLayoutText(LT_mods_capture_pcap,view.line1);
-        drawLayoutText(LT_mods_capture_hint,view.line3);
-        break;
-      case 2:
-        drawLayoutText(LT_mods_display_name);
-        drawLayoutText(LT_mods_display_brightness,view.line1);
-        drawLayoutText(LT_mods_display_led,view.line2);
-        drawLayoutText(LT_mods_display_hint,view.line3);
-        break;
-      case 3:
-        drawLayoutText(LT_mods_web_name);
-        drawLayoutText(LT_mods_web_dashboard,view.line1);
-        drawLayoutText(LT_mods_web_ip,view.line2);
-        drawLayoutText(LT_mods_web_hint,view.line3);
-        break;
-      case 4:
-        drawLayoutText(LT_mods_deck_name);
-        drawLayoutText(LT_mods_deck_deck,view.line1);
-        drawLayoutText(LT_mods_deck_operator,view.line2);
-        drawLayoutText(LT_mods_deck_hint,view.line3);
-        break;
-      case 5:
-        drawLayoutText(LT_mods_radio_name,"DATA");
-        drawLayoutText(LT_mods_radio_mode,view.line1);
-        drawLayoutText(LT_mods_radio_channels,view.line2);
-        drawLayoutText(LT_mods_radio_hint,view.line3);
-        break;
-    }
-    displayedPage=FGPlugins::page();lastPluginPaint=millis();
-  }
   if(strcmp(displayedDeck,FGDeck::name())!=0 || strcmp(displayedOperator,FGDeck::operatorName())!=0){
     snprintf(displayedDeck,sizeof(displayedDeck),"%s",FGDeck::name());
     snprintf(displayedOperator,sizeof(displayedOperator),"%s",FGDeck::operatorName());
@@ -1467,7 +1488,7 @@ static bool standaloneUI(FGTouch::Action action){
   // Only the first Hold event switches modes; LongHold from the same
   // continuous press must not immediately switch back.
   if(!toolPage){
-    if(point && action==FGTouch::Action::Hold && y<=LD_header_magenta+5 && !FGPlugins::inSettings() && !FGKeyboard::active()){
+    if(point && action==FGTouch::Action::Hold && y<=LD_header_magenta && !FGPlugins::inSettings() && !FGKeyboard::active()){
       if(FGWardrive::status().logging){FGWardrive::notifyWebBlocked();return false;}
       if(FGWeb::active())FGWeb::stop();
       FGWardrive::setStandaloneTools(true);
@@ -1986,27 +2007,53 @@ void loop() {
     if(FGTouch::screenPoint(tx,ty)) {
       if(tx>=L_BUTTON.x&&tx<L_BUTTON.x+L_BUTTON.w&&ty>=L_BUTTON.y&&ty<L_BUTTON.y+L_BUTTON.h)
         FGWardrive::toggleRealSession();
-      else if(tx>=L_RF.x&&tx<L_RF.x+L_RF.w&&ty>=L_RF.y&&ty<L_RF.y+L_RF.h){
-        gridPage=(gridPage+1)%9;displayedGridPage=255;
-      }else if(tx>=L_MODS.x&&tx<L_MODS.x+L_MODS.w&&ty>=L_MODS.y&&ty<L_MODS.y+L_MODS.h)
-        FGPlugins::next();
-    }
-  } else if(action==FGTouch::Action::Hold) {
-    int16_t tx=0,ty=0;
-    if(FGTouch::screenPoint(tx,ty)&&tx>=L_MODS.x&&tx<L_MODS.x+L_MODS.w&&ty>=L_MODS.y&&ty<L_MODS.y+L_MODS.h)
-      {
-        if(FGPlugins::page()==5){
-          if(FGWardrive::status().logging){FGWardrive::notifyWebBlocked();}
-          else {
-            if(FGWeb::active())FGWeb::stop();
-            FGWardrive::setStandaloneTools(true);
-            toolPage=10;paintedTool=255;detailOwner=0;detailPage=0;fileOffset=0;
-            FGFiles::refresh();
-            delay(20);return;
+      else if(tx>=280&&tx<313&&ty>=32&&ty<57){
+        gridConfig=!gridConfig;displayedGridPage=255;
+      }else if(tx>=L_RF.x&&tx<L_RF.x+L_RF.w&&ty>=176&&ty<202){
+        if(tx<181||tx>=257){
+          const int delta=tx<181?-1:1;
+          if(gridConfig)configPage=(configPage+CONFIG_PAGES+delta)%CONFIG_PAGES;
+          else gridPage=(gridPage+GRID_PAGES+delta)%GRID_PAGES;
+          displayedGridPage=255;
+        }
+      }else if(gridConfig&&tx>=132&&tx<307&&ty>=57&&ty<175){
+        if(configPage==0){
+          if(ty<84)FGPlugins::nextHopInterval();
+          else if(ty>=87&&ty<171&&(ty-87)%28<25){
+            const int col=(tx-134)/43,row=(ty-87)/28;
+            if(tx>=134&&col<4&&row<3&&(tx-134)%43<40){
+              const uint8_t index=row*4+col;
+              if(index==11)FGDualCore::setAutoEnabled(!FGDualCore::autoEnabled());
+              else FGPlugins::toggleChannel(index+1);
+            }
           }
-        }else if(FGPlugins::page()==3 || FGPlugins::page()==1){FGPlugins::settingsHold();displayedPage=255;}
-        else {FGPlugins::openSettings();categoryOpenedAt=millis();}
+        }else{
+          const uint8_t row=(ty-57)/29;
+          if(row<4&&(ty-57)%29<27){
+            if(configPage==1){
+              if(row==0)FGPlugins::applySetting(1,0);
+              else if(row==1)FGPlugins::applySetting(2,0);
+              else if(row==2)FGPlugins::applySetting(2,1);
+              else FGPlugins::applySetting(3,0);
+            }else if(row<2){
+              FGPlugins::applySetting(4,row);
+              if(FGPlugins::consumeKeyboardRequest())FGKeyboard::open(row==1);
+            }else if(row==2){
+              if(FGWardrive::status().logging)FGWardrive::notifyWebBlocked();
+              else {
+                if(FGWeb::active())FGWeb::stop();
+                FGWardrive::setStandaloneTools(true);
+                toolPage=10;paintedTool=255;detailOwner=0;detailPage=0;fileOffset=0;
+                FGFiles::refresh();delay(20);return;
+              }
+            }else if(!FGWeb::active())FGPlugins::applySetting(3,0);
+          }
+        }
+        lastGridPaint=millis()-1000;
+      }else if(!gridConfig&&tx>=L_RF.x&&tx<L_RF.x+L_RF.w&&ty>=57&&ty<176){
+        gridPage=(gridPage+1)%GRID_PAGES;displayedGridPage=255;
       }
+    }
   }
   if (!presentGpsWarning() && !FGIntrusion::active()) renderChanged();
   delay(20);
