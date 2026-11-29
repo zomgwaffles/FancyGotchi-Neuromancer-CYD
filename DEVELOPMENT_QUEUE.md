@@ -20,4 +20,6 @@ New feedback is appended here. Do not drop or silently replace a pending item. F
 
 | 11 | Restore dynamic operator // deck identity in GRID RUNNER header, with GPS and C5 icons left of uptime and right-packed footer. | Implemented; compile/display verification pending. |
 
+| 12 | Subtle animation of Case's existing mood artwork without changing mood triggers or HUD layout. | Active portrait-only UI enhancement; prior validation and functional backlog retained. |
+
 Do not erase SD/NVS or regenerate existing local C5 keys during ordinary updates. No change is marked hardware-tested without a real test result. Group deployments where practical, but do not skip validation blockers.
