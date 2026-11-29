@@ -616,6 +616,12 @@ static void renderChanged() {
         drawLayoutText(LT_mods_deck_operator,view.line2);
         drawLayoutText(LT_mods_deck_hint,view.line3);
         break;
+      case 5:
+        drawLayoutText(LT_mods_radio_name,"DATA");
+        drawLayoutText(LT_mods_radio_mode,view.line1);
+        drawLayoutText(LT_mods_radio_channels,view.line2);
+        drawLayoutText(LT_mods_radio_hint,view.line3);
+        break;
     }
     displayedPage=FGPlugins::page();lastPluginPaint=millis();
   }
@@ -1447,7 +1453,7 @@ static bool standaloneUI(FGTouch::Action action){
     if(y>=4 && y<35 && x>=248 && x<312){
       if(toolPage==11)reconRunning=false;
       if(toolPage==16)FGDualCore::setGhostEnabled(false);
-      if(toolPage==2){closeToolShell();Serial.println("[MODE] GRID RUNNER");}
+      if(toolPage==2||toolPage==10){closeToolShell();Serial.println("[MODE] GRID RUNNER");}
       else toolPage=2;
     }else if(toolPage==2 && y>=210 && y<235){
       if(x>=12 && x<308){matrixBrief();matrixFooter();}
@@ -1913,7 +1919,19 @@ void loop() {
   } else if(action==FGTouch::Action::Hold) {
     int16_t tx=0,ty=0;
     if(FGTouch::screenPoint(tx,ty)&&tx>=L_MODS.x&&tx<L_MODS.x+L_MODS.w&&ty>=L_MODS.y&&ty<L_MODS.y+L_MODS.h)
-      { if(FGPlugins::page()==3 || FGPlugins::page()==1) { FGPlugins::settingsHold(); displayedPage=255; } else { FGPlugins::openSettings(); categoryOpenedAt=millis(); } }
+      {
+        if(FGPlugins::page()==5){
+          if(FGWardrive::status().logging){FGWardrive::notifyWebBlocked();}
+          else {
+            if(FGWeb::active())FGWeb::stop();
+            FGWardrive::setStandaloneTools(true);
+            toolPage=10;paintedTool=255;detailOwner=0;detailPage=0;fileOffset=0;
+            FGFiles::refresh();
+            delay(20);return;
+          }
+        }else if(FGPlugins::page()==3 || FGPlugins::page()==1){FGPlugins::settingsHold();displayedPage=255;}
+        else {FGPlugins::openSettings();categoryOpenedAt=millis();}
+      }
   }
   if (!presentGpsWarning() && !FGIntrusion::active()) renderChanged();
   delay(20);
