@@ -6,9 +6,9 @@
     {
       "id": "main.title",
       "text": "OPERATOR // NEUROMANCER",
-      "x": 10,
+      "x": 9,
       "y": 7,
-      "size": 2,
+      "size": 1,
       "color": "#2dffff",
       "align": "left",
       "hide": false
@@ -19,7 +19,7 @@
       "x": 307,
       "y": 7,
       "size": 1,
-      "color": "#e13fff",
+      "color": "#2dffff",
       "align": "right",
       "hide": false
     },
@@ -35,12 +35,12 @@
     },
     {
       "id": "operator.title",
-      "text": "UPLINK // ONLINE",
-      "x": 18,
-      "y": 40,
+      "text": "/// CASE // AI ///",
+      "x": 59,
+      "y": 140,
       "size": 1,
-      "color": "#2dffff",
-      "align": "left",
+      "color": "#39ff79",
+      "align": "center",
       "hide": false
     },
     {
@@ -385,19 +385,19 @@
     {
       "id": "session.timer",
       "text": "00:12:48",
-      "x": 39,
-      "y": 182,
-      "size": 2,
-      "color": "#39ff79",
-      "align": "left",
+      "x": 59,
+      "y": 193,
+      "size": 1,
+      "color": "#2dffff",
+      "align": "center",
       "hide": false
     },
     {
       "id": "operator.button",
-      "text": "RUN THE GRID",
-      "x": 67,
-      "y": 163,
-      "size": 1,
+      "text": "RUN",
+      "x": 63,
+      "y": 160,
+      "size": 2,
       "color": "#39ff79",
       "align": "center",
       "hide": false
@@ -405,10 +405,10 @@
     {
       "id": "footer.message",
       "text": "Jacking in ... online!",
-      "x": 12,
-      "y": 219,
+      "x": 9,
+      "y": 220,
       "size": 1,
-      "color": "#e9f7fa",
+      "color": "#2dffff",
       "align": "left",
       "hide": false
     },
@@ -416,9 +416,9 @@
       "id": "footer.ch",
       "text": "CH:06",
       "x": 219,
-      "y": 219,
+      "y": 220,
       "size": 1,
-      "color": "#e9f7fa",
+      "color": "#2dffff",
       "align": "right",
       "hide": false
     },
@@ -426,19 +426,19 @@
       "id": "footer.sd",
       "text": "SD:OK",
       "x": 257,
-      "y": 219,
+      "y": 220,
       "size": 1,
-      "color": "#e9f7fa",
+      "color": "#2dffff",
       "align": "right",
       "hide": false
     },
     {
       "id": "footer.mem",
       "text": "MEM:142K",
-      "x": 307,
-      "y": 219,
+      "x": 310,
+      "y": 220,
       "size": 1,
-      "color": "#e9f7fa",
+      "color": "#2dffff",
       "align": "right",
       "hide": false
     },
@@ -776,20 +776,20 @@
   "frames": [
     {
       "id": "operator.frame",
-      "x": 10,
-      "y": 34,
+      "x": 3,
+      "y": 33,
       "w": 112,
-      "h": 167,
-      "color": "#50626f",
+      "h": 172,
+      "color": "#2dffff",
       "thickness": 1
     },
     {
       "id": "rf.frame",
-      "x": 128,
-      "y": 34,
-      "w": 181,
-      "h": 167,
-      "color": "#50626f",
+      "x": 119,
+      "y": 33,
+      "w": 198,
+      "h": 172,
+      "color": "#2dffff",
       "thickness": 1
     },
     {
@@ -803,19 +803,19 @@
     },
     {
       "id": "operator.button.frame",
-      "x": 28,
-      "y": 158,
-      "w": 77,
-      "h": 18,
+      "x": 12,
+      "y": 157,
+      "w": 94,
+      "h": 21,
       "color": "#39ff79",
       "thickness": 1
     },
     {
       "id": "operator.portrait.frame",
-      "x": 30,
-      "y": 65,
-      "w": 73,
-      "h": 89,
+      "x": 7,
+      "y": 37,
+      "w": 103,
+      "h": 96,
       "color": "#50626f",
       "thickness": 1
     }
@@ -827,15 +827,15 @@
     },
     {
       "id": "operator.magenta",
-      "y": 52
+      "y": 135
     },
     {
       "id": "operator.bottom",
-      "y": 180
+      "y": 182
     },
     {
       "id": "rf.magenta",
-      "y": 53
+      "y": 56
     },
     {
       "id": "mods.magenta",
@@ -843,7 +843,7 @@
     },
     {
       "id": "footer",
-      "y": 210
+      "y": 211
     }
   ],
   "gpsIcon": {
