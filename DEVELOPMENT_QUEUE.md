@@ -12,4 +12,6 @@ New feedback is appended here. Do not drop or silently replace a pending item. F
 | 06 | C5 selectable 5 GHz / dual-band / off; GPS timing validation, combined deduplicated public AP observations in existing export/database, safe loss-of-fix behavior. | Pending after transfer validation. |
 | 07 | Simplify AP INTEL: eliminate unnecessary L0–L4 presentation, preserve regular AP database; authorized security assessment completion inventory only. Do not build a credential-cracking or geolocated unauthorized-access target catalog. | Pending design and implementation. |
 
+| 08 | SENSE/NET feedback: borderless BACK, distinct tool icons, remove all tile subtext, larger view navigation, remove meaningless sector-opened dialogue and redundant mute control. | Active UI correction to item 02. |
+
 Do not erase SD/NVS or regenerate existing local C5 keys during ordinary updates. No change is marked hardware-tested without a real test result. Group deployments where practical, but do not skip validation blockers.
