@@ -1,6 +1,7 @@
 #include "fg_intrusion.h"
 #include "neuromancer_intrusions.h" // generated from original Python + PNGs by tools/import_intrusions.py
 #include "neuromancer_art.h"
+#include "grid_case_art.h"
 #include <Preferences.h>
 #include <esp_system.h>
 #include <cstring>
@@ -187,27 +188,81 @@ void bitmap(TFT_eSPI& tft,const uint8_t* bits,int w,int h,int x0,int y0,uint16_t
     }
   }
 }
+// Portrait animation is restricted to the left side of the transmission.
+constexpr int PROFILE_W=76,PROFILE_H=96,PROFILE_X=WINDOW_X+7,PROFILE_Y=WINDOW_Y+32;
+uint32_t profileAt=0,profileLast=0;
+static uint8_t profilePrevious[PROFILE_H][(PROFILE_W+7)/8]={};
+void drawProfile(TFT_eSPI& tft,uint32_t now,bool force=false){
+  const NeuromancerArt* art=nullptr;
+  if(!strcmp(who,"MOLLY"))art=&GRID_MOLLY;
+  else if(!strcmp(who,"DIXIE FLATLINE"))art=&GRID_DIXIE;
+  else if(!strcmp(who,"WINTERMUTE"))art=&GRID_WINTERMUTE;
+  const uint8_t* bits=nullptr;int w=0,h=0;
+  if(art){bits=art->data;w=art->w;h=art->h;}
+  else if(portrait>=0){const auto& a=FG_INTRUSION_PORTRAITS[portrait];bits=a.bits;w=a.w;h=a.h;}
+  if(!bits||!w||!h)return;
+  if(force){profileAt=now;profileLast=now;}
+  else if(now-profileLast<140)return;
+  profileLast=now;
+  const uint32_t elapsed=now-profileAt,phase=elapsed/140;
+  const uint32_t talkMs=min(9500UL,1200UL+strlen(line)*70UL);
+  const bool talking=elapsed<talkMs;
+  const bool mouth=talking&&(phase%5==1||phase%5==3);
+  const int nod=art==&GRID_MOLLY?(phase%19==7?1:0):art==&GRID_DIXIE?(phase%23>=15&&phase%23<=17?1:0):0;
+  const bool glitch=(art==&GRID_DIXIE||!art)&&phase%21==9;
+  const bool shimmer=art==&GRID_WINTERMUTE&&phase%14==5;
+  const int dw=min(PROFILE_W,max(1,w*PROFILE_H/h)),dh=min(PROFILE_H,max(1,h*PROFILE_W/w));
+  const int ox=(PROFILE_W-dw)/2,oy=(PROFILE_H-dh)/2;
+  uint16_t row[PROFILE_W];
+  const bool swap=tft.getSwapBytes();tft.setSwapBytes(true);tft.startWrite();
+  for(int y=0;y<PROFILE_H;++y){
+    uint8_t packed[(PROFILE_W+7)/8]={};
+    for(int x=0;x<PROFILE_W;++x){
+      int sx=x-ox,sy=y-oy;
+      if(sy<dh*2/3)sy-=nod;
+      if(glitch&&sy>=dh/3&&sy<dh/3+3)sx+=2;
+      bool on=false;
+      if(sx>=0&&sx<dw&&sy>=0&&sy<dh){
+        int ax=sx*w/dw,ay=sy*h/dh;
+        // Local lip motion for the new portraits; legacy art gets a mild
+        // transmission displacement rather than guessed facial coordinates.
+        if(mouth){
+          if(art==&GRID_MOLLY&&ax>=30&&ax<=43&&ay>=33&&ay<=39)ay=max(0,ay-1);
+          else if(art==&GRID_DIXIE&&ax>=29&&ax<=46&&ay>=33&&ay<=42)ay=max(0,ay-1);
+          else if(art==&GRID_WINTERMUTE&&ax>=30&&ax<=45&&ay>=39&&ay<=44)ay=max(0,ay-1);
+          else if(!art&&sy>=dh/2&&sy<dh/2+2)ax=min(w-1,ax+1);
+        }
+        const uint32_t bit=(uint32_t)ay*w+ax;
+        on=(pgm_read_byte(bits+(bit>>3))&(0x80>>(bit&7)))!=0;
+      }
+      if(shimmer&&y==oy+dh/3&&x>=ox&&x<ox+dw)on=true;
+      if(on)packed[x>>3]|=(uint8_t)(0x80>>(x&7));
+      row[x]=on?CYAN:TFT_BLACK;
+    }
+    if(force||memcmp(profilePrevious[y],packed,sizeof(packed))){
+      tft.pushImage(PROFILE_X,PROFILE_Y+y,PROFILE_W,1,row);
+      memcpy(profilePrevious[y],packed,sizeof(packed));
+    }
+  }
+  tft.endWrite();tft.setSwapBytes(swap);
+  // Graphic voice activity cue, not measured audio.
+  const int base=PROFILE_Y+PROFILE_H+12;
+  tft.fillRect(PROFILE_X,base-10,PROFILE_W,12,TFT_BLACK);
+  for(int i=0;i<12;++i){
+    int height=talking?2+(i*7+phase*3)%9:1;
+    tft.drawFastVLine(PROFILE_X+4+i*6,base-height,height,talking?TFT_GREEN:DIM);
+  }
+}
 void drawFull(TFT_eSPI& tft) {
   // Modal overlays the desktop; the 12px outer rim is never cleared.
   tft.fillRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,TFT_BLACK);
   tft.drawRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,CYAN);
-  tft.drawRect(WINDOW_X+2,WINDOW_Y+2,WINDOW_W-4,WINDOW_H-4,DIM);
-  tft.fillRect(WINDOW_X+3,WINDOW_Y+3,WINDOW_W-6,25,CYAN);
-  tft.setTextColor(TFT_BLACK,CYAN);
+  tft.drawFastHLine(WINDOW_X+5,WINDOW_Y+28,WINDOW_W-10,0xF81F);
+  tft.setTextColor(CYAN,TFT_BLACK);
   tft.drawString(who,WINDOW_X+9,WINDOW_Y+8,2);
-  tft.drawRightString("TRANSMISSION",WINDOW_X+WINDOW_W-9,WINDOW_Y+11,1);
-  if(portrait>=0) {
-    const auto& p=FG_INTRUSION_PORTRAITS[portrait];
-    // Clip oversized art to its dedicated portrait region.
-    tft.setViewport(WINDOW_X+7,WINDOW_Y+32,76,116,true);
-    const float scale=min(76.0f/p.w,116.0f/p.h);
-    const int dw=max(1,(int)(p.w*scale)), dh=max(1,(int)(p.h*scale));
-    for(int y=0;y<dh;++y) for(int x=0;x<dw;++x){
-      const int pos=(y*p.h/dh)*p.w+x*p.w/dw;
-      if(pgm_read_byte(p.bits+pos/8)&(0x80>>(pos%8)))tft.drawPixel((76-dw)/2+x,(116-dh)/2+y,CYAN);
-    }
-    tft.resetViewport();
-  }
+  tft.setTextColor(TFT_GREEN,TFT_BLACK);
+  tft.drawRightString("COMMS // LIVE",WINDOW_X+WINDOW_W-9,WINDOW_Y+11,1);
+  drawProfile(tft,millis(),true);
   tft.drawFastVLine(WINDOW_X+88,WINDOW_Y+32,117,DIM);
   tft.setTextColor(TFT_WHITE,TFT_BLACK);
   const int x=WINDOW_X+96,maxW=WINDOW_W-104,lineHeight=12;
@@ -231,8 +286,8 @@ void drawFull(TFT_eSPI& tft) {
     ptr[len]=saved;ptr+=len;y+=lineHeight;
   }
   tft.drawFastHLine(WINDOW_X+8,WINDOW_Y+WINDOW_H-27,WINDOW_W-16,DIM);
-  tft.setTextColor(DIM,TFT_BLACK);
-  tft.drawString("EXTERNAL COMMS // NEUROMANCER",WINDOW_X+9,WINDOW_Y+WINDOW_H-19,1);
+  tft.setTextColor(CYAN,TFT_BLACK);
+  tft.drawString(simulated?"PREVIEW // LOCAL TRANSMISSION":"EXTERNAL COMMS // STORY EVENT",WINDOW_X+9,WINDOW_Y+WINDOW_H-19,1);
 }
 void drawWarning(TFT_eSPI& tft, bool red) {
   (void)red;
@@ -257,13 +312,7 @@ void drawHappy(TFT_eSPI& tft) {
   tft.drawRect(3,3,314,234,CYAN);
   tft.setTextColor(CYAN,TFT_BLACK);
   tft.drawCentreString("CASE // SIGNAL CONFIRMED",160,34,2);
-  for(size_t i=0;i<NEURO_ART_COUNT;++i) {
-    const auto& a=NEURO_ART[i];
-    if(strcmp(a.name,"happy")==0) {
-      bitmap(tft,a.data,a.w,a.h,(320-a.w)/2,83,CYAN);
-      break;
-    }
-  }
+  bitmap(tft,GRID_CASE.data,GRID_CASE.w,GRID_CASE.h,(320-GRID_CASE.w)/2,75,CYAN);
 }
 
 // ICE uses a separate, centered 164x164 modal instead of the comms takeover.
@@ -574,6 +623,7 @@ bool tick(TFT_eSPI& tft) {
     }
     return true;
   }
+  if(mode==Mode::HOLD && (int32_t)(now-holdUntil)<0){drawProfile(tft,now);return true;}
   if(mode==Mode::HOLD && (int32_t)(now-holdUntil)>=0) {
     if(ice && !simulated) {
       mode=Mode::HAPPY;holdUntil=now+4000UL;drawHappy(tft);
