@@ -17,6 +17,7 @@ namespace FGPlugins {
   void settingsNext();
   void closeSettings();
   bool consumeKeyboardRequest();
+  bool applySetting(uint8_t category,uint8_t option);
   bool settingsHold(); // Returns true if display mode changed.
   bool inSettings();
   uint8_t settingsSelection();
