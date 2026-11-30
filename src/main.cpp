@@ -296,7 +296,7 @@ static void renderFrame() {
     }
   }
   drawUptime(true);
-  drawLayoutText(LT_operator_title);
+  drawLayoutText(LT_operator_title,"UPLINK // ONLINE",L_OPERATOR.w-12);
   displayedGridPage=255;displayedGpsState=-1;displayedC5State=-1;
 }
 
@@ -1118,7 +1118,7 @@ void setup() {
     }
   }
   tft.drawCentreString("O N O - S E N D A I",211,22,1);
-  tft.drawCentreString("GRID RUNNER",211,42,2);
+  tft.drawCentreString("GRID // RUNNER",211,42,2);
   tft.setTextColor(C_WHITE,C_BG);
   tft.drawCentreString("v0.26",211,65,1);
   tft.setTextColor(C_FG,C_BG);
