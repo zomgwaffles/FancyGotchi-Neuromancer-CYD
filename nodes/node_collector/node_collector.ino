@@ -28,44 +28,37 @@ void setup(){
  const bool band=esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO)==ESP_OK;
  if(!band){Serial.println("[COLLECTOR] AUTO BAND FAILED");return;}
  adv=startRadio("GRID-COLLECTOR",&receiver);
+ Serial.println("[COLLECTOR] SINGLE NODE AUTO / 350ms / BLE ON");
  Serial.printf("[COLLECTOR] id=%012llX %s\n",(unsigned long long)nodeId,adv?"ONLINE":"INIT FAILED");
 }
 void loop(){
  if(!adv){delay(1000);return;}
- static uint32_t lastReport=0,nextScan=0;
- static uint8_t slot=0,index=0;static bool scanning=false,bandReady=false;
- static uint16_t sequence=0,sweepCount=0,lastCount=0;
- uint32_t now=millis();uint8_t s=currentSlot();
- if(s!=slot){
-  if(scanning){esp_wifi_scan_stop();WiFi.scanDelete();scanning=false;}
-  slot=s;index=0;sweepCount=0;lastCount=0;
-  const esp_err_t err=slot?esp_wifi_set_band_mode(slot==3?WIFI_BAND_MODE_5G_ONLY:WIFI_BAND_MODE_2G_ONLY):ESP_OK;
-  bandReady=slot && err==ESP_OK;
-  Serial.printf("[COLLECTOR] assigned slot=%u band=%s result=%s\n",slot,slot==3?"5G":slot?"2G":"NONE",esp_err_to_name(err));
- }
- size_t n=0;const uint8_t* list=channels(slot,n);
+ static uint32_t lastReport=0,nextScan=0,started=0;
+ static bool scanning=false,bandReport=false;
+ static uint16_t sequence=0,total=0,count24=0;
+ uint32_t now=millis();uint8_t slot=currentSlot();
  if(scanning){
   int result=WiFi.scanComplete();
   if(result!=WIFI_SCAN_RUNNING){
    if(result>=0){
-    uint16_t count=0;for(int i=0;i<result;++i)if(WiFi.channel(i)==list[index])++count;
-    sweepCount+=count;
-    Serial.printf("[COLLECTOR] slot=%u CH=%u raw=%d matched=%u\n",slot,list[index],result,count);
-    for(int i=0;i<result;++i)if(WiFi.channel(i)!=list[index])Serial.printf("[COLLECTOR] unexpected channel=%d\n",WiFi.channel(i));
-   }else Serial.printf("[COLLECTOR] CH=%u scan failed=%d\n",list[index],result);
-   WiFi.scanDelete();scanning=false;
-   if(++index>=n){index=0;lastCount=sweepCount;sweepCount=0;++sequence;}
-   nextScan=millis()+100;
+    uint16_t a=0,b=0,other=0;
+    for(int i=0;i<result;++i){int ch=WiFi.channel(i);if(ch>=1&&ch<=14)++a;else if(ch>14&&ch<=177)++b;else ++other;}
+    total=a+b;count24=a;++sequence;
+    Serial.printf("[COLLECTOR] AUTO seq=%u raw=%d 2G=%u 5G=%u other=%u duration=%lu ms slot=%u\n",sequence,result,a,b,other,(unsigned long)(millis()-started),slot);
+   }else{esp_wifi_scan_stop();Serial.printf("[COLLECTOR] scan failed=%d\n",result);}
+   WiFi.scanDelete();scanning=false;nextScan=millis()+3000;
   }
  }
- if(!scanning&&bandReady&&n&&(int32_t)(now-nextScan)>=0){
-  int result=WiFi.scanNetworks(true,true,true,350,list[index]);
-  if(result==WIFI_SCAN_RUNNING)scanning=true;
-  else{WiFi.scanDelete();Serial.printf("[COLLECTOR] CH=%u start failed=%d\n",list[index],result);index=(index+1)%n;nextScan=now+500;}
+ if(!scanning&&slot&&(int32_t)(millis()-nextScan)>=0){
+  started=millis();
+  int result=WiFi.scanNetworks(true,true,true,350,0);
+  if(result==WIFI_SCAN_RUNNING){scanning=true;Serial.println("[COLLECTOR] AUTO survey started");}
+  else{WiFi.scanDelete();nextScan=millis()+3000;Serial.printf("[COLLECTOR] scan start failed=%d\n",result);}
  }
- if(now-lastReport>=1000){
-  lastReport=now;ArrayMsg m;m.kind=1;m.id=nodeId;m.slot=slot;m.seq=sequence;m.count=lastCount;
+ if(now-lastReport>=500){
+  lastReport=now;ArrayMsg m;m.kind=bandReport?3:1;m.id=nodeId;m.slot=slot;m.seq=sequence;m.count=bandReport?count24:total;
   if(!sendMsg(adv,m))Serial.println("[COLLECTOR] report advertise failed");
+  bandReport=!bandReport;
  }
  delay(20);
 }
