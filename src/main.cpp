@@ -149,7 +149,7 @@ static char displayedTransmission[48] = {};
 static uint32_t displayedFrames = UINT32_MAX;
 static uint32_t lastPluginPaint = 0;
 static uint8_t displayedPage = 255;
-static uint8_t gridPage = 0; // RUN, OVERALL, HANDSHAKES, SAT LINK, SCANNER, STORAGE, AP INTEL
+static uint8_t gridPage = 0; // RUN, OVERALL, HANDSHAKES, SAT LINK, SCANNER, STORAGE, SPECTRAL, DUAL CORE
 static uint8_t displayedGridPage = 255;
 static bool gridConfig=false;
 static uint8_t configPage=0;
@@ -417,7 +417,7 @@ static const char* hudSDStatus(const FGStorageStats& capture,const FGAPDB::Statu
 
 // Unified GRID panel. Each row is independently cached; only changed rows
 // are repainted. A complete panel clear happens only on view changes.
-static constexpr uint8_t GRID_PAGES=9, CONFIG_PAGES=3;
+static constexpr uint8_t GRID_PAGES=8, CONFIG_PAGES=3;
 static char panelRows[7][64]={};
 static uint16_t panelColors[7]={};
 static void panelRow(uint8_t row,const char* key,const char* val,uint16_t color=C_GREEN){
@@ -480,7 +480,7 @@ static void renderGridPanel(){
   if(!full&&millis()-lastGridPaint<1000)return;
   displayedGridPage=key;lastGridPaint=millis();
   tft.setTextDatum(TL_DATUM);tft.setTextSize(1);
-  const char* titles[]={"RUN DATA","OVERALL","HANDSHAKES","SAT LINK","SCANNER","STORAGE","AP INTEL","SPECTRAL","DUAL CORE"};
+  const char* titles[]={"RUN DATA","OVERALL","HANDSHAKES","SAT LINK","SCANNER","STORAGE","SPECTRAL","DUAL CORE"};
   if(full){
     tft.fillRect(120,34,196,170,C_BG);
     tft.drawFastHLine(124,56,188,C_MAGENTA);
@@ -560,10 +560,7 @@ static void renderGridPanel(){
       panelRow(0,"SD",hudSDStatus(sd,db));panelRow(1,"LOG",sd.enabled?(run.gpsLoggingAllowed?"ON":"HOLD"):"OFF");
       panelNum(2,"SAVED",sd.saved);panelNum(3,"ERRORS",sd.errors,C_AMBER);panelNum(4,"DB RECORDS",db.recordsCommitted);
       panelNum(5,"DB ERRORS",db.ioErrors,C_AMBER);break;
-    case 6:
-      for(uint8_t i=0;i<5;++i){char label[8];snprintf(label,sizeof(label),"L%u",i);if(db.intelReady)panelNum(i,label,db.intelLevels[i]);else panelRow(i,label,"--");}
-      panelRow(5,"STATUS",db.intelFault?"ERROR":!db.intelReady?"LOADING":db.intelScopeConfigured?"READY":"AP ONLY");break;
-    case 7:{
+    case 6:{
       const auto rf=FGCore::rfView();uint32_t rate[11]={},peak=1;
       for(unsigned i=0;i<11;++i){const auto& c=rf.channel[i];if(c.dwellMs)rate[i]=(uint64_t)c.frames*1000/c.dwellMs;peak=max(peak,rate[i]);}
       static uint8_t oldH[11]={};static uint16_t oldC[11]={};
@@ -577,7 +574,7 @@ static void renderGridPanel(){
         if(full){tft.setTextColor(C_WHITE,C_BG);tft.drawCentreString(String(i+1),x+6,142,1);}
       }
       panelRow(6,"ICE WATCH",rf.paused?"FROZEN":rf.elapsedMs?"SAMPLED":"WAITING",C_AMBER);break;}
-    case 8:{
+    case 7:{
       using L=FGDualCore::LinkState;
       const uint16_t linkColor=c5.link==L::Fault?C_RED:c5.link==L::Linked?C_GREEN:(c5.link==L::Off||c5.link==L::Paused)?C_DIM:C_AMBER;
       panelRow(0,"C5",c5.link==L::Linked?(survey.busy?"RX":survey.fresh?"READY":c5.scanOk?"WAIT AP":c5.reason):c5.reason,linkColor);
