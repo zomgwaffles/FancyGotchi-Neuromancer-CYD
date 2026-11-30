@@ -11,7 +11,8 @@ struct Fix {
   bool position=false, timeValid=false, altitudeValid=false;
   double latitude=0, longitude=0;
   float altitudeM=0, speedKph=0;
-  uint8_t satellites=0;
+  uint8_t satellites=0, satellitesInView=0, strongestCn0=0;
+  uint32_t lastGsvMs=0;
   char utc[20] = {}; // YYYY-MM-DD HH:MM:SS in UTC, never device uptime
   uint32_t lastRmcMs=0, lastGgaMs=0;
 };
@@ -19,6 +20,8 @@ class Parser {
   char line_[104] = {};
   uint8_t used_=0;
   Fix fix_;
+  uint8_t gsvNext_=0,gsvTotal_=0,gsvView_=0,gsvPeak_=0;
+  char gsvTalker_[2]={};
   static bool parseCoord(const char* s, const char* dir, bool latitude, double& out) {
     if (!s || !*s || !dir || !*dir) return false;
     char* end=nullptr;
@@ -74,6 +77,19 @@ class Parser {
       char*spdEnd=nullptr;float knots=strtof(fields[7],&spdEnd);
       if(fields[7][0] && spdEnd!=fields[7] && *spdEnd==0 && isfinite(knots) && knots>=0)
         fix_.speedKph=knots*1.852f;
+    } else if(strcmp(type,"GSV")==0 && count>=4) {
+      // Publish only a complete, ordered GSV cycle from one talker.
+      // Multi-constellation receivers may report separate cycles; do not sum them.
+      const int total=atoi(fields[1]), part=atoi(fields[2]), view=atoi(fields[3]);
+      if(total<1||total>32||part<1||part>total||view<0||view>99)return;
+      if(part==1){gsvNext_=1;gsvTotal_=total;gsvView_=view;gsvPeak_=0;memcpy(gsvTalker_,fields[0],2);}
+      if(part!=gsvNext_||total!=gsvTotal_||memcmp(gsvTalker_,fields[0],2)){gsvNext_=0;return;}
+      for(size_t i=7;i<count;i+=4){
+        char* end=nullptr;long cn=strtol(fields[i],&end,10);
+        if(end!=fields[i]&&!*end&&cn>0&&cn<=99&&cn>gsvPeak_)gsvPeak_=cn;
+      }
+      ++gsvNext_;
+      if(part==total){fix_.satellitesInView=gsvView_;fix_.strongestCn0=gsvPeak_;fix_.lastGsvMs=now;gsvNext_=0;}
     } else if(strcmp(type,"GGA")==0 && count>=10) {
       char*endQual=nullptr;unsigned long quality=strtoul(fields[6],&endQual,10);
       if(endQual!=fields[6] && *endQual==0 && quality>0) {
