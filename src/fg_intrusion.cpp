@@ -307,7 +307,7 @@ void drawFull(TFT_eSPI& tft) {
   }
   tft.drawFastHLine(WINDOW_X+8,WINDOW_Y+WINDOW_H-27,WINDOW_W-16,DIM);
   tft.setTextColor(CYAN,TFT_BLACK);
-  tft.drawString(simulated?"PREVIEW // LOCAL TRANSMISSION":"EXTERNAL COMMS // STORY EVENT",WINDOW_X+9,WINDOW_Y+WINDOW_H-19,1);
+  tft.drawString(simulated?"PREVIEW // LOCAL TRANSMISSION":"EXTERNAL COMMS",WINDOW_X+9,WINDOW_Y+WINDOW_H-19,1);
 }
 void drawWarning(TFT_eSPI& tft, bool red) {
   (void)red;
