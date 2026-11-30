@@ -1,5 +1,7 @@
 # GRID RUNNER / SENSE/NET — ordered development queue
 
+**Current baseline:** [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md). Read that first; this queue preserves historical requirements and older implementation states. Current V0.26 navigation supersedes earlier MODS/DUAL CORE launcher instructions. V0.27 priorities: C5 transfer validation first, then collection integration, three-second incursions and SENSE/NET review.
+
 New feedback is appended here. Do not drop or silently replace a pending item. Finish the current implementation milestone, then continue in order; compile/hardware checks remain separately marked until verified. User ideas do not imply hardware test success.
 
 | ID | Accepted work | State |
@@ -37,5 +39,10 @@ New feedback is appended here. Do not drop or silently replace a pending item. F
 | 24 | Preserve cigarette continuity across Case poses, no cigarette while asleep, unlit low-energy states, clenched grit, aggressive angry smoke and damaged broken prop. | Build-time native prop rasterization with per-portrait anchors; sleep/upload absent, bored/sad/ICE unlit, awake/happy/left/right/lonely/curious/excited lit, grin/grit clenched, angry rapid rough smoke, broken cracked/glitch smoke. Existing alternate smoking portrait retains its cigarette. Fixed paper geometry protected from lip animation; only ember and smoke animate. GPS warning and post-ICE face use revised assets. Local native bitmap transform checks (16) and source mapping review passed. ESP32 build and on-device visual checks pending. |
 
 | 25 | V0.26 on-device Case mood validation. | PASS: operator reports moods good after deployment and serial `test moods` (2026-11-30). Specific live-run glance timing, GPS warnings, other UI tests and C5 runtime connectivity remain separately unverified. |
+
+| 26 | Stronger character-incursion border, UPLINK // ONLINE portrait heading, GRID // RUNNER boot title. | Implemented in 7ef65d6 and 4dd8ad8; user accepted visual test 2026-11-30. |
+| 27 | Restore header hold after HUD redesign. | Hotfix 7f0ed6e widens main header hitbox to y<=30; active run remains a guard. Hardware result not explicitly reported. |
+| 28 | Reduce character-incursion hold from 12s to 3s; keep warning/transitions and other alerts. | Pending V0.27. |
+| 29 | Resolve C5 automatic connection and AP transfer before expanding collector. | BLOCKED: powered C5 not connecting; c5 survey shows fresh=0, busy=0, epoch=0, seq=0, records=0, completed=0, errors=0. Await full [DUAL] status and node serial logs. No dedicated SENSE/NET DUAL CORE tool; main HUD RADIO tile controls automatic receiver, DUAL CORE data page reports status. |
 
 Do not erase SD/NVS or regenerate existing local C5 keys during ordinary updates. No change is marked hardware-tested without a real test result. Group deployments where practical, but do not skip validation blockers.
