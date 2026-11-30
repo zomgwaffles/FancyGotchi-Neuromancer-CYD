@@ -1913,8 +1913,8 @@ static bool standaloneUI(FGTouch::Action action){
   // Only the first Hold event switches modes; LongHold from the same
   // continuous press must not immediately switch back.
   if(!toolPage){
-    if(point && action==FGTouch::Action::Hold && y<=LD_header_magenta && !FGPlugins::inSettings() && !FGKeyboard::active()){
-      if(FGWardrive::status().logging){FGWardrive::notifyWebBlocked();return false;}
+    if(point && action==FGTouch::Action::Hold && y<=30 && !FGPlugins::inSettings() && !FGKeyboard::active()){
+      if(FGWardrive::status().logging){Serial.println("[MODE] SENSE/NET blocked: stop active run first");FGWardrive::notifyWebBlocked();return false;}
       if(FGWeb::active())FGWeb::stop();
       FGWardrive::setStandaloneTools(true);
       toolPage=2;paintedTool=255;detailOwner=0;detailPage=0;
