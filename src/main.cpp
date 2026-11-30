@@ -186,9 +186,9 @@ static void updateBlueLED(uint32_t now){
 static bool redOutputOn = false;
 static void updateRedLED(uint32_t now){
   const bool diagnostic=redTestUntil && (int32_t)(redTestUntil-now)>0;
-  const bool fault=FGIntrusion::faultRedLED();
-  const bool grin=!FGIntrusion::active() && FGBehavior::grinBlinkInverse();
-  const bool lit=FGPlugins::ledEnabled() && (gpsWarningActive()?gpsRedPhase(now):(diagnostic || fault || grin));
+  // Red is unconfirmed hardware; retain only the explicit bench diagnostic.
+  const bool fault=false,grin=false;
+  const bool lit=FGPlugins::ledEnabled() && diagnostic;
   if(lit!=redOutputOn){
     pinMode(CYD_LED_RED,OUTPUT);
     Serial.printf("[LED] RED GPIO=%u %s diagnostic=%u fault=%u grin=%u\n",(unsigned)CYD_LED_RED,lit?"ON":"OFF",(unsigned)diagnostic,(unsigned)fault,(unsigned)grin);
@@ -1030,8 +1030,8 @@ static void pollCore() {
   cycles = state.frames / 100; // coarse heartbeat for low-flicker footer
   scanInProgress = state.running;
   const uint32_t now = millis();
-  // Only a completed, saved four-message handshake triggers the green LED.
-  // No LED pulse for AP discoveries, channel hops, packets, or partial handshakes.
+  // Green confirms successful run transitions or explicit LED diagnostics.
+  // No LED pulse for ordinary radio traffic.
   const uint32_t completed = FGHandshake::status().complete;
   if (completed != previousHandshakeComplete) {
     previousHandshakeComplete = completed;
@@ -1090,6 +1090,8 @@ void setup() {
   // Boot terminal: real initialization stages plus cosmetic deck dialogue.
   FGDeck::begin();
   FGPlugins::begin();
+  // Plugin initialization clears RGB outputs; assert steady boot blue afterwards.
+  digitalWrite(CYD_LED_BLUE,FGPlugins::ledEnabled()?LOW:HIGH);
   FGDualCore::begin();
   tft.fillScreen(C_BG);
   tft.drawRect(3,3,314,234,C_FG);
@@ -1193,6 +1195,7 @@ void setup() {
   delay(1500);
   renderFrame();
   renderChanged();
+  digitalWrite(CYD_LED_BLUE,HIGH); // Boot complete; release to ICEBREAKER controller.
 }
 
 #ifdef FG_UI_TEST
@@ -2473,8 +2476,16 @@ void loop() {
   } else if(action==FGTouch::Action::Tap) {
     int16_t tx=0,ty=0;
     if(FGTouch::screenPoint(tx,ty)) {
-      if(tx>=L_BUTTON.x&&tx<L_BUTTON.x+L_BUTTON.w&&ty>=L_BUTTON.y&&ty<L_BUTTON.y+L_BUTTON.h)
+      if(tx>=L_BUTTON.x&&tx<L_BUTTON.x+L_BUTTON.w&&ty>=L_BUTTON.y&&ty<L_BUTTON.y+L_BUTTON.h){
+        const bool wasRunning=FGWardrive::status().logging;
         FGWardrive::toggleRealSession();
+        const bool running=FGWardrive::status().logging;
+        if(wasRunning!=running && FGPlugins::ledEnabled()){
+          handshakeLedUntil=millis()+(running?300UL:1000UL);
+          digitalWrite(CYD_LED_GREEN,LOW);
+          Serial.printf("[LED] GREEN RUN %s\\n",running?"START":"STOP");
+        }
+      }
       else if(tx>=287&&tx<317&&ty>=33&&ty<57){
         gridConfig=!gridConfig;displayedGridPage=255;
       }else if(tx>=L_RF.x&&tx<L_RF.x+L_RF.w&&ty>=183&&ty<205){
