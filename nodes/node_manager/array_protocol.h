@@ -11,7 +11,10 @@
 static const uint8_t FG_DUAL_KEY[32]={};
 #define ARRAY_KEY_READY 0
 #endif
-// Bench protocol: authenticated aggregate telemetry and fixed exclusive slots.
+// Single-node record bench: kinds 1/2/3 telemetry, 4..8 record fragments, 10 record ACK.
+static constexpr uint16_t RECORD_CAP=32;
+static constexpr uint8_t RECORD_BYTES=40;
+inline bool recordKind(uint8_t k){return k>=4&&k<=8;}
 struct __attribute__((packed)) ArrayMsg {
  uint16_t company=0xffff;
  uint8_t magic=0xd9,version=1,kind=0,slot=0;
@@ -20,21 +23,25 @@ struct __attribute__((packed)) ArrayMsg {
  uint8_t tag[8]={};
 };
 static_assert(sizeof(ArrayMsg)==26,"legacy BLE advertisement size");
-inline bool mac(ArrayMsg& m,bool verify){
+inline bool mac(ArrayMsg& m,bool verify,uint64_t recordNode=0){
  if(!ARRAY_KEY_READY)return false;
  uint8_t digest[32];auto* md=mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
- if(!md||mbedtls_md_hmac(md,FG_DUAL_KEY,sizeof(FG_DUAL_KEY),(const uint8_t*)&m,offsetof(ArrayMsg,tag),digest))return false;
+ uint8_t input[offsetof(ArrayMsg,tag)+8];
+ size_t len=offsetof(ArrayMsg,tag);
+ memcpy(input,&m,len);
+ if(recordKind(m.kind)){if(!recordNode)return false;memcpy(input+len,&recordNode,8);len+=8;}
+ if(!md||mbedtls_md_hmac(md,FG_DUAL_KEY,sizeof(FG_DUAL_KEY),input,len,digest))return false;
  if(!verify){memcpy(m.tag,digest,8);return true;}
  uint8_t diff=0;for(int i=0;i<8;++i)diff|=m.tag[i]^digest[i];
- return !diff&&m.company==0xffff&&m.magic==0xd9&&m.version==1&&m.id;
+ return !diff&&m.company==0xffff&&m.magic==0xd9&&m.version==1&&(m.id||recordKind(m.kind));
 }
-inline bool decode(const NimBLEAdvertisedDevice* d,ArrayMsg& m){
+inline bool decode(const NimBLEAdvertisedDevice* d,ArrayMsg& m,uint64_t recordNode=0){
  if(!d->haveManufacturerData())return false;
  auto v=d->getManufacturerData();if(v.size()!=sizeof(m))return false;
- memcpy(&m,v.data(),sizeof(m));return mac(m,true);
+ memcpy(&m,v.data(),sizeof(m));return mac(m,true,recordNode);
 }
-inline bool sendMsg(NimBLEAdvertising* adv,ArrayMsg m){
- if(!mac(m,false))return false;
+inline bool sendMsg(NimBLEAdvertising* adv,ArrayMsg m,uint64_t recordNode=0){
+ if(!mac(m,false,recordNode))return false;
  NimBLEAdvertisementData data;
  if(!data.setFlags(6)||!data.setManufacturerData((const uint8_t*)&m,sizeof(m)))return false;
  adv->stop();return adv->setAdvertisementData(data)&&adv->start();
