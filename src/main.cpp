@@ -657,28 +657,36 @@ static bool caseExpressionPixel(bool on,int x,int y,const CasePose& p){
   using M=CaseMood;
   const bool tension=p.mood==M::Grit||p.mood==M::Angry||p.mood==M::Excited;
   // Stay inside the sloped visor interior, clear of its frame.
-  const bool lens=x>=32&&x<=61&&y>=32-(x-32)/5&&y<=39-(x-32)/6
-    && !(x>=43&&x<=48&&y>=35);
+  // Both native poses use a sloped lens. Grit art is five pixels left
+  // of the neutral portrait, so normalize its feature coordinates.
+  const int gx=x+(tension?5:0);
+  const bool lens=(gx>=28&&gx<=39&&y>=38-(gx-28)/3&&y<=42-(gx-28)/3)
+    ||(gx>=43&&gx<=65&&y>=32-(gx-43)/7&&y<=35-(gx-43)/9);
   if(lens){
-    if(p.mood==M::Sleep){if((x+y)%3)on=false;}
-    else if(x==32+p.lens*2||x==33+p.lens*2)on=true;
-    if(p.mood==M::Excited&&((x+2*y+p.lens)%7==0))on=true;
+    if(p.mood==M::Sleep){if((gx+y)%3)on=false;}
+    else{
+      const int sweep=p.mood==M::Left?30+p.lens: p.mood==M::Right?49+p.lens:28+p.lens*2;
+      if(gx==sweep||gx==sweep+1)on=true;
+      if(p.mood==M::Excited&&((gx+2*y+p.lens)%7==0))on=true;
+    }
   }
   // Mouth motions stay inside the cheek outline. The tension pose already
   // has illustrated teeth; do not overwrite them with the neutral mask.
-  if(!tension&&x>=45&&x<=55&&y>=55&&y<=61){
-    int u=x-45;
+  if(!tension&&x>=46&&x<=55&&y>=54&&y<=59){
+    const int u=x-46;
+    // Edit only lip strokes, not the whole patch of face shading.
     if(p.mood==M::Happy||p.mood==M::Grin){
-      if(y>=55&&y<=58)on=!(y==57-(u<2||u>8));
-      if(p.mood==M::Grin&&y==56&&u>=2&&u<=8)on=true;
+      const int lip=56+(u>=2&&u<=7);
+      if(y==lip)on=false;
+      if(p.mood==M::Grin&&y==lip-1&&u>=2&&u<=7)on=true;
     }else if(p.mood==M::Sad||p.mood==M::Lonely){
-      if(y>=55&&y<=58)on=!(y==56+(u<2||u>8));
+      if(y==56-(u>=2&&u<=7))on=false;
     }else if(p.mood==M::Sleep||p.mood==M::Bored){
-      if(y>=55&&y<=58)on=!(y==57&&u>=2&&u<=8);
+      if(y==56&&u>=2&&u<=7)on=false;
     }
-    if(p.mouth&&y==58&&u>=3&&u<=8)on=false;
+    if(p.mouth&&y==58&&u>=3&&u<=7)on=false;
   }
-  if(tension&&p.mouth&&x>=45&&x<=54&&y==60)on=false;
+  if(tension&&p.mouth&&gx>=46&&gx<=55&&y==58)on=false;
   return on;
 }
 static bool caseEffectPixel(bool on,int x,int y,const CasePose& p){
@@ -708,8 +716,12 @@ static void renderCase(bool inverse,const char* dialogue){
   if(mood!=currentFace){mood=currentFace;moodAt=now;}
   CasePose p=casePose(mood,now-moodAt);
   p.smoke=((now-moodAt)/420)%4;
-  const bool active=FGWardrive::status().logging&&!FGWardrive::status().suspended;
-  p.lens=((now-moodAt)/(p.mood==CaseMood::Excited?90:active?150:360))%15;
+  const auto run=FGWardrive::status();
+  const bool active=run.logging&&!run.suspended;
+  // Slow idle reflection, faster active sweep. Sleep has no lens sweep.
+  const uint32_t phase=(now-moodAt)/(p.mood==CaseMood::Excited?100:active?150:360);
+  p.lens=p.mood==CaseMood::Sleep?0:phase%15;
+  if(p.mood==CaseMood::Sleep)p.smoke=0;
   // A new line starts a short visible speaking sequence; no audio or real
   // speech synthesis. Idle breathing and blinking continue after it settles.
   static char previousLine[160]={};
@@ -736,15 +748,13 @@ static void renderCase(bool inverse,const char* dialogue){
   tft.startWrite();
   for(int y=0;y<h;++y){
     uint8_t packed[rowBytes]={};
-    // Move head and chest separately; retain the base and portrait footprint.
-    // Choose source rows in increasing order (a row may repeat or be skipped).
+    // Keep the goggles and face rigid through y=68; the lower collar
+    // absorbs the small movement. Never mirror the fixed trode headset.
     const int ay=y-offsetY;
-    const int sy=ay-(ay<art.h*46/80?p.nod:(ay>=art.h*48/80&&ay<art.h*73/80?-p.breath:0));
+    const int sy=ay-(ay<69?p.nod:(ay<86?-p.breath:0));
     for(int x=0;x<w;++x){
-      int sx=x-offsetX-(ay<art.h*46/80?p.lean:0);
+      int sx=x-offsetX-(tension?5:0)-(ay<69?p.lean:0);
       if(p.tear&&ay>=p.tearY&&ay<p.tearY+3)sx-=p.tear;
-      // Keep goggles rigid. No organic eye animation through the visor.
-      if(p.mood==CaseMood::Right)sx=w-1-sx;
       const int sampleY=sy;
       bool on=false;
       if(sx>=0&&sx<art.w&&sampleY>=0&&sampleY<art.h){
@@ -752,12 +762,14 @@ static void renderCase(bool inverse,const char* dialogue){
         on=(pgm_read_byte(art.data+(pos>>3))&(0x80>>(pos&7)))!=0;
       }
       on=caseExpressionPixel(on,sx,sy,p);
-      // Cigarette and a drifting smoke stroke in the empty left margin.
-      // No cigarette when sleeping or clenching teeth.
-      if(!tension&&p.mood!=CaseMood::Sleep&&p.mood!=CaseMood::Right){
-        if(sx>=29&&sx<=44&&sy==63-(sx-29)/2)on=true;
-        if(sy>=40&&sy<=62){
-          const int smokeX=27+((sy/4+p.smoke)%4<2?1:-1);
+      // Cigarette touches the actual lip; smoke curls toward the margin.
+      // Keep it clear of the goggles and preserve the teeth in tension poses.
+      if(!tension&&p.mood!=CaseMood::Sleep){
+        if(sx>=30&&sx<=47&&sy==64-(sx-30)/2)on=true;
+        if(sx>=30&&sx<=44&&sy==65-(sx-30)/2)on=true;
+        if(sy>=43&&sy<=63){
+          const int t=(63-sy)/3;
+          const int smokeX=29-t+((t+p.smoke)%4<2?1:-1);
           if(sx==smokeX)on=true;
         }
       }
@@ -1975,7 +1987,7 @@ static bool standaloneUI(FGTouch::Action action){
   }else if(toolPage==5){
     toolNumber(49,"AP IN RANGE",state.activeAPs);toolNumber(77,"STATIONS",state.activeStations);
     char b[24];snprintf(b,sizeof(b),"%d dBm",state.strongestRSSI);toolLine(105,"STRONGEST",state.activeAPs?b:"--");
-    toolNumber(133,"FRAMES",state.frames);toolNumber(161,"DROPS",state.dropped);
+    toolNumber(129,"FRAMES",state.frames);toolNumber(151,"DROPS",state.dropped);
     const auto rf=FGCore::rfView();
     char detail[48];
     if(toolSignalChannel){const auto& c=rf.channel[toolSignalChannel-1];if(c.frames)snprintf(detail,sizeof(detail),"CH%02u MEAN: %ld dBm",toolSignalChannel,(long)(c.rssiSum/(int32_t)c.frames));else snprintf(detail,sizeof(detail),"CH%02u: NO SAMPLE",toolSignalChannel);}
@@ -2132,7 +2144,10 @@ static bool standaloneUI(FGTouch::Action action){
       const uint8_t* raw=static_cast<const uint8_t*>(pixels);
       uint32_t hash=2166136261u;
       for(unsigned k=0;k<(unsigned)(stripWidth*stripHeight)*bytesPerPixel;++k){hash^=raw[k];hash*=16777619u;}
-      if(force||stripHash[band]!=hash)strip.pushSprite(8,top);
+      // Direct portrait animation changes LCD pixels independently of the
+      // strip hashes. Refresh portrait bands even if their cached hash matches.
+      const bool portraitBand=(toolPage==2||toolPage==17)&&top<138&&top+stripHeight>46;
+      if(force||portraitBand||stripHash[band]!=hash)strip.pushSprite(8,top);
       stripHash[band]=hash;
     }
     cacheValid=true;previousDepth=bytesPerPixel;
