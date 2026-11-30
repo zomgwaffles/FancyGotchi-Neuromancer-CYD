@@ -56,6 +56,8 @@ uint32_t lastEapolNotice=0;
 uint32_t lastNew=0, lastOpen=0;
 uint32_t rateBuckets[60]={};
 uint32_t rateTotal=0, bucketAt=0;
+uint32_t runBuckets[60]={}, runRate=0,runBucketAt=0;
+uint8_t runBucketIndex=0;
 uint8_t bucketIndex=0;
 uint32_t lastArchitecture=0,lastHeavy=0,lastExtreme=0,lastOpenNotice=0,lastGeneric=0;
 uint32_t genericPending=0;
@@ -66,6 +68,15 @@ void advanceRate(uint32_t now,uint32_t delta){
   if(steps>=60){memset(rateBuckets,0,sizeof(rateBuckets));rateTotal=0;bucketIndex=0;bucketAt+=steps*1000UL;}
   else while(steps--){bucketIndex=(bucketIndex+1)%60;rateTotal-=rateBuckets[bucketIndex];rateBuckets[bucketIndex]=0;bucketAt+=1000UL;}
   rateBuckets[bucketIndex]+=delta;rateTotal+=delta;
+}
+// Separate real-session discovery rate from the passive boot-wide dialogue
+// rate. A busy desk before RUN must not immediately trigger a run mood.
+void advanceRunRate(uint32_t now,uint32_t delta,bool reset){
+  if(reset){memset(runBuckets,0,sizeof(runBuckets));runRate=0;runBucketIndex=0;runBucketAt=now;}
+  uint32_t steps=(now-runBucketAt)/1000UL;
+  if(steps>=60){memset(runBuckets,0,sizeof(runBuckets));runRate=0;runBucketIndex=0;runBucketAt+=steps*1000UL;}
+  else while(steps--){runBucketIndex=(runBucketIndex+1)%60;runRate-=runBuckets[runBucketIndex];runBuckets[runBucketIndex]=0;runBucketAt+=1000UL;}
+  runBuckets[runBucketIndex]+=delta;runRate+=delta;
 }
 template<size_t N> const char* choose(const char* const (&pool)[N]) {size_t n=esp_random()%N; if(N>1 && lastChoice && !strcmp(pool[n],lastChoice))n=(n+1+esp_random()%(N-1))%N; lastChoice=pool[n];return pool[n];}
 bool initialized=false;
@@ -136,6 +147,7 @@ void begin(){
   startupUntil=now+3000UL;
   bucketAt=now;bucketIndex=0;rateTotal=0;memset(rateBuckets,0,sizeof(rateBuckets));
   lastNew=0;lastOpen=0;genericPending=0;
+  advanceRunRate(now,0,true);previousRunNew=0;
   lastArchitecture=now-120000UL;lastHeavy=now-60000UL;lastExtreme=now-60000UL;
   lastOpenNotice=now-60000UL;lastGeneric=now-30000UL;
   initialized=false; priorRunning=false;
@@ -217,7 +229,10 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   // Grid running is a real logging session, not passive scanner activity.
   const auto run=FGWardrive::status();
   const bool gridRunning=run.logging;
-  if(gridRunning && run.newAPs>previousRunNew){lastRunNewAt=now;dryState=0;}
+  const bool runActive=gridRunning&&!run.suspended;
+  const uint32_t runDelta=runActive&&priorGridRunning&&run.newAPs>=previousRunNew?run.newAPs-previousRunNew:0;
+  advanceRunRate(now,runDelta,!gridRunning||!priorGridRunning);
+  if(runDelta){lastRunNewAt=now;dryState=0;}
   previousRunNew=run.newAPs;
   if(gridRunning && !priorGridRunning) {
     pendingCount=0; // discard stale idle dialogue at the session boundary
@@ -263,14 +278,14 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   // Moods follow measured activity and session state; upload remains a preview
   // unless a real upload event supplies that state.
   if(!s.running) portrait="broken"; // actual passive scanner stopped
-  else if((int32_t)(grinUntil-now)>0) portrait="grin";
-  else if((int32_t)(smileUntil-now)>0) portrait="happy";
   else if((int32_t)(storagePulseUntil-now)>0) portrait="broken";
   else if((int32_t)(dropPulseUntil-now)>0) portrait="angry";
   else if((int32_t)(iceUntil-now)>0) portrait="ice";
+  else if((int32_t)(grinUntil-now)>0) portrait="grin";
+  else if((int32_t)(smileUntil-now)>0) portrait="happy";
   else if(sleeping) portrait="sleep";
-  else if(gridRunning && !run.suspended && dryState==0 && rateTotal>=800 && dry<60000UL) portrait="excited";
-  else if(gridRunning && !run.suspended && dryState==0 && rateTotal>=400 && dry<60000UL) portrait="grit";
+  else if(gridRunning && !run.suspended && dryState==0 && runRate>=800 && dry<60000UL) portrait="excited";
+  else if(gridRunning && !run.suspended && dryState==0 && runRate>=400 && dry<60000UL) portrait="grit";
   else if((int32_t)(discoveryPulseUntil-now)>0) portrait="happy";
   else if(dryState==2) portrait="lonely";
   else if(dryState==1) portrait="sad";
