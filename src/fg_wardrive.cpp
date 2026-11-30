@@ -139,7 +139,7 @@ bool realRows(const FGNmea::Fix &gps){
   if (!realPath[0]) {error("no session filename");return false;}
   // Snapshot only recently seen APs, not every AP encountered since boot.
   static FGAccessPoint aps[128];
-  const size_t count=FGCore::copyAccessPoints(aps,128,true);
+  const size_t count=FGCore::copyAccessPoints(aps,128,true,true);
   if(!count)return true;
   if(!startSD())return false;
   bool exists=SD.exists(realPath);
@@ -233,8 +233,8 @@ void checkGps(){
     recoveryCount=0;lastRecoveryRmc=0;
     if(st.logging && !st.suspended){
       updateRun(now,false);pausedAt=now;st.suspended=true;
-      FGRunIntel::suspend();warning(2);
-      Serial.println("[SAT LINK] ERR_GPS_002 GRID RUN SUSPENDED");
+      warning(2);
+      Serial.println("[SAT LINK] ERR_GPS_002 LOCATION LOGGING PAUSED");
     }
     gate(false);return;
   }
@@ -245,8 +245,8 @@ void checkGps(){
     }
     if(recoveryCount<3)return;
     started+=now-pausedAt;st.suspended=false;
-    gate(true);FGRunIntel::resume();lastRealWrite=now;
-    warning(3);Serial.println("[SAT LINK] GRID RUN RESUMED");
+    gate(true);lastRealWrite=now;
+    warning(3);Serial.println("[SAT LINK] LOCATION LOGGING RESUMED");
   }else gate(!FGWeb::active() && !standaloneTools);
 }
 void tick(const FGSnapshot& radio){
