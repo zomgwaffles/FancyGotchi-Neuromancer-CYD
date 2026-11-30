@@ -1,13 +1,14 @@
 #include "fg_files.h"
 #include "fg_touch.h"
+#include "fg_wardrive.h"
+#include "fg_web.h"
 #include <SD.h>
 #include <SPI.h>
 #include <cstring>
 #include <strings.h>
 #include <cstdio>
 
-// Read-only capture/session inventory. All microSD I/O runs in the main loop,
-// never in the promiscuous packet callback. Files are not removed or modified.
+// Capture/session inventory and explicit CSV removal; SD I/O on main loop only.
 namespace {
 constexpr uint8_t MAX_FILES=24;
 FGFiles::Entry entries[MAX_FILES]{};
@@ -45,7 +46,7 @@ void doRefresh(){
       const char* path=item.name();
       const char* slash=strrchr(path,'/');
       const char* filename=slash?slash+1:path;
-      if(eligible(filename)){
+      if(eligible(filename) && strlen(filename)<sizeof(entries[0].name)){
         if(fileStatus.count<MAX_FILES){
           auto& e=entries[fileStatus.count++];
           snprintf(e.name,sizeof(e.name),"%s",filename);
@@ -73,6 +74,31 @@ void tick(bool onFilePage){
   wasOpen=onFilePage;
 }
 void refresh(){doRefresh();}
+bool isCsv(const char* name){
+  if(!name)return false;
+  const size_t n=strlen(name);
+  return n>4 && n<sizeof(entries[0].name) && !strchr(name,'/') &&
+    !strchr(name,'\\') && !strchr(name,':') && strcasecmp(name+n-4,".CSV")==0;
+}
+bool removeCsv(const char* name){
+  const auto run=FGWardrive::status();
+  if(!isCsv(name)||run.logging||run.simulated||FGWeb::active())return false;
+  char path[sizeof(entries[0].name)+1];
+  snprintf(path,sizeof(path),"/%s",name);
+  FGTouch::beginStorageBus();
+  if(!SD.begin(5,FGTouch::storageSPI(),4000000)){
+    FGTouch::endStorageBus();++fileStatus.errors;return false;
+  }
+  File f=SD.open(path,FILE_READ);
+  const bool regular=f&&!f.isDirectory();
+  if(f)f.close();
+  const bool ok=regular&&SD.remove(path)&&!SD.exists(path);
+  SD.end();FGTouch::endStorageBus();
+  if(!ok)++fileStatus.errors;
+  Serial.printf("[FILES] CSV delete %s: %s\n",name,ok?"OK":"FAILED");
+  doRefresh();
+  return ok;
+}
 void next(){if(fileStatus.count)fileStatus.selected=(fileStatus.selected+1)%fileStatus.count;}
 Status snapshot(){return fileStatus;}
 bool selected(Entry& out){return at(fileStatus.selected,out);}
