@@ -7,6 +7,7 @@
 #include "fg_layout_generated.h"
 #include "neuromancer_art.h"
 #include "grid_case_art.h"
+#include "grid_case_moods_generated.h"
 
 // FancyGotchi Neuromancer Edition V0.11 - GPS parser and real logging + event-driven behaviors.
 // CYD ILI9341_2, rotation 1, color inversion disabled (hardware confirmed).
@@ -598,7 +599,7 @@ struct CasePose {
 // RUN startup (legacy "grin") must show the illustrated clenched teeth
 // through both normal and inverted flash phases, not the neutral bitmap.
 static bool caseUsesGrit(CaseMood mood){
-  return mood==CaseMood::Grin||mood==CaseMood::Grit||mood==CaseMood::Angry||mood==CaseMood::Excited;
+  return mood==CaseMood::Grin||mood==CaseMood::Grit;
 }
 static CasePose casePose(size_t mood,uint32_t age){
   CasePose p{};p.art=mood;
@@ -606,7 +607,7 @@ static CasePose casePose(size_t mood,uint32_t age){
   p.blink=(age%5100>=4800&&age%5100<4950)?1:0;
   if(!strcmp(name,"awake")||!strcmp(name,"awake_2")){
     const uint32_t t=age%6200;
-    if(t>=2800&&t<4700)p.art=faceByName("awake_2",mood);
+    // The alternate smoking portrait is a separate mood, not a rapid cut.
     p.nod=(t>=1200&&t<2100)||(t>=4400&&t<5100)?1:0;
     p.breath=(t>=800&&t<2300)||(t>=3900&&t<5300)?1:0;
   }else if(!strcmp(name,"happy")){
@@ -658,6 +659,28 @@ static CasePose casePose(size_t mood,uint32_t age){
 }
 // All moods wear the same goggles. The source face supplies the headset,
 // hair, collar and lenses; only the lens interior and mouth are animated.
+// Each mood has a genuine authored silhouette, with one unified goggles-down
+// identity. The two approved portraits retain their original bitmap and offsets.
+static const NeuromancerArt& caseMoodArt(const CasePose& p){
+  switch(p.mood){
+    case CaseMood::Awake:return !strcmp(caseFaceName(p.art),"awake_2")?CASE_MOOD_AWAKE_2:GRID_CASE;
+    case CaseMood::Happy:return CASE_MOOD_HAPPY;
+    case CaseMood::Grin:case CaseMood::Grit:return GRID_CASE_GRIT;
+    case CaseMood::Angry:return CASE_MOOD_ANGRY;
+    case CaseMood::Sleep:return CASE_MOOD_SLEEP;
+    case CaseMood::Bored:return CASE_MOOD_BORED;
+    case CaseMood::Sad:return CASE_MOOD_SAD;
+    case CaseMood::Lonely:return CASE_MOOD_LONELY;
+    case CaseMood::Left:return CASE_MOOD_LOOK_L;
+    case CaseMood::Right:return CASE_MOOD_LOOK_R;
+    case CaseMood::Broken:return CASE_MOOD_BROKEN;
+    case CaseMood::Upload:return CASE_MOOD_UPLOAD;
+    case CaseMood::Ice:return CASE_MOOD_ICE;
+    case CaseMood::Curious:return CASE_MOOD_CURIOUS;
+    case CaseMood::Excited:return CASE_MOOD_EXCITED;
+  }
+  return GRID_CASE;
+}
 static bool caseExpressionPixel(bool on,int x,int y,const CasePose& p){
   using M=CaseMood;
   const bool tension=caseUsesGrit(p.mood);
@@ -743,7 +766,8 @@ static void renderCase(bool inverse,const char* dialogue){
      last.nod==p.nod&&last.lean==p.lean&&last.tear==p.tear&&last.tearY==p.tearY&&last.breath==p.breath&&last.blink==p.blink&&last.mouth==p.mouth&&last.expression==p.expression&&last.smoke==p.smoke&&last.mood==p.mood&&last.effect==p.effect&&last.lens==p.lens)return;
   // One unified goggles-down set, independent of whether a run is active.
   const bool tension=caseUsesGrit(p.mood);
-  const NeuromancerArt& art=tension?GRID_CASE_GRIT:GRID_CASE;
+  const NeuromancerArt& art=caseMoodArt(p);
+  const bool original=&art==&GRID_CASE||&art==&GRID_CASE_GRIT;
   const int offsetX=(w-art.w)/2,offsetY=(h-art.h)/2;
   // Compose complete scanlines, then transfer only changed lines; there is
   // no separate clear/paint pass and no dynamic allocation or delay.
@@ -756,9 +780,11 @@ static void renderCase(bool inverse,const char* dialogue){
     // Keep the goggles and face rigid through y=68; the lower collar
     // absorbs the small movement. Never mirror the fixed trode headset.
     const int ay=y-offsetY;
-    const int sy=ay-(ay<69?p.nod:(ay<86?-p.breath:0));
+    // Don't warp the new authored faces: keep their features and body pose
+    // together during small head/shoulder motions.
+    const int sy=original?ay-(ay<69?p.nod:(ay<86?-p.breath:0)):ay-p.nod;
     for(int x=0;x<w;++x){
-      int sx=x-offsetX-(tension?5:0)-(ay<69?p.lean:0);
+      int sx=x-offsetX-(tension?5:0)-(original?(ay<69?p.lean:0):p.lean);
       if(p.tear&&ay>=p.tearY&&ay<p.tearY+3)sx-=p.tear;
       const int sampleY=sy;
       bool on=false;
@@ -766,10 +792,19 @@ static void renderCase(bool inverse,const char* dialogue){
         const uint32_t pos=(uint32_t)sampleY*art.w+sx;
         on=(pgm_read_byte(art.data+(pos>>3))&(0x80>>(pos&7)))!=0;
       }
-      on=caseExpressionPixel(on,sx,sy,p);
+      // The original face masks are calibrated for only the two old assets.
+      // Applying them to different head angles would corrupt the new artwork.
+      if(original)on=caseExpressionPixel(on,sx,sy,p);
+      else {
+        // A subtle cyan glint travels across lit visor pixels, without drawing
+        // a line across black space or altering the illustrated silhouette.
+        if(p.mood!=CaseMood::Sleep&&p.mood!=CaseMood::Broken&&p.mood!=CaseMood::Upload&&
+           sx>=20&&sx<80&&sy>=23&&sy<45&&on&&sx==25+p.lens*3&&((sy+p.lens)%3==0))on=false;
+        if(p.mood==CaseMood::Upload&&sy==(int)(p.effect*5+6)&&sx>=8&&sx<95)on=(sx%2==0);
+      }
       // Cigarette touches the actual lip; smoke curls toward the margin.
       // Keep it clear of the goggles and preserve the teeth in tension poses.
-      if(!tension&&p.mood!=CaseMood::Sleep){
+      if(original&&!tension&&p.mood!=CaseMood::Sleep){
         if(sx>=30&&sx<=47&&sy==64-(sx-30)/2)on=true;
         if(sx>=30&&sx<=44&&sy==65-(sx-30)/2)on=true;
         if(sy>=43&&sy<=63){
