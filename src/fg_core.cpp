@@ -31,7 +31,7 @@ struct RadioEvent {
   bool openNetwork;
   char ssid[33];
 };
-struct DeviceRecord { uint32_t lastSeen; uint8_t mac[6]; int8_t rssi; uint8_t channel; char ssid[33]; };
+struct DeviceRecord { uint32_t runEpoch; uint32_t lastSeen; uint8_t mac[6]; int8_t rssi; uint8_t channel; char ssid[33]; };
 struct StationRecord { uint32_t lastSeen; uint8_t mac[6]; int8_t rssi; uint8_t channel; };
 static_assert(sizeof(StationRecord)==12,"Station cache must stay compact");
 static void updateSSID(DeviceRecord& d,const char* ssid){if(ssid&&ssid[0]){strncpy(d.ssid,ssid,32);d.ssid[32]=0;}}
