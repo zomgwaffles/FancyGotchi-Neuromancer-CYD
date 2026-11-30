@@ -16,6 +16,7 @@ namespace FGIntrusion {
   bool startFault(bool storage,bool demo);
   bool faultRedLED();
   uint8_t takeFaultFinished();
+  bool iceActive(); // any ICEBREAKER animation phase
   bool takeIceShattered(); // real or simulated shatter, for synchronized LED
   bool takeVerifiedIceFinished();
   bool takeoverComplete(); // true once after close, for base UI repaint
