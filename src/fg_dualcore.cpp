@@ -244,6 +244,13 @@ size_t copySurvey(DualAP* out,size_t capacity){
  if(n)memcpy(out,received,n*sizeof(DualAP));
  portEXIT_CRITICAL(&surveyMux);return n;
 }
+bool surveyRecord(uint32_t epoch,uint32_t seq,uint16_t index,DualAP& out){
+ portENTER_CRITICAL(&surveyMux);
+ const bool ok=autoOn&&enabled.load()&&receivedAt&&receivedAge+(uint32_t)(millis()-receivedAt)<=35000&&survey.epoch==epoch&&survey.seq==seq&&index<survey.count;
+ if(ok)out=received[index];
+ portEXIT_CRITICAL(&surveyMux);
+ return ok;
+}
 Status status(){Status s;s.enabled=enabled.load()&&autoOn;s.ready=ready;s.count=packets.load();s.lastSeen=lastSeen.load();s.rssi=linkRssi.load();s.keyReady=FG_DUAL_KEY_READY;portENTER_CRITICAL(&reportMux);s.reports=reports;s.reportAt=reportAt;s.verified=s.enabled&&reports&&reportAt&&(uint32_t)(millis()-reportAt)<35000;s.scanOk=s.verified&&(latest.flags&1);s.dualBand=s.verified&&(latest.flags&2);if(s.scanOk){s.ap24=latest.ap24;s.ap5=latest.ap5;}portEXIT_CRITICAL(&reportMux);
  const uint32_t now=millis();
  if(!autoOn){s.link=LinkState::Off;s.reason="OFF";}
