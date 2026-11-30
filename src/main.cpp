@@ -681,6 +681,26 @@ static const NeuromancerArt& caseMoodArt(const CasePose& p){
   }
   return GRID_CASE;
 }
+// Local lip regions measured independently on the new 103x96 portraits.
+// Shift only the lower lip stroke for speech; never apply the old face mask
+// to a different head angle or move the illustrated teeth during RUN flash.
+static bool caseNewLip(const CasePose& p,int x,int y){
+  int x0=0,x1=0,y0=0,y1=0;
+  switch(p.mood){
+    case CaseMood::Awake:x0=41;x1=54;y0=50;y1=54;break;
+    case CaseMood::Happy:x0=38;x1=57;y0=52;y1=56;break;
+    case CaseMood::Angry:x0=40;x1=53;y0=61;y1=66;break;
+    case CaseMood::Bored:x0=42;x1=54;y0=55;y1=60;break;
+    case CaseMood::Sad:x0=41;x1=55;y0=62;y1=67;break;
+    case CaseMood::Lonely:x0=35;x1=48;y0=37;y1=42;break;
+    case CaseMood::Left:x0=27;x1=36;y0=51;y1=56;break;
+    case CaseMood::Right:x0=68;x1=77;y0=50;y1=54;break;
+    case CaseMood::Curious:x0=46;x1=58;y0=59;y1=64;break;
+    case CaseMood::Excited:x0=38;x1=55;y0=54;y1=59;break;
+    default:return false;
+  }
+  return x>=x0&&x<=x1&&y>=y0&&y<=y1;
+}
 static bool caseExpressionPixel(bool on,int x,int y,const CasePose& p){
   using M=CaseMood;
   const bool tension=caseUsesGrit(p.mood);
@@ -746,6 +766,9 @@ static void renderCase(bool inverse,const char* dialogue){
   p.smoke=((now-moodAt)/420)%4;
   const auto run=FGWardrive::status();
   const bool active=run.logging&&!run.suspended;
+  // An occasional alternate smoking pose only while idle; ordinary active
+  // scanning retains the approved neutral art and the faster visor sweep.
+  if(!run.logging&&p.mood==CaseMood::Awake&&!strcmp(caseFaceName(mood),"awake")&&((now-moodAt)%24000UL)>=21000UL)p.art=faceByName("awake_2",mood);
   // Slow idle reflection, faster active sweep. Sleep has no lens sweep.
   const uint32_t phase=(now-moodAt)/(p.mood==CaseMood::Excited?100:active?150:360);
   p.lens=p.mood==CaseMood::Sleep?0:phase%15;
@@ -782,11 +805,11 @@ static void renderCase(bool inverse,const char* dialogue){
     const int ay=y-offsetY;
     // Don't warp the new authored faces: keep their features and body pose
     // together during small head/shoulder motions.
-    const int sy=original?ay-(ay<69?p.nod:(ay<86?-p.breath:0)):ay-p.nod;
+    const int sy=original?ay-(ay<69?p.nod:(ay<86?-p.breath:0)):ay-p.nod-(ay>=76&&ay<92?p.breath:0);
     for(int x=0;x<w;++x){
       int sx=x-offsetX-(tension?5:0)-(original?(ay<69?p.lean:0):p.lean);
       if(p.tear&&ay>=p.tearY&&ay<p.tearY+3)sx-=p.tear;
-      const int sampleY=sy;
+      const int sampleY=sy-(!original&&p.mouth&&caseNewLip(p,sx,sy)?1:0);
       bool on=false;
       if(sx>=0&&sx<art.w&&sampleY>=0&&sampleY<art.h){
         const uint32_t pos=(uint32_t)sampleY*art.w+sx;
