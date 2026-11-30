@@ -277,24 +277,24 @@ void drawProfile(TFT_eSPI& tft,uint32_t now,bool force=false){
 void drawFull(TFT_eSPI& tft) {
   // Modal overlays the desktop; the 12px outer rim is never cleared.
   // Isolate the live transmission from the cyan HUD without moving its content.
-  constexpr uint16_t rimRed=0xF986, innerRed=0x7800, headerBg=0x1800;
+  constexpr uint16_t rimPurple=0xB81F, innerPurple=0x6011, headerBg=0x300A;
   tft.fillRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,TFT_BLACK);
   tft.fillRect(WINDOW_X+4,WINDOW_Y+4,WINDOW_W-8,23,headerBg);
-  tft.drawRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,rimRed);
-  tft.drawRect(WINDOW_X+1,WINDOW_Y+1,WINDOW_W-2,WINDOW_H-2,rimRed);
-  tft.drawRect(WINDOW_X+3,WINDOW_Y+3,WINDOW_W-6,WINDOW_H-6,innerRed);
+  tft.drawRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,rimPurple);
+  tft.drawRect(WINDOW_X+1,WINDOW_Y+1,WINDOW_W-2,WINDOW_H-2,rimPurple);
+  tft.drawRect(WINDOW_X+3,WINDOW_Y+3,WINDOW_W-6,WINDOW_H-6,innerPurple);
   // Reinforced corner brackets, entirely within the existing modal.
   for(int i=0;i<2;++i){
     const int l=WINDOW_X+i,r=WINDOW_X+WINDOW_W-1-i;
     const int t=WINDOW_Y+i,b=WINDOW_Y+WINDOW_H-1-i;
-    tft.drawFastHLine(l,t,12,TFT_RED);
-    tft.drawFastHLine(r-11,t,12,TFT_RED);
-    tft.drawFastHLine(l,b,12,TFT_RED);
-    tft.drawFastHLine(r-11,b,12,TFT_RED);
-    tft.drawFastVLine(l,t,12,TFT_RED);
-    tft.drawFastVLine(r,t,12,TFT_RED);
-    tft.drawFastVLine(l,b-11,12,TFT_RED);
-    tft.drawFastVLine(r,b-11,12,TFT_RED);
+    tft.drawFastHLine(l,t,12,TFT_MAGENTA);
+    tft.drawFastHLine(r-11,t,12,TFT_MAGENTA);
+    tft.drawFastHLine(l,b,12,TFT_MAGENTA);
+    tft.drawFastHLine(r-11,b,12,TFT_MAGENTA);
+    tft.drawFastVLine(l,t,12,TFT_MAGENTA);
+    tft.drawFastVLine(r,t,12,TFT_MAGENTA);
+    tft.drawFastVLine(l,b-11,12,TFT_MAGENTA);
+    tft.drawFastVLine(r,b-11,12,TFT_MAGENTA);
   }
   tft.drawFastHLine(WINDOW_X+5,WINDOW_Y+28,WINDOW_W-10,0xF81F);
   tft.setTextColor(CYAN,headerBg);
@@ -324,27 +324,27 @@ void drawFull(TFT_eSPI& tft) {
     char saved=ptr[len];ptr[len]=0;tft.drawString(ptr,x,y,1);
     ptr[len]=saved;ptr+=len;y+=lineHeight;
   }
-  tft.drawFastHLine(WINDOW_X+8,WINDOW_Y+WINDOW_H-27,WINDOW_W-16,DIM);
+  tft.drawFastHLine(WINDOW_X+8,WINDOW_Y+WINDOW_H-27,WINDOW_W-16,innerPurple);
   tft.setTextColor(CYAN,TFT_BLACK);
   tft.drawString(simulated?"PREVIEW // LOCAL TRANSMISSION":"EXTERNAL COMMS",WINDOW_X+9,WINDOW_Y+WINDOW_H-19,1);
 }
-void drawWarning(TFT_eSPI& tft, bool red) {
-  (void)red;
-  constexpr uint16_t darkRed=0x3004;
-  tft.fillRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,darkRed);
-  tft.drawRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,TFT_RED);
-  tft.drawRect(WINDOW_X+3,WINDOW_Y+3,WINDOW_W-6,WINDOW_H-6,TFT_RED);
-  tft.fillRect(WINDOW_X+5,WINDOW_Y+5,WINDOW_W-10,23,TFT_RED);
-  tft.setTextColor(TFT_BLACK,TFT_RED);
+void drawWarning(TFT_eSPI& tft, bool alert) {
+  (void)alert;
+  constexpr uint16_t darkPurple=0x1808;
+  tft.fillRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,darkPurple);
+  tft.drawRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,TFT_MAGENTA);
+  tft.drawRect(WINDOW_X+3,WINDOW_Y+3,WINDOW_W-6,WINDOW_H-6,TFT_MAGENTA);
+  tft.fillRect(WINDOW_X+5,WINDOW_Y+5,WINDOW_W-10,23,TFT_MAGENTA);
+  tft.setTextColor(TFT_BLACK,TFT_MAGENTA);
   tft.drawString("SECURITY // ALERT",WINDOW_X+10,WINDOW_Y+10,2);
-  tft.drawTriangle(160,76,140,112,180,112,TFT_RED);
-  tft.drawFastVLine(160,87,12,TFT_RED);
-  tft.fillRect(159,103,3,3,TFT_RED);
-  tft.setTextColor(TFT_RED,darkRed);
+  tft.drawTriangle(160,76,140,112,180,112,TFT_MAGENTA);
+  tft.drawFastVLine(160,87,12,TFT_MAGENTA);
+  tft.fillRect(159,103,3,3,TFT_MAGENTA);
+  tft.setTextColor(TFT_MAGENTA,darkPurple);
   tft.drawCentreString("INTRUSION",160,123,4);
-  tft.setTextColor(TFT_WHITE,darkRed);
+  tft.setTextColor(TFT_WHITE,darkPurple);
   tft.drawCentreString("UNAUTHORIZED TRANSMISSION",160,155,1);
-  tft.drawFastHLine(WINDOW_X+10,WINDOW_Y+WINDOW_H-20,WINDOW_W-20,TFT_RED);
+  tft.drawFastHLine(WINDOW_X+10,WINDOW_Y+WINDOW_H-20,WINDOW_W-20,TFT_MAGENTA);
 }
 void drawHappy(TFT_eSPI& tft) {
   tft.fillScreen(TFT_BLACK);
