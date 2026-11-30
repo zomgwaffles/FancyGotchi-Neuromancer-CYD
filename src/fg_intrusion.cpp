@@ -232,7 +232,7 @@ void drawProfile(TFT_eSPI& tft,uint32_t now,bool force=false){
         if(mouth){
           if(art==&GRID_MOLLY&&ax>=29&&ax<=40&&ay>=37&&ay<=44)ay=max(0,ay-1);
           else if(art==&GRID_DIXIE&&ax>=25&&ax<=42&&ay>=33&&ay<=42)ay=max(0,ay-1);
-          else if(art==&GRID_WINTERMUTE&&ax>=38&&ax<=53&&ay>=39&&ay<=47)ay=max(0,ay-1);
+          else if(art==&GRID_WINTERMUTE&&ax>=43&&ax<=61&&ay>=34&&ay<=45)ay=max(0,ay-1);
           else if(art==&GRID_NEUROMANCER&&ax>=32&&ax<=44&&ay>=37&&ay<=43)ay=max(0,ay-1);
           else if(!art&&sy>=dh/2&&sy<dh/2+2)ax=min(w-1,ax+1);
         }
