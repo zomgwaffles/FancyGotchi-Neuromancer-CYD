@@ -52,4 +52,8 @@ New feedback is appended here. Do not drop or silently replace a pending item. F
 
 | 33 | C5 collector persistence pass 1. | Implemented direct bounded authenticated snapshot ingestion into existing deduplicated AP SD inventory, using existing GPS gate and scan interval eligibility. No coordinates, CSV or session totals yet; latest snapshot best effort. Compile and hardware validation pending. |
 
+| 34 | GPS-independent AP collection. | Implemented and uploaded; C5 LINKED and survey 219 stored 5 records, cumulative 17. Explicit NO FIX storage validation pending. Location logging remains gated; local CSV filters current GPS epoch. |
+| 35 | Remove AP INTEL HUD page. | Implemented eight-page rotation; database and other tools retained. Build/display validation pending. |
+| 36 | Future C5 NODE ARRAY manager and collector roles with exclusive channel assignments. | Accepted direction: one CYD uplink, dynamic non-overlapping channel groups, redistribution on node loss/join, optional manual override. Pending after single-node integration; no multi-node implementation yet. |
+
 Do not erase SD/NVS or regenerate existing local C5 keys during ordinary updates. No change is marked hardware-tested without a real test result. Group deployments where practical, but do not skip validation blockers.
