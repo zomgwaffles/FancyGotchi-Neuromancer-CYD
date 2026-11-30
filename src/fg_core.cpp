@@ -31,7 +31,11 @@ struct RadioEvent {
   bool openNetwork;
   char ssid[33];
 };
-struct DeviceRecord { uint32_t runEpoch; uint8_t mac[6]; uint32_t lastSeen; int8_t rssi; uint8_t channel; char ssid[33]; };
+struct DeviceRecord { uint32_t lastSeen; uint8_t mac[6]; int8_t rssi; uint8_t channel; char ssid[33]; };
+struct StationRecord { uint32_t lastSeen; uint8_t mac[6]; int8_t rssi; uint8_t channel; };
+static_assert(sizeof(StationRecord)==12,"Station cache must stay compact");
+static void updateSSID(DeviceRecord& d,const char* ssid){if(ssid&&ssid[0]){strncpy(d.ssid,ssid,32);d.ssid[32]=0;}}
+static void updateSSID(StationRecord&,const char*){}
 QueueHandle_t events = nullptr;
 volatile uint32_t callbackDrops = 0;
 volatile uint32_t sampleDrops = 0;
@@ -41,7 +45,7 @@ QueueHandle_t samples = nullptr;
 QueueHandle_t discoveredAPs = nullptr;
 volatile uint32_t persistenceDrops = 0;
 DeviceRecord aps[MAX_APS] = {};
-DeviceRecord stations[MAX_STATIONS] = {};
+StationRecord stations[MAX_STATIONS] = {};
 size_t apCount = 0, stationCount = 0;
 uint32_t lastHop = 0;
 uint32_t lastWindow = 0;
@@ -150,7 +154,8 @@ void IRAM_ATTR onPacket(void* buffer, wifi_promiscuous_pkt_type_t type) {
   if (xQueueSend(events, &e, 0) != pdTRUE) ++callbackDrops;
 }
 
-bool addOrRefresh(DeviceRecord* list, size_t& count, size_t capacity,
+template<typename Record>
+bool addOrRefresh(Record* list, size_t& count, size_t capacity,
                   const uint8_t* mac, int8_t rssi, uint32_t now,
                   uint8_t channel, const char* ssid = nullptr) {
   if (!validMac(mac)) return false;
@@ -159,7 +164,7 @@ bool addOrRefresh(DeviceRecord* list, size_t& count, size_t capacity,
       list[i].lastSeen = now;
       list[i].rssi = rssi;
       list[i].channel = channel;
-      if (ssid && ssid[0]) { strncpy(list[i].ssid, ssid, 32); list[i].ssid[32] = 0; }
+      updateSSID(list[i],ssid);
       return false;
     }
   }
@@ -174,7 +179,7 @@ bool addOrRefresh(DeviceRecord* list, size_t& count, size_t capacity,
       const uint32_t age = (uint32_t)(now - list[i].lastSeen);
       if (i == 0 || age > oldestAge) { oldestAge = age; slot = i; }
     }
-    if (list == aps) {
+    if (static_cast<const void*>(list) == static_cast<const void*>(aps)) {
       ++apEvictions;
       if (apEvictions == 1 || (apEvictions % 32) == 0)
         Serial.printf("[CORE] AP cache recycled=%lu slots=%u; scanner continues\n",
@@ -183,17 +188,18 @@ bool addOrRefresh(DeviceRecord* list, size_t& count, size_t capacity,
   } else {
     ++count;
   }
-  DeviceRecord& dst = list[slot];
+  Record& dst = list[slot];
   memset(&dst, 0, sizeof(dst)); // Never carry a previous SSID into a reused slot.
   memcpy(dst.mac, mac, 6);
   dst.lastSeen = now;
   dst.rssi = rssi;
   dst.channel = channel;
-  if (ssid && ssid[0]) { strncpy(dst.ssid, ssid, 32); dst.ssid[32] = 0; }
+  updateSSID(dst,ssid);
   return true;
 }
 
-uint16_t countActive(DeviceRecord* list, size_t count, uint32_t now) {
+template<typename Record>
+uint16_t countActive(Record* list, size_t count, uint32_t now) {
   uint16_t n = 0;
   for (size_t i=0; i<count; ++i)
     if ((uint32_t)(now - list[i].lastSeen) <= ACTIVE_MS) ++n;
