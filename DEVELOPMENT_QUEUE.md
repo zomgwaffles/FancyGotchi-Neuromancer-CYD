@@ -56,4 +56,7 @@ New feedback is appended here. Do not drop or silently replace a pending item. F
 | 35 | Remove AP INTEL HUD page. | Implemented eight-page rotation; database and other tools retained. Build/display validation pending. |
 | 36 | Future C5 NODE ARRAY manager and collector roles with exclusive channel assignments. | Accepted direction: one CYD uplink, dynamic non-overlapping channel groups, redistribution on node loss/join, optional manual override. Pending after single-node integration; no multi-node implementation yet. |
 
+| 37 | Unified CYD/C5 RUN statistics. | Implemented AP IN RANGE BSSID union, exact shared TOTAL registry for in-run surveys, NEW updates during GPS hold. Existing commit-time NEW semantics and bounded latest-survey delivery retained; build/device tests pending. Remote CSV still pending. |
+| 38 | Initial NODE ARRAY hardware. | Confirmed Waveshare N32R8-U manager, three XIAO C5 collectors, CYD host. Pending implementation after single-node validation. |
+
 Do not erase SD/NVS or regenerate existing local C5 keys during ordinary updates. No change is marked hardware-tested without a real test result. Group deployments where practical, but do not skip validation blockers.
