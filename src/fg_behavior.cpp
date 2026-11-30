@@ -12,7 +12,7 @@ constexpr uint32_t LINE_MS = 6000UL;
 constexpr uint32_t GRIN_BLINK_MS = 3000UL;
 constexpr uint32_t GRIN_HOLD_MS = 500UL;
 constexpr uint32_t START_SMILE_MS = 750UL;
-constexpr uint32_t LOOK_MS = 1100UL;   // original Neuromancer LINE_SECONDS
+constexpr uint32_t LOOK_MS = 1800UL;   // original Neuromancer LINE_SECONDS
 constexpr uint32_t GLOBAL_GAP_MS = 15000UL;
 constexpr uint8_t QUEUE_MAX = 3;       // original Neuromancer QUEUE_MAX
 constexpr uint32_t QUIET_AFTER_MS = 45000UL;
@@ -269,7 +269,14 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   if(gridRunning && s.running && !dryState && due(now,lastRunDialogueAt,30000UL) && !pendingCount){
     if(enqueue(strcmp(displayed,scanningLines[0])==0 ? scanningLines[2] : scanningLines[0]))lastRunDialogueAt=now;
   }
-  if((int32_t)(now-nextLookAt)>=0) {
+  // Defer a glance while a critical expression or popup has priority. Do
+  // not silently consume the scheduled glance behind another screen.
+  const bool criticalFace=!s.running||run.suspended||takeover||!presentationAllowed||
+    (int32_t)(storagePulseUntil-now)>0||(int32_t)(dropPulseUntil-now)>0||
+    (int32_t)(iceUntil-now)>0||(int32_t)(smileUntil-now)>0||sleeping;
+  if(criticalFace){
+    lookUntil=0;
+  }else if((int32_t)(now-nextLookAt)>=0){
     lookRight=!lookRight;
     lookUntil=now+LOOK_MS;
     nextLookAt=now+(gridRunning?8500UL:15000UL);
@@ -284,12 +291,12 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   else if((int32_t)(grinUntil-now)>0) portrait="grin";
   else if((int32_t)(smileUntil-now)>0) portrait="happy";
   else if(sleeping) portrait="sleep";
+  else if(!criticalFace&&(int32_t)(lookUntil-now)>0) portrait=lookRight?"look_r":"look_l";
   else if(gridRunning && !run.suspended && dryState==0 && runRate>=800 && dry<60000UL) portrait="excited";
   else if(gridRunning && !run.suspended && dryState==0 && runRate>=400 && dry<60000UL) portrait="grit";
   else if((int32_t)(discoveryPulseUntil-now)>0) portrait="happy";
   else if(dryState==2) portrait="lonely";
   else if(dryState==1) portrait="sad";
-  else if((int32_t)(lookUntil-now)>0) portrait=lookRight?"look_r":"look_l";
   else if(gridRunning && !run.suspended && s.activeAPs>=50 && idle<QUIET_AFTER_MS) portrait="curious";
   else if(idle>=QUIET_AFTER_MS) portrait="bored";
   else if((int32_t)(startupUntil-now)>0) portrait="look_r";
