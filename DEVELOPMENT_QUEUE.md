@@ -42,7 +42,9 @@ New feedback is appended here. Do not drop or silently replace a pending item. F
 
 | 26 | Stronger character-incursion border, UPLINK // ONLINE portrait heading, GRID // RUNNER boot title. | Implemented in 7ef65d6 and 4dd8ad8; user accepted visual test 2026-11-30. |
 | 27 | Restore header hold after HUD redesign. | Hotfix 7f0ed6e widens main header hitbox to y<=30; active run remains a guard. Hardware result not explicitly reported. |
-| 28 | Reduce character-incursion hold from 12s to 3s; keep warning/transitions and other alerts. | Pending V0.27. |
+| 28 | Reduce character-incursion hold from 12s to 3s; keep warning/transitions and other alerts. | Implemented V0.27 (3000 ms hold); hardware validation pending. |
 | 29 | Resolve C5 automatic connection and AP transfer before expanding collector. | BLOCKED: powered C5 not connecting; c5 survey shows fresh=0, busy=0, epoch=0, seq=0, records=0, completed=0, errors=0. Await full [DUAL] status and node serial logs. No dedicated SENSE/NET DUAL CORE tool; main HUD RADIO tile controls automatic receiver, DUAL CORE data page reports status. |
+
+| 30 | Recover internal heap for C5 receiver. | Boot free 59944 B, largest 59380 B; 5592 B below guard. V0.27 compact station cache and HUD text cache, added heap diagnostics; compile and device validation pending. Preserve safety guards and collection capacity. |
 
 Do not erase SD/NVS or regenerate existing local C5 keys during ordinary updates. No change is marked hardware-tested without a real test result. Group deployments where practical, but do not skip validation blockers.
