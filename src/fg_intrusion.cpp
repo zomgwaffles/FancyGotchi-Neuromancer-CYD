@@ -230,14 +230,14 @@ void drawProfile(TFT_eSPI& tft,uint32_t now,bool force=false){
         // The mirrored implants do not blink like organic eyes.
         const int px=ax,py=ay;
         if(mouth){
-          if(art==&GRID_MOLLY&&ax>=29&&ax<=40&&ay>=37&&ay<=44)ay=max(0,ay-1);
-          else if(art==&GRID_DIXIE&&ax>=25&&ax<=42&&ay>=33&&ay<=42)ay=max(0,ay-1);
-          else if(art==&GRID_WINTERMUTE&&ax>=43&&ax<=61&&ay>=34&&ay<=45)ay=max(0,ay-1);
-          else if(art==&GRID_NEUROMANCER&&ax>=32&&ax<=44&&ay>=37&&ay<=43)ay=max(0,ay-1);
+          if(art==&GRID_MOLLY&&ax>=27&&ax<=37&&ay>=35&&ay<=44)ay=max(0,ay-1);
+          else if(art==&GRID_DIXIE&&ax>=25&&ax<=36&&ay>=36&&ay<=43)ay=max(0,ay-1);
+          else if(art==&GRID_WINTERMUTE&&ax>=31&&ax<=45&&ay>=43&&ay<=51)ay=max(0,ay-1);
+          else if(art==&GRID_NEUROMANCER&&ax>=33&&ax<=44&&ay>=37&&ay<=44)ay=max(0,ay-1);
           else if(!art&&sy>=dh/2&&sy<dh/2+2)ax=min(w-1,ax+1);
         }
-        if(rioBlink&&((ax>=24&&ax<=33)||(ax>=43&&ax<=52))&&ay>=25&&ay<=30)
-          ay=constrain(27+(ay-27)*2,25,30);
+        if(rioBlink&&((ax>=22&&ax<=32)||(ax>=43&&ax<=53))&&ay>=22&&ay<=27)
+          ay=constrain(24+(ay-24)*2,22,27);
         // The beach/horizon bands move independently of Rio's face.
         if(art==&GRID_NEUROMANCER&&ay>=46&&ay<=65&&(ax<19||ax>58)){
           const int drift=(int)((phase/3)%3)-1;
@@ -247,9 +247,13 @@ void drawProfile(TFT_eSPI& tft,uint32_t now,bool force=false){
         on=(pgm_read_byte(bits+(bit>>3))&(0x80>>(bit&7)))!=0;
         if(reflection){
           // A narrow moving highlight stays inside each separate lens.
-          const int dx1=px-26,dy1=py-29,dx2=px-41,dy2=py-23;
-          const bool inside=dx1*dx1*4+dy1*dy1<=36||dx2*dx2+dy2*dy2<=16;
+          const int dx1=px-24,dy1=py-24,dx2=px-39,dy2=py-20;
+          const bool inside=dx1*dx1*2+dy1*dy1<=12||dx2*dx2+dy2*dy2<=16;
           if(inside&&(px+py)%4==phase%4)on=true;
+        }
+        // Brief synthetic eye modulation, without moving the facial mesh.
+        if(art==&GRID_WINTERMUTE&&phase%23==16&&py>=24&&py<=27){
+          if((px>=21&&px<=31)||(px>=45&&px<=55))on=on&&((px+py)%3!=0);
         }
       }
       if(on)packed[x>>3]|=(uint8_t)(0x80>>(x&7));
