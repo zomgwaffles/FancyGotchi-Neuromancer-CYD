@@ -545,7 +545,7 @@ static void renderGridPanel(){
       panelNum(2,"4WAY",hs.complete,C_AMBER);panelNum(3,"SAVED",sd.saved);break;
     case 3:{
       const bool fix=FGGps::hasFreshFix();
-      panelRow(0,"FIX",fix?"LOCKED":"NO FIX",fix?C_GREEN:C_AMBER);panelNum(1,"SAT",gps.satellites);
+      panelRow(0,"FIX",run.gpsFault?"STALE":run.suspended?"REACQUIRING":fix?"LOCKED":"NO FIX",run.gpsFault?C_RED:run.suspended?C_AMBER:fix?C_GREEN:C_AMBER);panelNum(1,"SAT",gps.satellites);
       snprintf(b,sizeof(b),"%.6f",gps.latitude);panelRow(2,"LAT",fix?b:"--");
       snprintf(b,sizeof(b),"%.6f",gps.longitude);panelRow(3,"LON",fix?b:"--");
       snprintf(b,sizeof(b),"%.1f km/h",gps.speedKph);panelRow(4,"SPEED",fix?b:"--");
@@ -912,7 +912,7 @@ static void renderChanged() {
 #endif
     FGBehavior::grinBlinkInverse());
   const auto run=FGWardrive::status();
-  const char* transmission=run.suspended?"SAT LINK LOST // HOLD":FGBehavior::message();
+  const char* transmission=run.gpsFault?"SAT LINK LOST // LOG HOLD":run.suspended?"SAT LINK // REACQUIRING":FGBehavior::message();
 #ifdef FG_UI_TEST
   if(testMessage)transmission=testMessage;
 #endif
@@ -921,7 +921,7 @@ static void renderChanged() {
   // Page-specific live values; each statistic has an independent layout ID.
   renderGridPanel();
   // Home-screen GPS indicator, independent of the selected plugin.
-  const int gpsState = FGWardrive::status().suspended?0:FGGps::hasFreshFix() ? 2 : (FGGps::receiving() ? 1 : 0);
+  const int gpsState = run.gpsFault?0:run.suspended?1:FGGps::hasFreshFix()?2:1;
   if (displayedGpsState != gpsState) {
     // Compact location pin from the approved HUD; retain GPS fix colors.
     const int sx=L_GPS_X,sy=L_GPS_Y;
@@ -1407,7 +1407,10 @@ static void pollFaultAlerts(bool allow){
 static bool presentGpsWarning(){
   const auto run=FGWardrive::status();
   if(run.warningSequence!=gpsWarningSeen){
-    gpsWarningSeen=run.warningSequence;gpsWarningCode=run.warning;gpsWarningAt=millis();
+    gpsWarningSeen=run.warningSequence;
+    // GPS loss/recovery is nonmodal: header and comms report status, never steal the screen.
+    if(run.warning==2||run.warning==3)return false;
+    gpsWarningCode=run.warning;gpsWarningAt=millis();
     gpsWarningPhase=-1;gpsWarningDrawn=true;
     FGIntrusion::yieldToGpsWarning();
 #ifdef FG_UI_TEST
