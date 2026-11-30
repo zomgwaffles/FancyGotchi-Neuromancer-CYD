@@ -61,7 +61,7 @@ void setup(){
  if(!ARRAY_KEY_READY||!NimBLEDevice::init("GRID-MANAGER")){Serial.println("[MANAGER] INIT FAILED");return;}
  NimBLEDevice::setMTU(247);
  client=NimBLEDevice::createClient();if(!client)return;
- client->setConnectTimeout(5);
+ client->setConnectTimeout(5000);
  auto* scan=NimBLEDevice::getScan();scan->setScanCallbacks(&receiver,true);scan->setActiveScan(false);scan->setInterval(160);scan->setWindow(96);scan->setMaxResults(0);
  running=scan->start(0,false,true);
  Serial.println(running?"[MANAGER] GATT BENCH / ONLINE":"[MANAGER] SCAN FAILED");
