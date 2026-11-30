@@ -77,3 +77,8 @@ Authenticated fresh C5 snapshots now feed the existing NEURO.APS/NEURO.IDX SD in
 - Blue steady throughout boot terminal after plugin init until HUD drawn; existing 500 ms ICE shatter pulse retained. Green confirms actual run start (300 ms) and stop (1000 ms). Upload acceptance double pulse planned, not implemented. LED preference respected. Build and bench validation pending.
 - GPS loss/recovery nonmodal; immediate location logging hold, amber reacquiring, sustained loss after 30 seconds red HUD indicator, three fresh RMC updates before resuming. Collection continues. Driving validation pending.
 - User confirmed C5 survey 340: 4 records, C5 STORE cumulative 61, C5 RUN total 32; initial shared registry ingestion verified, duplicate and GPS loss tests remain pending.
+
+## V0.27 accepted UI baseline and diagnostics
+- User confirmed working boot/run LED, ICE animation, GPS and save/discard behavior; purple/magenta character incursion palette accepted. ICE blue solid before shield fracture then 80 ms alternating through dissolve. Run stop prompts save/discard current CSV only; power loss preserves file.
+- SAT LINK now parses complete ordered GSV cycles, displays satellites used/view and peak C/N0, expires GSV diagnostics after 15s; latest complete talker cycle only (not combined constellation totals). Peak replaces altitude on compact HUD; existing parser altitude retained. Acquisition and logging freshness unchanged.
+- Green upload acceptance double pulse 180ms on/off/on, triggered by existing backend confirmed acceptance (including queued, not final server processing). No pulse for failure or duplicate. Build and physical tests pending.
