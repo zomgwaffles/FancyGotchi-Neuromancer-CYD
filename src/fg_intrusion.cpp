@@ -2,6 +2,7 @@
 #include "neuromancer_intrusions.h" // generated from original Python + PNGs by tools/import_intrusions.py
 #include "neuromancer_art.h"
 #include "grid_case_art.h"
+#include "grid_case_moods_generated.h"
 #include <Preferences.h>
 #include <esp_system.h>
 #include <cstring>
@@ -332,7 +333,7 @@ void drawHappy(TFT_eSPI& tft) {
   tft.drawRect(3,3,314,234,CYAN);
   tft.setTextColor(CYAN,TFT_BLACK);
   tft.drawCentreString("CASE // SIGNAL CONFIRMED",160,34,2);
-  bitmap(tft,GRID_CASE.data,GRID_CASE.w,GRID_CASE.h,(320-GRID_CASE.w)/2,75,CYAN);
+  bitmap(tft,CASE_MOOD_HAPPY.data,CASE_MOOD_HAPPY.w,CASE_MOOD_HAPPY.h,(320-CASE_MOOD_HAPPY.w)/2,75,CYAN);
 }
 
 // ICE uses a separate, centered 164x164 modal instead of the comms takeover.
