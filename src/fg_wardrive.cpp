@@ -199,11 +199,23 @@ void toggleSimulation(){
     Serial.println("[WARDRIVE] SIM ON, fake coordinates: NEVER upload");
   }else Serial.println("[WARDRIVE] SIM OFF");
 }
+bool finishRun(bool save){
+  if(!st.decisionPending || st.logging || !realPath[0])return false;
+  if(!save){
+    if(!startSD())return false;
+    const bool ok=!SD.exists(realPath) || (SD.remove(realPath)&&!SD.exists(realPath));
+    stopSD();if(!ok){error("discard CSV");return false;}
+  }
+  Serial.printf("[WARDRIVE] CSV %s %s\n",save?"SAVED":"DISCARDED",realPath);
+  st.decisionPending=false;realPath[0]=0;return true;
+}
 void toggleRealSession(){
+  if(st.decisionPending)return;
   if(st.logging){
     FGRunIntel::stop();
     updateRun(millis(),false);
     st.logging=false;st.suspended=false;st.gpsFault=false;
+    st.decisionPending=true;
     ++st.lifetimeRuns;
     saveLifetime();
     Serial.printf("[WARDRIVE] REAL SESSION STOPPED file=%s observations=%lu errors=%lu\n",
@@ -217,8 +229,8 @@ void toggleRealSession(){
     Serial.println("[WARDRIVE] REAL SESSION BLOCKED: SD unavailable or filename allocation failed");
     return;
   }
-  if(!FGRunIntel::start()){error("run registry init");return;}
-  if(!FGGps::hasFreshFix()){FGRunIntel::stop();warning(1);return;}
+  if(!FGRunIntel::start()){error("run registry init");st.decisionPending=true;finishRun(false);return;}
+  if(!FGGps::hasFreshFix()){FGRunIntel::stop();st.decisionPending=true;finishRun(false);warning(1);return;}
   st.logging=true;st.suspended=false;st.gpsFault=false;started=millis();st.elapsedMs=0;lastRealWrite=0;st.observations=0;st.realObservations=0;st.newAPs=0;savedCount=0;
   runAPBase=FGAPDB::status().newThisBoot;
   runCaptureBase=FGHandshake::status().complete;st.fourWayCaptures=0;
