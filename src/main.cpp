@@ -1530,28 +1530,70 @@ static void matrixBrief(){
     default:matrixMessage=FGStorage::snapshot().present?"DIXIE // Local archive present.":"DIXIE // Local archive unavailable.";break;
   }
 }
-static void drawDixieBitmap(int x,int y,int size,uint32_t phase,uint16_t color){
-  // Compose on the existing strip canvas so no extra sprite or heap is needed.
+// Local ROM animation: a new dialogue line opens a timed speaking sequence.
+// The rest of the program screen retains its normal one-second update rate.
+static uint8_t dixiePose(uint32_t now){
+  static const char* last=nullptr;
+  static uint32_t began=0;
+  if(last!=matrixMessage){last=matrixMessage;began=now;}
+  const uint32_t age=now-began;
+  const bool speaking=age<min(4800UL,900UL+(unsigned long)strlen(matrixMessage)*65UL);
+  return (speaking&&((age/140)%5==1||(age/140)%5==3)?1:0)
+       | ((now/140)%37==12?2:0)
+       | ((now/140)%41==21?4:0)
+       | ((now/500)%8==3?8:0);
+}
+static bool dixiePixel(int i,int j,int size,uint8_t pose){
+  int ax=i*GRID_DIXIE.w/size,ay=j*GRID_DIXIE.h/size;
+  if((pose&8)&&ay<43)ay=max(0,ay-1);
+  if((pose&1)&&ax>=25&&ax<=36&&ay>=36&&ay<=43)ay=max(0,ay-1);
+  if((pose&2)&&ay>=22&&ay<=24)ax=min((int)GRID_DIXIE.w-1,ax+2);
+  if((pose&4)&&ay>=20&&ay<=24&&ax>=37&&ax<=49)ay=23;
+  const uint32_t bit=(uint32_t)ay*GRID_DIXIE.w+ax;
+  return (pgm_read_byte(GRID_DIXIE.data+(bit>>3))&(0x80>>(bit&7)))!=0;
+}
+static void drawDixieBitmap(int x,int y,int size,uint8_t pose,uint16_t color){
   int first=0,last=size;
   if(toolCanvas.sprite){
     first=max(0,toolCanvas.yOffset-y);
     last=min(size,toolCanvas.yOffset+toolCanvas.sprite->height()-y);
   }
   for(int j=first;j<last;++j){
-    int ay=j*GRID_DIXIE.h/size,start=-1;
+    int start=-1;
     for(int i=0;i<=size;++i){
-      bool on=false;
-      if(i<size){
-        int ax=i*GRID_DIXIE.w/size,sy=ay;
-        if(phase%4==1&&ax>=25&&ax<=36&&ay>=36&&ay<=43)sy=max(0,ay-1);
-        if(phase%7==3&&ay>=22&&ay<=24)ax=min((int)GRID_DIXIE.w-1,ax+2);
-        const uint32_t bit=(uint32_t)sy*GRID_DIXIE.w+ax;
-        on=(pgm_read_byte(GRID_DIXIE.data+(bit>>3))&(0x80>>(bit&7)))!=0;
-      }
+      const bool on=i<size&&dixiePixel(i,j,size,pose);
       if(on&&start<0)start=i;
       else if(!on&&start>=0){toolCanvas.drawFastHLine(x+start,y+j,i-start,color);start=-1;}
     }
   }
+}
+// On an unchanged program page, update portrait scanlines only. No sprite
+// allocation and no erase/paint flash. After a full compositing pass, seed
+// the cache with the pixels already painted by drawDixieBitmap.
+static void renderDixieMotion(uint32_t now,bool seed){
+  static uint8_t previous[88][11]={};
+  static uint8_t lastPage=255,lastPose=255;
+  if(toolPage!=2&&toolPage!=17)return;
+  const int size=toolPage==2?88:82,px=toolPage==2?13:27,py=toolPage==2?46:56;
+  const uint8_t pose=dixiePose(now);
+  const bool force=lastPage!=toolPage;
+  if(!seed&&!force&&pose==lastPose)return;
+  uint16_t row[88];
+  const bool swap=tft.getSwapBytes();
+  if(!seed){tft.setSwapBytes(true);tft.startWrite();}
+  for(int y=0;y<size;++y){
+    uint8_t packed[11]={};
+    for(int x=0;x<size;++x){
+      const bool on=dixiePixel(x,y,size,pose);
+      if(on)packed[x>>3]|=0x80>>(x&7);
+      row[x]=on?C_FG:C_BG;
+    }
+    if(!seed&&(force||memcmp(previous[y],packed,sizeof(packed))))
+      tft.pushImage(px,py+y,size,1,row);
+    memcpy(previous[y],packed,sizeof(packed));
+  }
+  if(!seed){tft.endWrite();tft.setSwapBytes(swap);}
+  lastPage=toolPage;lastPose=pose;
 }
 static void matrixFooter(uint32_t now){
   (void)now;
@@ -1564,7 +1606,7 @@ static void matrixFooter(uint32_t now){
 }
 static void senseNetCompanion(uint32_t now){
   toolCanvas.drawRect(9,42,96,162,C_FG);
-  drawDixieBitmap(13,46,88,now/1000,C_FG);
+  drawDixieBitmap(13,46,88,dixiePose(now),C_FG);
   toolCanvas.drawFastHLine(10,136,94,C_MAGENTA);
   toolCanvas.setTextColor(C_GREEN,C_BG);
   toolCanvas.drawCentreString("DIXIE // ROM",57,143,1);
@@ -1610,7 +1652,7 @@ static void dixiePortrait(uint32_t now){
   const int x=12,y=43;
   toolCanvas.fillRect(x,y,112,106,C_BG);
   toolCanvas.drawRect(x,y,112,106,C_FG);
-  drawDixieBitmap(x+15,y+13,82,now/1000,C_FG);
+  drawDixieBitmap(x+15,y+13,82,dixiePose(now),C_FG);
   toolCanvas.setTextColor(C_GREEN,C_BG);toolCanvas.drawString("ROM // 01",x+4,y+3,1);
   toolCanvas.drawRightString("READ ONLY",x+108,y+96,1);
 }
@@ -1875,7 +1917,7 @@ static bool standaloneUI(FGTouch::Action action){
     return true;
   }
   if(!detailDirty && paintedTool==toolPage){
-    if(now-toolPaintAt<1000)return true;
+    if(now-toolPaintAt<1000){renderDixieMotion(now,false);return true;}
   }
   const bool full=paintedTool!=toolPage;paintedTool=toolPage;toolPaintAt=now;detailDirty=false;
   tft.setTextSize(1);tft.setTextDatum(TL_DATUM);
@@ -2106,6 +2148,7 @@ static bool standaloneUI(FGTouch::Action action){
     cacheValid=false;
     tft.fillRect(8,38,304,198,C_BG);drawBody();
   }
+  renderDixieMotion(now,true);
   return true;
 }
 // Recover missing calibration without relying on screenPoint(), which requires it.
