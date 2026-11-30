@@ -578,6 +578,7 @@ void setEnabled(bool enabled) {
   Serial.printf("[NEURO] intrusions=%s\n",on?"ON":"OFF");
 }
 bool active(){return mode!=Mode::IDLE;}
+bool iceActive(){return mode==Mode::ICE_POP||mode==Mode::ICE_CRACK||mode==Mode::ICE_HOLD||mode==Mode::ICE_DISSOLVE;}
 void preview(){start(false,true,nullptr);}
 void previewCharacter(uint8_t index){if(index<4)start(false,true,nullptr,index);}
 void cancelPreview(){if(simulated && mode!=Mode::IDLE){mode=Mode::IDLE;justClosed=true;schedule(millis());}}
