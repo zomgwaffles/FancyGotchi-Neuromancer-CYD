@@ -2,7 +2,7 @@
 Updated 2026-11-30. Read this file first in every new development session, then DEVELOPMENT_QUEUE.md and the relevant current branch source. Historical descriptions are not current navigation instructions.
 
 ## Baseline and development workflow
-- Repository: zomgwaffles/FancyGotchi-Neuromancer-CYD. Active branch: dev/v0.26. V0.27 is planned, not released. Preserve the accepted V0.26 visual baseline.
+- Repository: zomgwaffles/FancyGotchi-Neuromancer-CYD. Active development branch: dev/v0.27 (memory validation build, not yet hardware validated). Preserve the accepted V0.26 visual baseline.
 - Windows project: C:\Users\zomgw\Documents\GitHub\FancyGotchi-Neuromancer-CYD. CYD: AITRIP ESP32-2432S028R, ILI9341_2, landscape 320x240. PlatformIO default environment cyd_ili9341; CYD COM38. C5 serial port varies.
 - Use compact status bullets. Review current code and queue before changing features. Preserve accepted UI and behaviors; no gratuitous redesigns, duplicate tools, or lost queue items. Commit scoped changes and report branch, commit, files, validation limits.
 - Use full PlatformIO path, never bare pio. Pull fast-forward only; build must succeed before upload. No erase of SD/NVS or regeneration of matching C5 keys during ordinary updates. Distinguish static review, compilation, upload, and hardware validation. Group changes when useful; no deployment for documentation only.
@@ -11,9 +11,9 @@ Updated 2026-11-30. Read this file first in every new development session, then 
 Set-Location "$env:USERPROFILE\Documents\GitHub\FancyGotchi-Neuromancer-CYD"
 $pio = "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe"
 if (Test-Path $pio) {
-    git switch dev/v0.26
+    git switch dev/v0.27
     if ($LASTEXITCODE -eq 0) {
-        git pull --ff-only origin dev/v0.26
+        git pull --ff-only origin dev/v0.27
         if ($LASTEXITCODE -eq 0) {
             & $pio run
             if ($LASTEXITCODE -eq 0) {
@@ -36,7 +36,7 @@ $pio = "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe"
 - Header hold 900 ms enters SENSE/NET when no run active; hotfix 7f0ed6e expands hit target to y<=30. Return by header hold; do not treat this fix as hardware-verified without confirmation. Run must be stopped for standalone tools.
 - SENSE/NET four launcher programs ONLY: BLACK ICE // OVERWATCH (OVERWATCH/ICE WATCH), RF INTEL (SPECTRUM/SIGNAL/SURVEY), NET INTEL (LIVE APs/LOCAL LINK), GHOST SIGNAL. Header view selector for grouped tabs. Dixie contextual portrait/dialogue; no extra hardware/settings/GPS/archive/ROM launcher tiles, no boot selector. Internal legacy tool IDs do not mean visible launcher entries.
 - Case stays monochrome, goggles down across moods; separate portraits including left/right glances, grit on run start, appropriate cigarette continuity (absent asleep, unlit low-energy, damaged broken, angry smoke). User approved moods and visual tests in V0.26. Preserve artwork and triggers.
-- Character incursions Molly, Dixie, Wintermute, Neuromancer: red double frame, red-tinted title bar, animated portrait, stable dialogue. Current hold 12 seconds; requested V0.27 hold 3 seconds excluding warning/open/close. ICEBREAKER, BLACK ICE, storage alerts unchanged. User accepted recent visual changes; live-run timing and C5 coexistence still require independent verification.
+- Character incursions Molly, Dixie, Wintermute, Neuromancer: red double frame, red-tinted title bar, animated portrait, stable dialogue. V0.27 hold implemented as 3 seconds excluding warning/open/close; hardware validation pending. ICEBREAKER, BLACK ICE, storage alerts unchanged. User accepted recent visual changes; live-run timing and C5 coexistence still require independent verification.
 
 ## C5 — automatic receiver, actual collection not yet working on hardware
 - C5 auto monitor defaults ON, persisted in NVS; toggle only through current main HUD RADIO config, no need to enter SENSE/NET. Receiver eligible when CYD core not offline and web inactive; resumes automatically. C5 remains independently powered/scanning when CYD receiver off. One matching-key node supported.
@@ -44,6 +44,9 @@ $pio = "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe"
 - Latest operator report 2026-11-30: C5 powered, GRID RUNNER running, no connection. c5 survey output: fresh=0 busy=0 epoch=0 seq=0 records=0 2G=0 5G=0 age=0 ms duration=0 ms completed=0 errors=0 truncated=0. No valid snapshot received; root cause unknown. Need preceding [DUAL] status/retry/receiver/verified/key line plus C5 boot/scan serial output. Do not regenerate keys or assume a scan failure from this alone.
 - Diagnostic: serial c5 survey; inspect main HUD DUAL CORE page. NO KEY, POWER CYCLE, BLE INIT FAILED, LOW HEAP, NO SCANNER, BLE SCAN RETRY, RADIO PAUSED, SEARCHING, SIGNAL LOST, LINKED, C5 SCAN WAIT are source-defined reasons.
 - C5 companion: nodes/dual_core_c5/dual_core_c5.ino, ESP32C5 Dev Module, Arduino ESP32 core 3.3.12, NimBLE-Arduino 2.6.0, 16MB flash / Huge APP 3MB / USB CDC enabled / PSRAM off per prior successful upload; 115200 baud. Retain ignored matching local key headers. C5 upload previously succeeded, but runtime transfer did not pass.
+
+## V0.27 memory validation
+CYD reported insufficient internal heap; boot internal_free=59944 largest=59380 min_free=62984. Guard requires 65536 free and 24576 contiguous. Initial optimization compacts station records (128 slots preserved), reduces HUD text cache, preserves AP run epoch/deduplication and all BLE guards, and adds rejection/post-init heap diagnostics. Estimated static savings, not measured. No C5 reflash/key changes. Build/upload, cold reboot, inspect [DUAL] and c5 survey; verify collector before further integration.
 
 ## Next milestone V0.27
 1. Diagnose and validate C5 discovery, signed report, authenticated survey pull, retry/recovery and BLE coexistence. No claim of functional collector until actual records arrive.
