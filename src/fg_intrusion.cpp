@@ -276,12 +276,30 @@ void drawProfile(TFT_eSPI& tft,uint32_t now,bool force=false){
 }
 void drawFull(TFT_eSPI& tft) {
   // Modal overlays the desktop; the 12px outer rim is never cleared.
+  // Isolate the live transmission from the cyan HUD without moving its content.
+  constexpr uint16_t rimRed=0xF986, innerRed=0x7800, headerBg=0x1800;
   tft.fillRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,TFT_BLACK);
-  tft.drawRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,CYAN);
+  tft.fillRect(WINDOW_X+4,WINDOW_Y+4,WINDOW_W-8,23,headerBg);
+  tft.drawRect(WINDOW_X,WINDOW_Y,WINDOW_W,WINDOW_H,rimRed);
+  tft.drawRect(WINDOW_X+1,WINDOW_Y+1,WINDOW_W-2,WINDOW_H-2,rimRed);
+  tft.drawRect(WINDOW_X+3,WINDOW_Y+3,WINDOW_W-6,WINDOW_H-6,innerRed);
+  // Reinforced corner brackets, entirely within the existing modal.
+  for(int i=0;i<2;++i){
+    const int l=WINDOW_X+i,r=WINDOW_X+WINDOW_W-1-i;
+    const int t=WINDOW_Y+i,b=WINDOW_Y+WINDOW_H-1-i;
+    tft.drawFastHLine(l,t,12,TFT_RED);
+    tft.drawFastHLine(r-11,t,12,TFT_RED);
+    tft.drawFastHLine(l,b,12,TFT_RED);
+    tft.drawFastHLine(r-11,b,12,TFT_RED);
+    tft.drawFastVLine(l,t,12,TFT_RED);
+    tft.drawFastVLine(r,t,12,TFT_RED);
+    tft.drawFastVLine(l,b-11,12,TFT_RED);
+    tft.drawFastVLine(r,b-11,12,TFT_RED);
+  }
   tft.drawFastHLine(WINDOW_X+5,WINDOW_Y+28,WINDOW_W-10,0xF81F);
-  tft.setTextColor(CYAN,TFT_BLACK);
+  tft.setTextColor(CYAN,headerBg);
   tft.drawString(who,WINDOW_X+9,WINDOW_Y+8,2);
-  tft.setTextColor(TFT_GREEN,TFT_BLACK);
+  tft.setTextColor(TFT_GREEN,headerBg);
   tft.drawRightString("COMMS // LIVE",WINDOW_X+WINDOW_W-9,WINDOW_Y+11,1);
   drawProfile(tft,millis(),true);
   tft.drawFastVLine(WINDOW_X+88,WINDOW_Y+32,117,DIM);
