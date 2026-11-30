@@ -15,7 +15,45 @@ def ident(s):
         raise ValueError("Invalid layout ID: " + str(s))
     return s.replace(".", "_")
 
+# The source art pack is losslessly compressed only for repository transport.
+# Firmware uses native flash-resident one-bit images, without runtime decoding.
+def generate_case_moods(root):
+    import base64
+    import zlib
+    names = ["happy","angry","look_l","look_r","sleep","bored","sad","lonely",
+             "curious","excited","broken","upload","ice","awake_2"]
+    expected = [0x818df1f5,0x8cd59654,0xfcb8fd1e,0x739e22a1,0xd4b8898b,
+                0xa61df19e,0x8911d575,0x48847abc,0xa0710415,0xef882ceb,
+                0xdbe1a85c,0xb92d963c,0x4e635747,0x185e17c4]
+    source = root / "tools/layout-lab/case-moods.zlib.b64"
+    raw = zlib.decompress(base64.b64decode(source.read_text(encoding="ascii").strip(), validate=True))
+    stride = 103*96//8
+    if len(raw) != len(names)*stride:
+        raise ValueError("Invalid Case mood pack length")
+    lines = ["// Generated from case-moods.zlib.b64; do not edit.",
+             "#pragma once", '#include "neuromancer_art.h"']
+    for i,name in enumerate(names):
+        bits = raw[i*stride:(i+1)*stride]
+        check = 2166136261
+        for byte in bits:
+            check = ((check ^ byte)*16777619) & 0xffffffff
+        if check != expected[i]:
+            raise ValueError("Case bitmap checksum mismatch: "+name)
+        symbol = "case_mood_"+name+"_bits"
+        lines.append("static const uint8_t "+symbol+"[] PROGMEM={")
+        for j in range(0,len(bits),16):
+            lines.append("  "+",".join("0x%02x"%v for v in bits[j:j+16])+",")
+        lines.append("};")
+        lines.append('static_assert(sizeof('+symbol+')*8==103*96,"'+name+' bitmap length");')
+        lines.append('static const NeuromancerArt CASE_MOOD_'+name.upper()+'={"'+name+'",103,96,'+symbol+'};')
+    out = root / "include/grid_case_moods_generated.h"
+    data = "\n".join(lines)+"\n"
+    if not out.exists() or out.read_text(encoding="utf-8") != data:
+        out.write_text(data,encoding="utf-8")
+    print("[CASE] verified",len(names),"dedicated native portraits")
+    
 def generate(root):
+    generate_case_moods(root)
     src = root / "tools/layout-lab/neuromancer-layout.json"
     out = root / "include/fg_layout_generated.h"
     d = json.loads(src.read_text(encoding="utf-8"))
