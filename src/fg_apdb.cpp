@@ -44,7 +44,7 @@ size_t intelCount=0;
 uint32_t lastIntelTry=0;
 uint8_t scopeMac[6]={};
 bool gpsAllowed=false;
-uint32_t gpsAllowedAt=0, remoteEpoch=0, remoteSeq=0;
+uint32_t remoteEpoch=0, remoteSeq=0;
 uint16_t remoteOffset=0;
 bool remoteSeen=false;
 uint32_t remoteProcessed=0;
@@ -251,7 +251,7 @@ void begin(){
 bool intelAuthorized(const uint8_t bssid[6]){
   return st.intelScopeConfigured && bssid && !memcmp(bssid,scopeMac,6);
 }
-void setGpsLoggingAllowed(bool allowed){if(allowed&&!gpsAllowed)gpsAllowedAt=millis();gpsAllowed=allowed;if(!allowed){st.intelDrops+=intelCount;intelCount=0;}}
+void setGpsLoggingAllowed(bool allowed){gpsAllowed=allowed;if(!allowed){st.intelDrops+=intelCount;intelCount=0;}}
 void observeIntel(const uint8_t bssid[6],uint8_t level){
   if(!gpsAllowed)return;
   if(level<1 || level>4 || !intelAuthorized(bssid))return;
@@ -300,10 +300,8 @@ void tick(){
   if(remote.fresh&&(!remoteSeen||remote.epoch!=remoteEpoch||remote.seq!=remoteSeq)){
     remoteSeen=true;remoteEpoch=remote.epoch;remoteSeq=remote.seq;remoteOffset=0;
   }
-  // Reject surveys whose scan interval began before the current valid GPS window.
-  // The canonical AP inventory contains no coordinates; CSV timing is separate.
-  const bool remoteDue=gpsAllowed&&remote.fresh&&remoteOffset<remote.count&&
-    uint32_t(now-gpsAllowedAt)>=remote.ageMs+remote.durationMs;
+  // Canonical inventory contains no coordinates and is independent of GPS.
+  const bool remoteDue=remote.fresh&&remoteOffset<remote.count;
   if(initialized && !FGCore::peekDiscoveredAP(pending) && !intelDue&&!remoteDue)return;
   if(!initialized && (uint32_t)(now-lastRetry)<BACKOFF_MS)return;
   lastRetry=now;
@@ -315,7 +313,7 @@ void tick(){
   bool good=db && idx;
   if(good && !initialized){st.intelReady=false;good=initialize(db,idx);}
   uint32_t processed=0;
-  while(gpsAllowed && good && processed<8 && FGCore::peekDiscoveredAP(pending)) {
+  while(good && processed<8 && FGCore::peekDiscoveredAP(pending)) {
     good=commit(db,idx,pending);
     if(good){FGCore::consumeDiscoveredAP();++processed;}
   }
