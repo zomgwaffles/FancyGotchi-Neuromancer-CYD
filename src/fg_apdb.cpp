@@ -3,6 +3,7 @@
 // Exact BSSID deduplication, without a fixed unique-AP ceiling.
 #include "fg_apdb.h"
 #include "fg_core.h"
+#include "fg_dualcore.h"
 #include "fg_touch.h"
 #include <SD.h>
 #include <SPI.h>
@@ -43,6 +44,10 @@ size_t intelCount=0;
 uint32_t lastIntelTry=0;
 uint8_t scopeMac[6]={};
 bool gpsAllowed=false;
+uint32_t gpsAllowedAt=0, remoteEpoch=0, remoteSeq=0;
+uint16_t remoteOffset=0;
+bool remoteSeen=false;
+uint32_t remoteProcessed=0;
 
 uint32_t bucket(const uint8_t mac[6]) {
   uint32_t h=2166136261UL;
@@ -246,7 +251,7 @@ void begin(){
 bool intelAuthorized(const uint8_t bssid[6]){
   return st.intelScopeConfigured && bssid && !memcmp(bssid,scopeMac,6);
 }
-void setGpsLoggingAllowed(bool allowed){gpsAllowed=allowed;if(!allowed){st.intelDrops+=intelCount;intelCount=0;}}
+void setGpsLoggingAllowed(bool allowed){if(allowed&&!gpsAllowed)gpsAllowedAt=millis();gpsAllowed=allowed;if(!allowed){st.intelDrops+=intelCount;intelCount=0;}}
 void observeIntel(const uint8_t bssid[6],uint8_t level){
   if(!gpsAllowed)return;
   if(level<1 || level>4 || !intelAuthorized(bssid))return;
@@ -291,7 +296,15 @@ void tick(){
   FGAccessPoint pending{};
   const uint32_t now=millis();
   const bool intelDue=(!st.intelReady || intelCount) && uint32_t(now-lastIntelTry)>=INTEL_RETRY_MS;
-  if(initialized && !FGCore::peekDiscoveredAP(pending) && !intelDue)return;
+  const auto remote=FGDualCore::surveyStatus();
+  if(remote.fresh&&(!remoteSeen||remote.epoch!=remoteEpoch||remote.seq!=remoteSeq)){
+    remoteSeen=true;remoteEpoch=remote.epoch;remoteSeq=remote.seq;remoteOffset=0;
+  }
+  // Reject surveys whose scan interval began before the current valid GPS window.
+  // The canonical AP inventory contains no coordinates; CSV timing is separate.
+  const bool remoteDue=gpsAllowed&&remote.fresh&&remoteOffset<remote.count&&
+    uint32_t(now-gpsAllowedAt)>=remote.ageMs+remote.durationMs;
+  if(initialized && !FGCore::peekDiscoveredAP(pending) && !intelDue&&!remoteDue)return;
   if(!initialized && (uint32_t)(now-lastRetry)<BACKOFF_MS)return;
   lastRetry=now;
   if(!openCard()){++st.ioErrors;st.fault=true;initialized=false;st.intelReady=false;return;}
@@ -305,6 +318,20 @@ void tick(){
   while(gpsAllowed && good && processed<8 && FGCore::peekDiscoveredAP(pending)) {
     good=commit(db,idx,pending);
     if(good){FGCore::consumeDiscoveredAP();++processed;}
+  }
+  if(remoteDue){
+    uint8_t remoteBudget=4;
+    while(good&&remoteBudget--&&remoteOffset<remote.count){
+      DualAP ap{};
+      if(!FGDualCore::surveyRecord(remoteEpoch,remoteSeq,remoteOffset,ap))break;
+      FGAccessPoint seen{};
+      memcpy(seen.bssid,ap.bssid,6);memcpy(seen.ssid,ap.ssid,33);
+      seen.rssi=ap.rssi;seen.channel=ap.channel;
+      good=commit(db,idx,seen);
+      if(good){++remoteOffset;++remoteProcessed;}
+    }
+    if(good&&remoteOffset==remote.count)
+      Serial.printf("[C5 STORE] survey=%lu processed=%u cumulative=%lu (BSSID deduplicated)\n",(unsigned long)remoteSeq,remoteOffset,(unsigned long)remoteProcessed);
   }
   if(good && ((!st.intelReady && intelDue) || (intelCount && intelDue)))serviceIntel(db,idx,now);
   if(db)db.close();if(idx)idx.close();closeCard();
