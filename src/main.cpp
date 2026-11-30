@@ -170,6 +170,8 @@ static char lastSettingsOperator[21] = {};
 static uint32_t handshakeLedUntil = 0;
 static uint32_t redTestUntil = 0;
 static uint32_t blueLedUntil = 0;
+static uint32_t iceBlinkAt=0;
+static bool iceLedActive=false,iceLedShattered=false;
 static uint32_t gpsWarningSeen=0,gpsWarningAt=0;
 static uint8_t gpsWarningCode=0;
 static bool gpsWarningDrawn=false;
@@ -177,10 +179,20 @@ static int gpsWarningPhase=-1;
 static bool gpsWarningActive(){return gpsWarningCode && uint32_t(millis()-gpsWarningAt)<3000UL;}
 static bool gpsRedPhase(uint32_t now){return gpsWarningCode && gpsWarningCode!=3 && uint32_t(now-gpsWarningAt)<1500UL && ((now-gpsWarningAt)/250UL)%2==0;}
 static void updateBlueLED(uint32_t now){
-  if(!blueLedUntil)return;
-  if(!FGPlugins::ledEnabled() || (int32_t)(blueLedUntil-now)<=0){
+  const bool ice=FGIntrusion::iceActive();
+  if(ice && !iceLedActive){iceLedActive=true;iceLedShattered=false;}
+  if(!ice && iceLedActive){
+    iceLedActive=false;iceLedShattered=false;
+    digitalWrite(CYD_LED_BLUE,HIGH);
+  }
+  if(ice){
+    const bool lit=FGPlugins::ledEnabled() &&
+      (!iceLedShattered || ((uint32_t)(now-iceBlinkAt)/80UL)%2==0);
+    digitalWrite(CYD_LED_BLUE,lit?LOW:HIGH);
+    return;
+  }
+  if(blueLedUntil && (!FGPlugins::ledEnabled() || (int32_t)(blueLedUntil-now)<=0)){
     digitalWrite(CYD_LED_BLUE,HIGH);blueLedUntil=0;
-    Serial.println("[LED] BLUE GPIO17 OFF");
   }
 }
 static bool redOutputOn = false;
@@ -2403,13 +2415,10 @@ void loop() {
   if (FGIntrusion::tick(tft)) {
     updateRedLED(millis());
     if(FGIntrusion::takeIceShattered()){
-      Serial.printf("[ICEBREAKER] shatter BLUE LED GPIO=%u enabled=%s pulse=500ms\n",(unsigned)CYD_LED_BLUE,FGPlugins::ledEnabled()?"YES":"NO");
-      if(FGPlugins::ledEnabled()){
-        pinMode(CYD_LED_BLUE,OUTPUT);
-        blueLedUntil=millis()+500UL;
-        digitalWrite(CYD_LED_BLUE,LOW);
-      }
+      iceLedActive=true;iceLedShattered=true;iceBlinkAt=millis();
+      Serial.println("[ICEBREAKER] shield shattered: rapid blue blink");
     }
+    updateBlueLED(millis());
     if (FGIntrusion::takeoverComplete()) {
       if(FGIntrusion::takeVerifiedIceFinished())FGBehavior::iceCompleted();
       const uint8_t fault=FGIntrusion::takeFaultFinished();
