@@ -14,6 +14,7 @@
 namespace {
 String network,pass,key,result="NOT STARTED";
 bool busy=false;
+bool acceptedEvent=false;
 String uploadedSignature;
 const char ROOT_CA[] = R"PEM(-----BEGIN CERTIFICATE-----
 MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw
@@ -100,6 +101,7 @@ String ssid(){return network;}
 bool configured(){return network.length() && key.length();}
 bool connected(){return WiFi.status()==WL_CONNECTED;}
 String lastResult(){return result;}
+bool takeAccepted(){bool v=acceptedEvent;acceptedEvent=false;return v;}
 bool upload(const char* filename){
  if(busy){result="BUSY";return false;}
  if(!validFile(filename)){result="INVALID CSV";return false;}
@@ -166,7 +168,7 @@ bool upload(const char* filename){
     // Server response must explicitly confirm success; 202 is queued, not completed.
     if(response.indexOf("\"ok\":true")>=0 || response.indexOf("\"ok\": true")>=0){
       Preferences p;if(p.begin("fg-upload",false)){p.putString("last",sig);p.end();}
-      uploadedSignature=sig;success=true;result=status==202?"UPLOAD QUEUED":"UPLOAD ACCEPTED";
+      uploadedSignature=sig;success=true;acceptedEvent=true;result=status==202?"UPLOAD QUEUED":"UPLOAD ACCEPTED";
     } else result="UNCONFIRMED RESPONSE";
   } else result="HTTP "+String(status);
  }while(false);
