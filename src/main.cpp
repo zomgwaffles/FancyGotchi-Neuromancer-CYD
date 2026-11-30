@@ -1463,6 +1463,8 @@ static uint8_t detailPage=0,detailOwner=0;
 static FGAccessPoint surveyAP[24];
 static size_t surveyCount=0;
 static uint8_t fileOffset=0;
+static char deleteCsvName[25]={};
+static const char* fileNotice=nullptr;
 static bool surveyFrozen=false;
 static uint32_t reconStarted=0,reconFrames=0,reconBeacons=0,reconDrops=0,reconElapsed=0;
 static bool reconRunning=false;
@@ -1895,6 +1897,7 @@ static void detailRows(){
   }
 }
 static void closeToolShell(){
+  deleteCsvName[0]=0;fileNotice=nullptr;
   if(FGWeb::active())FGWeb::stop();
   reconRunning=false;viewSelector=false;FGDualCore::setGhostEnabled(false);
   toolPage=0;paintedTool=255;detailOwner=0;detailPage=0;FGWardrive::setStandaloneTools(false);
@@ -1924,7 +1927,12 @@ static bool standaloneUI(FGTouch::Action action){
   }else if(point && action==FGTouch::Action::Hold && y<35){
     closeToolShell();Serial.println("[MODE] GRID RUNNER");
   }else if(point && action==FGTouch::Action::Tap){
-    if(viewSelector){
+    if(toolPage==10 && deleteCsvName[0]){
+      if(y>=174&&y<205&&x>=12&&x<308){
+        if(x>=164){fileNotice=FGFiles::removeCsv(deleteCsvName)?"CSV DELETED":"DELETE FAILED / BLOCKED";fileOffset=0;}
+        deleteCsvName[0]=0;detailDirty=true;
+      }else if(y<38&&x>=244){deleteCsvName[0]=0;detailDirty=true;}
+    }else if(viewSelector){
       if(y>=3&&y<38&&x>=244){viewSelector=false;paintedTool=255;}
       else if(x>=12&&x<308&&y>=48&&y<48+groupTabs(toolPage)*54&&(y-48)%54<48){
         const uint8_t index=(y-48)/54;
@@ -1967,8 +1975,13 @@ static bool standaloneUI(FGTouch::Action action){
       detailDirty=true;
     }else if(toolPage==17 && y>=209 && y<233 && x>=12 && x<308){
       dixieTopic=(x-12)/75;detailDirty=true;
+    }else if(toolPage==10 && y>=43 && y<167 && x>=240 && x<308){
+      FGFiles::Entry f;
+      if(FGFiles::at(fileOffset+(y-43)/31,f)&&FGFiles::isCsv(f.name)){
+        snprintf(deleteCsvName,sizeof(deleteCsvName),"%s",f.name);fileNotice=nullptr;detailDirty=true;
+      }
     }else if(toolPage==10 && y>=174 && y<205 && x>=12 && x<308){
-      FGFiles::refresh();fileOffset=0;detailDirty=true;
+      FGFiles::refresh();fileOffset=0;fileNotice=nullptr;detailDirty=true;
     }else if(toolPage==10 && y>=209 && y<235){
       if(x<75 && fileOffset>=4)fileOffset-=4;
       else if(x>=245 && fileOffset+4<FGFiles::snapshot().count)fileOffset+=4;
@@ -2042,7 +2055,7 @@ static bool standaloneUI(FGTouch::Action action){
       tft.drawString(title,12,4,2);
     }else tft.drawString(terminalNames[windowPage(toolPage)],12,4,2);
     tft.setTextColor(C_WHITE,panel);
-    const char* tags[]={"","","ONO-SENDAI // LOCAL SIM / PASSIVE","RF // CHANNEL TELEMETRY","RF // ANOMALY MONITOR","RF // SIGNAL TELEMETRY","GPS // RECEIVER STATUS","INTEL // LOCAL DATABASE","BLE // REMOTE NODE","RF // VOLATILE SURVEY","SD // READ ONLY","RF // SESSION COUNTERS","DECK // CONFIGURATION","NETWORK // LOCAL STATUS","AUDIT // PASSIVE REVIEW","AUTONOMOUS // PASSIVE MONITOR","BLE // PASSIVE ACTIVITY","LOCAL ROM // DIAGNOSTIC CONSTRUCT"};
+    const char* tags[]={"","","ONO-SENDAI // LOCAL SIM / PASSIVE","RF // CHANNEL TELEMETRY","RF // ANOMALY MONITOR","RF // SIGNAL TELEMETRY","GPS // RECEIVER STATUS","INTEL // LOCAL DATABASE","BLE // REMOTE NODE","RF // VOLATILE SURVEY","SD // CSV MANAGEMENT","RF // SESSION COUNTERS","DECK // CONFIGURATION","NETWORK // LOCAL STATUS","AUDIT // PASSIVE REVIEW","AUTONOMOUS // PASSIVE MONITOR","BLE // PASSIVE ACTIVITY","LOCAL ROM // DIAGNOSTIC CONSTRUCT"};
     if(groupTabs(toolPage)>1){
       char view[40];snprintf(view,sizeof(view),"%s  v",groupTabLabel(toolPage,groupIndex(toolPage)));
       tft.setTextColor(accent,panel);tft.drawString(view,12,24,1);
@@ -2133,15 +2146,22 @@ static bool standaloneUI(FGTouch::Action action){
     toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawCentreString(b,160,217,1);
   }else if(toolPage==10){
     const auto fs=FGFiles::snapshot();
+    if(deleteCsvName[0]){
+      toolCanvas.setTextColor(C_RED,C_BG);toolCanvas.drawCentreString("DELETE CSV PERMANENTLY?",160,65,2);
+      toolCanvas.setTextColor(C_WHITE,C_BG);toolCanvas.drawCentreString(deleteCsvName,160,105,2);
+      toolButton(12,174,144,30,"CANCEL",C_FG);toolButton(164,174,144,30,"DELETE",C_RED);
+    }else{
     for(unsigned i=fileOffset;i<fs.count&&i<fileOffset+4;++i){
       FGFiles::Entry f;if(!FGFiles::at(i,f))continue;int y=43+(i-fileOffset)*31;
-      char b[32];snprintf(b,sizeof(b),"%.24s",f.name);toolCanvas.setTextColor(C_WHITE,C_BG);toolCanvas.drawString(b,12,y,2);
+      char b[32];snprintf(b,sizeof(b),"%.24s",f.name);toolCanvas.setTextColor(C_WHITE,C_BG);toolCanvas.drawString(b,12,y,1);
+      if(FGFiles::isCsv(f.name))toolButton(240,y,68,24,"DEL",C_RED);
       snprintf(b,sizeof(b),"%lu bytes",(unsigned long)f.bytes);toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString(b,12,y+17,1);
     }
     if(!fs.count)toolLine(65,"SD INVENTORY",fs.present?"EMPTY":"NOT READY");
-    toolButton(12,174,296,30,"REFRESH FILES",C_FG);
+    toolButton(12,174,296,30,fileNotice?fileNotice:"REFRESH FILES",C_FG);
     toolButton(12,211,60,22,"PREV",fileOffset?C_FG:C_DIM);toolButton(248,211,60,22,"NEXT",fileOffset+4<fs.count?C_FG:C_DIM);
     char b[32];snprintf(b,sizeof(b),"%u FILES%s",fs.count,fs.more?" / MORE ON SD":"");toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawCentreString(b,160,217,1);
+    }
   }else if(toolPage==11){
     const auto snap=reconRunning?state:reconEnd;
     toolLine(44,"SURVEY",reconRunning?"RUNNING":reconElapsed?"STOPPED":"READY");
