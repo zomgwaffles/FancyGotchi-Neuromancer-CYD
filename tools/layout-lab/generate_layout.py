@@ -17,6 +17,63 @@ def ident(s):
 
 # The source art pack is losslessly compressed only for repository transport.
 # Firmware uses native flash-resident one-bit images, without runtime decoding.
+# Cigarette is authored once into each native bitmap, never spawned by a
+# runtime animation. Only ember/smoke above the fixed tip can animate.
+# anchor x/y, tip x/y, state: 0 absent, 1 unlit, 2 lit, 3 clenched,
+# 4 angry/hot, 5 damaged. Coordinates are native to each distinct portrait.
+CASE_PROPS = {
+    "awake": (47,56,30,64,2), "grit": (40,55,24,59,3),
+    "happy": (39,53,21,59,2), "angry": (44,63,25,66,4),
+    "look_l": (30,53,12,57,2), "look_r": (75,52,94,57,2),
+    "bored": (50,57,68,63,1), "sad": (45,64,25,66,1),
+    "lonely": (37,41,18,47,2), "curious": (49,60,30,65,2),
+    "excited": (39,53,20,59,2), "broken": (45,58,28,68,5),
+    "ice": (46,52,28,57,1), "awake_2": (63,50,81,58,2),
+    "sleep": (0,0,0,0,0), "upload": (0,0,0,0,0),
+}
+
+def case_prop_bitmap(name, bits):
+    buf = bytearray(bits)
+    def put(x,y,on):
+        if 0 <= x < 103 and 0 <= y < 96:
+            p=y*103+x
+            if on: buf[p>>3] |= 0x80>>(p&7)
+            else: buf[p>>3] &= ~(0x80>>(p&7))
+    # Remove the old floating smoke in lonely and the alternate smoking pose;
+    # preserve all hair, headset and cigarette strokes.
+    if name in ("lonely","awake_2"):
+        x0,y0,x1,y1 = (5,15,20,50) if name=="lonely" else (83,7,99,55)
+        for y in range(y0,y1+1):
+            for x in range(x0,x1+1): put(x,y,False)
+    ax,ay,tx,ty,state=CASE_PROPS[name]
+    if not state or name=="awake_2":
+        return bytes(buf)
+    points=[(ax,ay),(tx,ty)] if state!=5 else [(ax,ay),(35,60),(34,64),(tx,ty)]
+    # Integer rasterization; the black outline separates the paper from
+    # cyan cheek shading. Shorten outline at the lip to preserve the teeth.
+    pixels=[]
+    for (x0,y0),(x1,y1) in zip(points,points[1:]):
+        dx,dy=abs(x1-x0),-abs(y1-y0)
+        sx,sy=1 if x0<x1 else -1,1 if y0<y1 else -1
+        err=dx+dy
+        while True:
+            pixels.append((x0,y0))
+            if (x0,y0)==(x1,y1): break
+            e=2*err
+            if e>=dy: err+=dy; x0+=sx
+            if e<=dx: err+=dx; y0+=sy
+    for i,(x,y) in enumerate(pixels):
+        if i>=2:
+            for yy in (-1,0,1,2):
+                put(x,y+yy,False)
+    for x,y in pixels:
+        put(x,y,True)
+        put(x,y+1,True)
+    if state==5:
+        # Visible dark crack at the kink and a shortened, damaged tip.
+        put(34,63,False); put(34,64,False)
+    return bytes(buf)
+
 def generate_case_moods(root):
     import base64
     import zlib
@@ -32,13 +89,24 @@ def generate_case_moods(root):
         raise ValueError("Invalid Case mood pack length")
     lines = ["// Generated from case-moods.zlib.b64; do not edit.",
              "#pragma once", '#include "neuromancer_art.h"']
-    for i,name in enumerate(names):
-        bits = raw[i*stride:(i+1)*stride]
+    # Include the original approved neutral/grit source art without changing
+    # its source arrays. Their prop-baked derivatives are used by every HUD.
+    base_header=(root / "include/grid_case_art.h").read_text(encoding="utf-8")
+    base=[]
+    for name,source_name,checksum in (("awake","case",0x0232163a),("grit","case_grit",0x09cec912)):
+        match=re.search(r"grid_"+source_name+r"_bits\[\]\s+PROGMEM\s*=\s*\{([^}]+)\}",base_header)
+        if not match: raise ValueError("Missing original Case portrait: "+name)
+        bits=bytes(int(v,16) for v in re.findall(r"0x([0-9a-fA-F]{2})",match.group(1)))
+        base.append((name,bits,checksum))
+    entries=[(name,raw[i*stride:(i+1)*stride],expected[i]) for i,name in enumerate(names)]+base
+    lines.append("struct CasePropSpec { int8_t ax,ay,tx,ty; uint8_t state; };")
+    for name,bits,checksum in entries:
         check = 2166136261
         for byte in bits:
             check = ((check ^ byte)*16777619) & 0xffffffff
-        if check != expected[i]:
+        if len(bits)!=stride or check != checksum:
             raise ValueError("Case bitmap checksum mismatch: "+name)
+        bits=case_prop_bitmap(name,bits)
         symbol = "case_mood_"+name+"_bits"
         lines.append("static const uint8_t "+symbol+"[] PROGMEM={")
         for j in range(0,len(bits),16):
@@ -46,6 +114,7 @@ def generate_case_moods(root):
         lines.append("};")
         lines.append('static_assert(sizeof('+symbol+')*8==103*96,"'+name+' bitmap length");')
         lines.append('static const NeuromancerArt CASE_MOOD_'+name.upper()+'={"'+name+'",103,96,'+symbol+'};')
+        lines.append("static constexpr CasePropSpec CASE_PROP_"+name.upper()+"={"+",".join(str(v) for v in CASE_PROPS[name])+"};")
     out = root / "include/grid_case_moods_generated.h"
     data = "\n".join(lines)+"\n"
     if not out.exists() or out.read_text(encoding="utf-8") != data:
