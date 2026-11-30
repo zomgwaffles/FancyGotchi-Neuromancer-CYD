@@ -8,4 +8,5 @@ bool configured();
 bool connected();
 String lastResult();
 bool upload(const char* filename);
+bool takeAccepted(); // one-shot confirmation of server acceptance
 }
