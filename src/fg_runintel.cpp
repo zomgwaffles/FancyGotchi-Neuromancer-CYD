@@ -1,4 +1,5 @@
 #include "fg_runintel.h"
+#include "fg_dualcore.h"
 #include "fg_touch.h"
 #include <SD.h>
 #include <SPI.h>
@@ -26,6 +27,9 @@ std::atomic<bool> active{false};
 bool suspended=false;
 std::atomic<uint32_t> drops{0};
 uint32_t lastTick=0,runEpoch=0;
+uint32_t runStarted=0,remoteEpoch=0,remoteSeq=0;
+uint16_t remoteOffset=0;
+bool remoteSeen=false;
 // Temporary UI-validation build: leave BLE controller and on-card BLE stores untouched.
 constexpr bool BLE_ENABLED=false;
 bool lifetimeLoaded=false;
@@ -159,6 +163,7 @@ bool start(){
   unmount();
   if(!ok){++st.errors;return false;}
   xQueueReset(wq);if(bq)xQueueReset(bq);drops=0;st.wifi=st.ble=0;st.bleReady=false;
+  runStarted=millis();remoteSeen=false;remoteOffset=0;
   suspended=false;if(++runEpoch==0)++runEpoch;active=true;
   if(bleStoreOK)startBLE();
   if(!BLE_ENABLED)Serial.println("[RUNINTEL] BLE disabled for UI validation; WiFi-only run");
@@ -174,9 +179,28 @@ void tick(){
   if(!lifetimeLoaded && (uint32_t)(now-lastTick)>=5000){lastTick=now;loadLifetimeCount();}
   if(!active.load())return;
   if((uint32_t)(now-lastTick)<250)return;lastTick=now;
-  if(!uxQueueMessagesWaiting(wq)&&(!bq||!uxQueueMessagesWaiting(bq)))return;
+  // A complete remote scan must fit within the current run, not predate it.
+  const auto remote=FGDualCore::surveyStatus();
+  if(remote.fresh&&(!remoteSeen||remote.epoch!=remoteEpoch||remote.seq!=remoteSeq)){
+    remoteSeen=true;remoteEpoch=remote.epoch;remoteSeq=remote.seq;remoteOffset=0;
+  }
+  const bool remoteDue=remote.fresh&&remoteOffset<remote.count&&
+    uint32_t(now-runStarted)>=remote.ageMs+remote.durationMs;
+  if(!remoteDue&&!uxQueueMessagesWaiting(wq)&&(!bq||!uxQueueMessagesWaiting(bq)))return;
   if(!mount())return;
-  drain(wq,wifi,false,24);if(bq&&st.bleReady)drain(bq,ble,true,16);unmount();
+  const bool localOK=drain(wq,wifi,false,24);
+  if(localOK&&remoteDue){
+    for(uint8_t budget=0;budget<4&&remoteOffset<remote.count;++budget){
+      DualAP ap{};
+      if(!FGDualCore::surveyRecord(remoteEpoch,remoteSeq,remoteOffset,ap))break;
+      Key k{};memcpy(k.bytes,ap.bssid,6);
+      if(!add(wifi,k)){++st.errors;break;}
+      ++remoteOffset;
+    }
+    if(remoteOffset==remote.count)
+      Serial.printf("[C5 RUN] survey=%lu processed=%u total=%lu\n",(unsigned long)remoteSeq,remoteOffset,(unsigned long)wifi.count);
+  }
+  if(bq&&st.bleReady)drain(bq,ble,true,16);unmount();
   st.wifi=wifi.count;st.ble=ble.count;
   if(allBLE.ready){st.lifetimeBLE=allBLE.count;st.lifetimeKnown=true;lifetimeLoaded=true;}st.drops=drops.load();
 }
