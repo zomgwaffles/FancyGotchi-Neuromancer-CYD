@@ -6,6 +6,8 @@ namespace FGFiles {
   void begin();
   void tick(bool onFilePage);
   void refresh();
+  bool isCsv(const char* name);
+  bool removeCsv(const char* name);
   void next();
   Status snapshot();
   bool selected(Entry& out);
