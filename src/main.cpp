@@ -672,25 +672,25 @@ static void renderCase(bool inverse,const char* dialogue){
       // Local feature edits on the native Case bitmap. Keep hair, jaw and
       // clothing fixed; only the eye and lip regions change with expression.
       int sampleY=sy;
-      const bool leftEye=sx>=32&&sx<=44&&sy>=35&&sy<=44;
-      const bool rightEye=sx>=52&&sx<=66&&sy>=30&&sy<=38;
+      const bool leftEye=sx>=30&&sx<=39&&sy>=36&&sy<=43;
+      const bool rightEye=sx>=52&&sx<=65&&sy>=26&&sy<=35;
       if(leftEye||rightEye){
-        const int eyeCenter=leftEye?39:34;
+        const int eyeCenter=leftEye?39:30;
         if(p.blink)sampleY=eyeCenter+(sy-eyeCenter)*2;
         else if(p.expression==3)sampleY=sy+(sy<eyeCenter?-1:0);
         else if(p.expression==2)sampleY=sy+(sx<(leftEye?38:59)?1:0);
         if(p.blink||p.expression==2||p.expression==3)sampleY=constrain(sampleY,eyeCenter-4,eyeCenter+4);
       }
-      if(sx>=45&&sx<=61&&sy>=50&&sy<=60){
-        if(p.mouth&&sy>=53&&sy<=58)sampleY=sy==53?52:sy-1;
-        if(p.expression==1&&(sx<=48||sx>=58))sampleY=min(60,sampleY+1);
-        if(p.expression==3&&(sx<=48||sx>=58))sampleY=max(50,sampleY-1);
+      if(sx>=41&&sx<=56&&sy>=47&&sy<=58){
+        if(p.mouth&&sy>=51&&sy<=56)sampleY=sy==51?50:sy-1;
+        if(p.expression==1&&(sx<=43||sx>=54))sampleY=min(58,sampleY+1);
+        if(p.expression==3&&(sx<=43||sx>=54))sampleY=max(47,sampleY-1);
       }
       // A restrained drifting smoke loop, independent of head movement.
       // Restrict the shift to the negative space left of the face.
-      if(sx>=3&&sx<24&&sy>=35&&sy<65){
+      if(sx>=2&&sx<16&&sy>=5&&sy<59){
         const int drift=p.smoke==1?1:p.smoke==3?-1:0;
-        sx=constrain(sx+drift,3,23);
+        sx=constrain(sx+drift,2,15);
       }
       bool on=false;
       if(sx>=0&&sx<art.w&&sampleY>=0&&sampleY<art.h){
