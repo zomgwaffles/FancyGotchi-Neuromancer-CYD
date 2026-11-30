@@ -2365,6 +2365,37 @@ static bool touchCalibrationUI(FGTouch::Action action){
   }
   return true;
 }
+static bool runDecisionUI(FGTouch::Action action){
+  static bool drawn=false,failed=false;
+  const auto run=FGWardrive::status();
+  if(!run.decisionPending){drawn=false;failed=false;return false;}
+  if(!drawn){
+    tft.fillRect(20,45,280,150,C_BG);
+    tft.drawRect(20,45,280,150,C_FG);
+    tft.setTextColor(C_FG,C_BG);tft.drawCentreString("GRID RUN // COMPLETE",160,53,2);
+    char line[64];snprintf(line,sizeof(line),"CSV ROWS: %lu",(unsigned long)run.realObservations);
+    tft.drawCentreString(line,160,82,2);
+    tft.drawCentreString("Keep this run file?",160,108,2);
+    tft.drawRect(34,143,118,37,C_GREEN);tft.setTextColor(C_GREEN,C_BG);
+    tft.drawCentreString("SAVE",93,153,2);
+    tft.drawRect(168,143,118,37,C_RED);tft.setTextColor(C_RED,C_BG);
+    tft.drawCentreString("DISCARD",227,153,2);
+    if(failed){tft.setTextColor(C_RED,C_BG);tft.drawCentreString("DELETE FAILED // RETRY OR SAVE",160,130,1);}
+    drawn=true;
+    return true;
+  }
+  if(action==FGTouch::Action::Tap){
+    int16_t x=0,y=0;
+    if(FGTouch::screenPoint(x,y)&&y>=143&&y<180&&((x>=34&&x<152)||(x>=168&&x<286))){
+      if(FGWardrive::finishRun(x<152)){
+        FGFiles::refresh();drawn=false;failed=false;
+        renderFrame();displayedFace=SIZE_MAX;displayedGpsState=-1;displayedWardriveState=-1;displayedPage=255;displayedGridPage=255;
+        renderChanged();
+      }else{failed=true;drawn=false;}
+    }
+  }
+  return true;
+}
 void loop() {
 #ifdef FG_UI_TEST
   pollUiTestSerial();
@@ -2403,6 +2434,7 @@ void loop() {
     const bool raw=FGTouch::rawPoint(rx,ry),mapped=FGTouch::screenPoint(sx,sy);
     Serial.printf("[TOUCH] action=%u raw=%d %d,%d mapped=%d %d,%d\n",(unsigned)action,raw,rx,ry,mapped,sx,sy);
   }
+  if(runDecisionUI(action)){delay(20);return;}
   if(presentGpsWarning()){paintedTool=255;delay(20);return;}
   if(touchCalibrationUI(action)){delay(20);return;}
   FGDualCore::maintain(!FGCore::offline() && !FGWeb::active());
