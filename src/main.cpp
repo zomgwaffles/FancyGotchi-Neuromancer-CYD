@@ -214,7 +214,8 @@ static char displayedOperator[21] = {};
 
 // Individual text elements are compiled directly from the editable layout JSON.
 struct LayoutPaintCache {
-  char value[129];
+  // At native screen width no rendered font-1 label exceeds 63 characters.
+  char value[64];
   int16_t x,y,w,h;
   bool drawn;
 };
@@ -1088,7 +1089,7 @@ void setup() {
   tft.setRotation(1);
   tft.invertDisplay(false); // ACCEPTED CYD ILI9341 hardware result
   currentFace = faceByName("awake");
-  Serial.println("[GRID RUNNER] V0.26 // HUD REDESIGN");
+  Serial.println("[GRID RUNNER] V0.27 // MEMORY VALIDATION");
   // Boot terminal: real initialization stages plus cosmetic deck dialogue.
   FGDeck::begin();
   FGPlugins::begin();
@@ -1120,7 +1121,7 @@ void setup() {
   tft.drawCentreString("O N O - S E N D A I",211,22,1);
   tft.drawCentreString("GRID // RUNNER",211,42,2);
   tft.setTextColor(C_WHITE,C_BG);
-  tft.drawCentreString("v0.26",211,65,1);
+  tft.drawCentreString("v0.27",211,65,1);
   tft.setTextColor(C_FG,C_BG);
   // Cosmetic auto-login: no real password is read, stored or authenticated.
   auto blinkCursor=[&](int x,int y,uint8_t cycles) {
