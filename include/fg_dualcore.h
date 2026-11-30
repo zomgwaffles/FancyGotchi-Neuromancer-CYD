@@ -11,6 +11,8 @@ struct SurveyStatus {
 };
 SurveyStatus surveyStatus();
 size_t copySurvey(DualAP* out,size_t capacity);
+// Copy one record only if the requested snapshot is still current and fresh.
+bool surveyRecord(uint32_t epoch,uint32_t seq,uint16_t index,DualAP& out);
 struct GhostStatus {uint32_t advertisements=0, manufacturer=0, strong=0, medium=0, weak=0; bool listening=false;};
 void setGhostEnabled(bool on);
 void resetGhost();
