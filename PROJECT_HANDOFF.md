@@ -1,0 +1,54 @@
+# GRID RUNNER — current project handoff
+Updated 2026-11-30. Read this file first in every new development session, then DEVELOPMENT_QUEUE.md and the relevant current branch source. Historical descriptions are not current navigation instructions.
+
+## Baseline and development workflow
+- Repository: zomgwaffles/FancyGotchi-Neuromancer-CYD. Active branch: dev/v0.26. V0.27 is planned, not released. Preserve the accepted V0.26 visual baseline.
+- Windows project: C:\Users\zomgw\Documents\GitHub\FancyGotchi-Neuromancer-CYD. CYD: AITRIP ESP32-2432S028R, ILI9341_2, landscape 320x240. PlatformIO default environment cyd_ili9341; CYD COM38. C5 serial port varies.
+- Use compact status bullets. Review current code and queue before changing features. Preserve accepted UI and behaviors; no gratuitous redesigns, duplicate tools, or lost queue items. Commit scoped changes and report branch, commit, files, validation limits.
+- Use full PlatformIO path, never bare pio. Pull fast-forward only; build must succeed before upload. No erase of SD/NVS or regeneration of matching C5 keys during ordinary updates. Distinguish static review, compilation, upload, and hardware validation. Group changes when useful; no deployment for documentation only.
+
+```powershell
+Set-Location "$env:USERPROFILE\Documents\GitHub\FancyGotchi-Neuromancer-CYD"
+$pio = "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe"
+if (Test-Path $pio) {
+    git switch dev/v0.26
+    if ($LASTEXITCODE -eq 0) {
+        git pull --ff-only origin dev/v0.26
+        if ($LASTEXITCODE -eq 0) {
+            & $pio run
+            if ($LASTEXITCODE -eq 0) {
+                & $pio run -t upload --upload-port COM38
+            }
+        }
+    }
+}
+```
+For future versions substitute the verified target branch in both commands. Close serial monitor before uploading. Reconnect with:
+```powershell
+$pio = "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe"
+& $pio device monitor --port COM38 --baud 115200
+```
+
+## Current interface (verified against src/main.cpp)
+- GRID RUNNER: cyan monochrome Case on left, boxed cyan/magenta HUD, neon-green values, dynamic operator // deck identity, GPS and C5 icons before right-aligned uptime. Main portrait title UPLINK // ONLINE; boot title GRID // RUNNER. RUN/END RUN/HOLD control and elapsed time.
+- Tall right data/config panel. Gear toggles SYS // CONFIG; arrows cycle pages. Data pages in order: RUN DATA, OVERALL, HANDSHAKES, SAT LINK, SCANNER, STORAGE, AP INTEL, SPECTRAL, DUAL CORE. Tap data body to advance. DUAL CORE here is a status page, not a SENSE/NET launcher tool.
+- Config pages: RADIO (hop mode, channels 1–11, C5 tile in twelfth position), SYSTEM (PCAP, BRIGHT, LED, WEB), DECK (deck, user, DATA VAULT, WEB FILES). C5 tile green when enabled, dim when off. No separate C5 start-link workflow.
+- Header hold 900 ms enters SENSE/NET when no run active; hotfix 7f0ed6e expands hit target to y<=30. Return by header hold; do not treat this fix as hardware-verified without confirmation. Run must be stopped for standalone tools.
+- SENSE/NET four launcher programs ONLY: BLACK ICE // OVERWATCH (OVERWATCH/ICE WATCH), RF INTEL (SPECTRUM/SIGNAL/SURVEY), NET INTEL (LIVE APs/LOCAL LINK), GHOST SIGNAL. Header view selector for grouped tabs. Dixie contextual portrait/dialogue; no extra hardware/settings/GPS/archive/ROM launcher tiles, no boot selector. Internal legacy tool IDs do not mean visible launcher entries.
+- Case stays monochrome, goggles down across moods; separate portraits including left/right glances, grit on run start, appropriate cigarette continuity (absent asleep, unlit low-energy, damaged broken, angry smoke). User approved moods and visual tests in V0.26. Preserve artwork and triggers.
+- Character incursions Molly, Dixie, Wintermute, Neuromancer: red double frame, red-tinted title bar, animated portrait, stable dialogue. Current hold 12 seconds; requested V0.27 hold 3 seconds excluding warning/open/close. ICEBREAKER, BLACK ICE, storage alerts unchanged. User accepted recent visual changes; live-run timing and C5 coexistence still require independent verification.
+
+## C5 — automatic receiver, actual collection not yet working on hardware
+- C5 auto monitor defaults ON, persisted in NVS; toggle only through current main HUD RADIO config, no need to enter SENSE/NET. Receiver eligible when CYD core not offline and web inactive; resumes automatically. C5 remains independently powered/scanning when CYD receiver off. One matching-key node supported.
+- V0.25 companion implements passive AUTO-band surveys and signed advertisements; CYD authenticated GATT snapshot pull, bounded up to 128 AP records, 8/page, RAM only, freshness 35s. Signed advertisement alone is not a persistent paired BLE connection. No validated AP transfer yet; no merge into local totals or GPS-linked exports yet. See nodes/dual_core_c5/README.md for setup.
+- Latest operator report 2026-11-30: C5 powered, GRID RUNNER running, no connection. c5 survey output: fresh=0 busy=0 epoch=0 seq=0 records=0 2G=0 5G=0 age=0 ms duration=0 ms completed=0 errors=0 truncated=0. No valid snapshot received; root cause unknown. Need preceding [DUAL] status/retry/receiver/verified/key line plus C5 boot/scan serial output. Do not regenerate keys or assume a scan failure from this alone.
+- Diagnostic: serial c5 survey; inspect main HUD DUAL CORE page. NO KEY, POWER CYCLE, BLE INIT FAILED, LOW HEAP, NO SCANNER, BLE SCAN RETRY, RADIO PAUSED, SEARCHING, SIGNAL LOST, LINKED, C5 SCAN WAIT are source-defined reasons.
+- C5 companion: nodes/dual_core_c5/dual_core_c5.ino, ESP32C5 Dev Module, Arduino ESP32 core 3.3.12, NimBLE-Arduino 2.6.0, 16MB flash / Huge APP 3MB / USB CDC enabled / PSRAM off per prior successful upload; 115200 baud. Retain ignored matching local key headers. C5 upload previously succeeded, but runtime transfer did not pass.
+
+## Next milestone V0.27
+1. Diagnose and validate C5 discovery, signed report, authenticated survey pull, retry/recovery and BLE coexistence. No claim of functional collector until actual records arrive.
+2. Add selectable 5 GHz / dual-band / off as appropriate; only after transfer validation, integrate deduplicated public AP observations with accurate GPS timing and existing logging/database. Do not attach stale or fabricated coordinates.
+3. Update HUD RF/C5 readouts only as needed, retaining automatic receiver and existing navigation. No dedicated SENSE/NET DUAL CORE tile.
+4. Change character incursion hold to 3000 ms; preserve warning/transitions and other alerts.
+5. Audit remaining SENSE/NET tools and outstanding queue items; preserve authorized diagnostics and avoid duplicate tools.
+6. Build, deploy and test separately, including field validation. Keep DEVELOPMENT_QUEUE.md current.
