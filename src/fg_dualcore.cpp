@@ -171,7 +171,7 @@ void start(){
   if(initGuard==0x44434f52){receiverIssue=ReceiverIssue::Quarantine;Serial.println("[DUAL] BLE init quarantined; power cycle required");return;}
   if(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<64*1024 ||
      heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<24*1024){
-    receiverIssue=ReceiverIssue::LowHeap;Serial.println("[DUAL] insufficient internal heap");return;
+    receiverIssue=ReceiverIssue::LowHeap;Serial.printf("[DUAL] insufficient internal heap free=%u largest=%u\n",(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));return;
   }
   initGuard=0x44434f52;
   attempted=true;
@@ -186,6 +186,7 @@ void start(){
   scanner->setDuplicateFilter(false);
   scanner->setMaxResults(0);
   ready=true;initGuard=0;
+  Serial.printf("[DUAL] after BLE init free=%u largest=%u\n",(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
  }
  if(pullBusy.load())return;
  packets.store(0);lastSeen.store(0);nextScan=0;nextPull=0;
