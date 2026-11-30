@@ -663,9 +663,9 @@ static CasePose casePose(size_t mood,uint32_t age){
 // identity. The two approved portraits retain their original bitmap and offsets.
 static const NeuromancerArt& caseMoodArt(const CasePose& p){
   switch(p.mood){
-    case CaseMood::Awake:return !strcmp(caseFaceName(p.art),"awake_2")?CASE_MOOD_AWAKE_2:GRID_CASE;
+    case CaseMood::Awake:return !strcmp(caseFaceName(p.art),"awake_2")?CASE_MOOD_AWAKE_2:CASE_MOOD_AWAKE;
     case CaseMood::Happy:return CASE_MOOD_HAPPY;
-    case CaseMood::Grin:case CaseMood::Grit:return GRID_CASE_GRIT;
+    case CaseMood::Grin:case CaseMood::Grit:return CASE_MOOD_GRIT;
     case CaseMood::Angry:return CASE_MOOD_ANGRY;
     case CaseMood::Sleep:return CASE_MOOD_SLEEP;
     case CaseMood::Bored:return CASE_MOOD_BORED;
@@ -679,11 +679,52 @@ static const NeuromancerArt& caseMoodArt(const CasePose& p){
     case CaseMood::Curious:return CASE_MOOD_CURIOUS;
     case CaseMood::Excited:return CASE_MOOD_EXCITED;
   }
-  return GRID_CASE;
+  return CASE_MOOD_AWAKE;
 }
 // Local lip regions measured independently on the new 103x96 portraits.
 // Shift only the lower lip stroke for speech; never apply the old face mask
 // to a different head angle or move the illustrated teeth during RUN flash.
+// Keep prop metadata aligned with the selected authored portrait.
+static CasePropSpec caseProp(const NeuromancerArt& a){
+  if(&a==&CASE_MOOD_AWAKE)return CASE_PROP_AWAKE;
+  if(&a==&CASE_MOOD_AWAKE_2)return CASE_PROP_AWAKE_2;
+  if(&a==&CASE_MOOD_GRIT)return CASE_PROP_GRIT;
+  if(&a==&CASE_MOOD_HAPPY)return CASE_PROP_HAPPY;
+  if(&a==&CASE_MOOD_ANGRY)return CASE_PROP_ANGRY;
+  if(&a==&CASE_MOOD_LOOK_L)return CASE_PROP_LOOK_L;
+  if(&a==&CASE_MOOD_LOOK_R)return CASE_PROP_LOOK_R;
+  if(&a==&CASE_MOOD_SLEEP)return CASE_PROP_SLEEP;
+  if(&a==&CASE_MOOD_BORED)return CASE_PROP_BORED;
+  if(&a==&CASE_MOOD_SAD)return CASE_PROP_SAD;
+  if(&a==&CASE_MOOD_LONELY)return CASE_PROP_LONELY;
+  if(&a==&CASE_MOOD_CURIOUS)return CASE_PROP_CURIOUS;
+  if(&a==&CASE_MOOD_EXCITED)return CASE_PROP_EXCITED;
+  if(&a==&CASE_MOOD_BROKEN)return CASE_PROP_BROKEN;
+  if(&a==&CASE_MOOD_UPLOAD)return CASE_PROP_UPLOAD;
+  return CASE_PROP_ICE;
+}
+// The prop is baked in; protect it from lip resampling or facial masks.
+static bool casePropRegion(const CasePropSpec& c,int x,int y){
+  if(!c.state)return false;
+  const int loX=min((int)c.ax,(int)c.tx)-1,hiX=max((int)c.ax,(int)c.tx)+1;
+  const int loY=min((int)c.ay,(int)c.ty)-1,hiY=max((int)c.ay,(int)c.ty)+2;
+  return x>=loX&&x<=hiX&&y>=loY&&y<=hiY;
+}
+// Smoke starts at the fixed tip and always rises outward. No cigarette
+// geometry is drawn here. Unlit and absent states emit nothing.
+static bool caseSmokePixel(const CasePropSpec& c,int x,int y,uint8_t phase){
+  if(c.state<2||c.state==3)return false;
+  const int h=c.ty-y,dir=c.tx<c.ax?-1:1;
+  if(h==0&&x==c.tx&&phase!=0)return true;
+  const int limit=c.state==2?13:17;
+  if(h<1||h>limit)return false;
+  static const int8_t calm[6]={0,1,1,0,-1,-1};
+  static const int8_t rough[6]={0,2,-1,2,-2,0};
+  const int offset=c.state==2?h/4+calm[(h/2+phase)%6]:h/3+rough[(h+phase)%6];
+  if(c.state==5&&(h+phase)%4==0)return false;
+  const int smokeX=c.tx+dir*offset;
+  return x==smokeX||(c.state==4&&h<7&&x==smokeX+dir);
+}
 static bool caseNewLip(const CasePose& p,int x,int y){
   int x0=0,x1=0,y0=0,y1=0;
   switch(p.mood){
@@ -790,7 +831,8 @@ static void renderCase(bool inverse,const char* dialogue){
   // One unified goggles-down set, independent of whether a run is active.
   const bool tension=caseUsesGrit(p.mood);
   const NeuromancerArt& art=caseMoodArt(p);
-  const bool original=&art==&GRID_CASE||&art==&GRID_CASE_GRIT;
+  const bool original=&art==&CASE_MOOD_AWAKE||&art==&CASE_MOOD_GRIT;
+  const CasePropSpec prop=caseProp(art);
   const int offsetX=(w-art.w)/2,offsetY=(h-art.h)/2;
   // Compose complete scanlines, then transfer only changed lines; there is
   // no separate clear/paint pass and no dynamic allocation or delay.
@@ -809,7 +851,8 @@ static void renderCase(bool inverse,const char* dialogue){
     for(int x=0;x<w;++x){
       int sx=x-offsetX-(tension?5:0)-(original?(ay<69?p.lean:0):p.lean);
       if(p.tear&&ay>=p.tearY&&ay<p.tearY+3)sx-=p.tear;
-      const int sampleY=sy-(!original&&p.mouth&&caseNewLip(p,sx,sy)?1:0);
+      const bool fixedProp=casePropRegion(prop,sx,sy);
+      const int sampleY=sy-(!original&&!fixedProp&&p.mouth&&caseNewLip(p,sx,sy)?1:0);
       bool on=false;
       if(sx>=0&&sx<art.w&&sampleY>=0&&sampleY<art.h){
         const uint32_t pos=(uint32_t)sampleY*art.w+sx;
@@ -817,7 +860,7 @@ static void renderCase(bool inverse,const char* dialogue){
       }
       // The original face masks are calibrated for only the two old assets.
       // Applying them to different head angles would corrupt the new artwork.
-      if(original)on=caseExpressionPixel(on,sx,sy,p);
+      if(original&&!fixedProp)on=caseExpressionPixel(on,sx,sy,p);
       else {
         // A subtle cyan glint travels across lit visor pixels, without drawing
         // a line across black space or altering the illustrated silhouette.
@@ -825,17 +868,9 @@ static void renderCase(bool inverse,const char* dialogue){
            sx>=20&&sx<80&&sy>=23&&sy<45&&on&&sx==25+p.lens*3&&((sy+p.lens)%3==0))on=false;
         if(p.mood==CaseMood::Upload&&sy==(int)(p.effect*5+6)&&sx>=8&&sx<95)on=(sx%2==0);
       }
-      // Cigarette touches the actual lip; smoke curls toward the margin.
-      // Keep it clear of the goggles and preserve the teeth in tension poses.
-      if(original&&!tension&&p.mood!=CaseMood::Sleep){
-        if(sx>=30&&sx<=47&&sy==64-(sx-30)/2)on=true;
-        if(sx>=30&&sx<=44&&sy==65-(sx-30)/2)on=true;
-        if(sy>=43&&sy<=63){
-          const int t=(63-sy)/3;
-          const int smokeX=29-t+((t+p.smoke)%4<2?1:-1);
-          if(sx==smokeX)on=true;
-        }
-      }
+      // Only the smoke/ember animates, in the same source coordinate system
+      // as the portrait. The paper stays fixed even during speech and glances.
+      if(caseSmokePixel(prop,sx,sy,p.smoke))on=true;
       on=caseEffectPixel(on,x,y,p);
       if(on)packed[x>>3]|=(uint8_t)(0x80>>(x&7));
       pixels[x]=inverse&&x>=offsetX&&x<offsetX+art.w&&y>=offsetY&&y<offsetY+art.h?(on?C_BG:C_RED):(on?C_FG:C_BG);
@@ -1404,7 +1439,7 @@ static bool presentGpsWarning(){
     if(phase!=gpsWarningPhase){
       gpsWarningPhase=phase;
       tft.fillRect(L_PORTRAIT.x,L_PORTRAIT.y,L_PORTRAIT.w,L_PORTRAIT.h,C_BG);
-      drawFace(GRID_CASE,phase!=0);
+      drawFace(gpsWarningCode==3?CASE_MOOD_HAPPY:CASE_MOOD_ANGRY,phase!=0);
     }
     updateRedLED(millis());
     return true;
