@@ -260,8 +260,8 @@ void update(const FGSnapshot& s, bool presentationAllowed){
     nextLookAt=now+(gridRunning?8500UL:15000UL);
   }
   const uint32_t idle=(uint32_t)(now-lastFrameAt);
-  // CYD deterministic mapping. States without an authentic passive source
-  // (SAD/LONELY/ANGRY/UPLOAD) are present as artwork but never falsely claimed.
+  // Moods follow measured activity and session state; upload remains a preview
+  // unless a real upload event supplies that state.
   if(!s.running) portrait="broken"; // actual passive scanner stopped
   else if((int32_t)(grinUntil-now)>0) portrait="grin";
   else if((int32_t)(smileUntil-now)>0) portrait="happy";
@@ -269,10 +269,13 @@ void update(const FGSnapshot& s, bool presentationAllowed){
   else if((int32_t)(dropPulseUntil-now)>0) portrait="angry";
   else if((int32_t)(iceUntil-now)>0) portrait="ice";
   else if(sleeping) portrait="sleep";
+  else if(gridRunning && !run.suspended && dryState==0 && rateTotal>=800 && dry<60000UL) portrait="excited";
+  else if(gridRunning && !run.suspended && dryState==0 && rateTotal>=400 && dry<60000UL) portrait="grit";
   else if((int32_t)(discoveryPulseUntil-now)>0) portrait="happy";
   else if(dryState==2) portrait="lonely";
   else if(dryState==1) portrait="sad";
   else if((int32_t)(lookUntil-now)>0) portrait=lookRight?"look_r":"look_l";
+  else if(gridRunning && !run.suspended && s.activeAPs>=50 && idle<QUIET_AFTER_MS) portrait="curious";
   else if(idle>=QUIET_AFTER_MS) portrait="bored";
   else if((int32_t)(startupUntil-now)>0) portrait="look_r";
   else portrait="awake";
