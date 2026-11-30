@@ -2,7 +2,7 @@
 Updated 2026-11-30. Read this file first in every new development session, then DEVELOPMENT_QUEUE.md and the relevant current branch source. Historical descriptions are not current navigation instructions.
 
 ## Baseline and development workflow
-- Repository: zomgwaffles/FancyGotchi-Neuromancer-CYD. Active development branch: dev/v0.27 (memory validation build, not yet hardware validated). Preserve the accepted V0.26 visual baseline.
+- Repository: zomgwaffles/FancyGotchi-Neuromancer-CYD. Active development branch: dev/v0.27 (memory and C5 transfer validated; collector merge and CSV management pending hardware validation). Preserve the accepted V0.26 visual baseline.
 - Windows project: C:\Users\zomgw\Documents\GitHub\FancyGotchi-Neuromancer-CYD. CYD: AITRIP ESP32-2432S028R, ILI9341_2, landscape 320x240. PlatformIO default environment cyd_ili9341; CYD COM38. C5 serial port varies.
 - Use compact status bullets. Review current code and queue before changing features. Preserve accepted UI and behaviors; no gratuitous redesigns, duplicate tools, or lost queue items. Commit scoped changes and report branch, commit, files, validation limits.
 - Use full PlatformIO path, never bare pio. Pull fast-forward only; build must succeed before upload. No erase of SD/NVS or regeneration of matching C5 keys during ordinary updates. Distinguish static review, compilation, upload, and hardware validation. Group changes when useful; no deployment for documentation only.
@@ -55,3 +55,7 @@ CYD reported insufficient internal heap; boot internal_free=59944 largest=59380 
 4. Change character incursion hold to 3000 ms; preserve warning/transitions and other alerts.
 5. Audit remaining SENSE/NET tools and outstanding queue items; preserve authorized diagnostics and avoid duplicate tools.
 6. Build, deploy and test separately, including field validation. Keep DEVELOPMENT_QUEUE.md current.
+
+## Latest validated milestone and storage update
+- V0.27 boot internal free 69720 B, BLE pre-init 69164 B / largest 32756 B, post-init 49200 B. C5 LINKED, receiver=1 verified=1 key=1, 13 completed transfers, 0 errors; 5 APs (2 on 2.4 GHz, 3 on 5 GHz). Memory blocker and initial authenticated AP transfer passed. Automatic recovery and sustained collection still pending. C5 must act as a collection node sending data to CYD for SD storage; accurate observation timing/GPS and deduplication required before unified exports.
+- DATA VAULT now has a red DEL button per eligible CSV file, exact-name permanent-delete confirmation, CANCEL, and result notification. Only when real/sim logging and web inactive. PCAP/database/NVS protected. Existing root inventory limit 24 files, names up to 24 bytes; longer names are omitted rather than truncated. No lifetime statistics reset. Compile and on-device deletion validation pending.
