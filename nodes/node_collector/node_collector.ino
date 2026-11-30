@@ -1,110 +1,133 @@
-#include "array_protocol.h"
+// C5 passive Wi-Fi survey and authenticated, bounded GATT record transfer.
+#include <Arduino.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
-#include <esp_random.h>
+#include <Preferences.h>
+#include <NimBLEDevice.h>
+#include "array_gatt.h"
 static NimBLEAdvertising* adv=nullptr;
-static uint64_t nodeId=0;
-static portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
-static uint8_t assigned=0;
-static uint32_t leaseAt=0;
-static uint16_t lastAssignment=0,ackSeq=0,ackCount=0;
-static bool leaseSeen=false,ackSeen=false;
-static uint32_t ackRx=0;
-static uint8_t records[RECORD_CAP][RECORD_BYTES];
-class Receiver:public NimBLEScanCallbacks{
- void onResult(const NimBLEAdvertisedDevice* d) override{
-  ArrayMsg m;if(!decode(d,m)||m.id!=nodeId||m.slot!=1)return;
-  portENTER_CRITICAL(&mux);
-  const uint32_t now=millis();
-  if(m.kind==2&&(!leaseSeen||now-leaseAt>15000||(int16_t)(m.seq-lastAssignment)>0)){
-   assigned=m.slot;leaseAt=now;lastAssignment=m.seq;leaseSeen=true;
+static NimBLEServer* server=nullptr;
+static NimBLECharacteristic* reply=nullptr;
+static ArrayMsg report;
+static uint32_t epoch=0;static uint64_t nodeId=0;
+static uint32_t nextScan=0, scanStart=0;
+static bool scanning=false, bandOk=false, running=false;
+static portMUX_TYPE surveyMux=portMUX_INITIALIZER_UNLOCKED;
+static DualAP snapshot[DUAL_MAX_AP], work[DUAL_MAX_AP];
+static uint16_t snapshotCount=0;
+static uint32_t snapshotSeq=0,snapshotEnd=0,snapshotDuration=0;
+static bool snapshotTruncated=false;
+class RequestHandler:public NimBLECharacteristicCallbacks {
+ void onWrite(NimBLECharacteristic* c,NimBLEConnInfo&) override {
+  const auto value=c->getValue();
+  DualRequest req;
+  DualPage page;
+  const uint8_t invalid=0;
+  reply->setValue(&invalid,1);
+  if(value.size()!=sizeof(req))return;
+  memcpy(&req,value.data(),sizeof(req));
+  if(req.magic!=0xa1||req.version!=1||(req.epoch!=0&&req.epoch!=epoch)||!req.nonce||
+      req.node!=nodeId||req.offset%DUAL_PAGE_AP||!dualSurveyVerify(req))return;
+  portENTER_CRITICAL(&surveyMux);
+  const bool match=snapshotSeq && req.seq==snapshotSeq && req.offset<=snapshotCount;
+  if(match){
+    page.epoch=epoch;page.seq=snapshotSeq;page.nonce=req.nonce;
+    page.ageMs=millis()-snapshotEnd;page.durationMs=snapshotDuration;
+    page.total=snapshotCount;page.offset=req.offset;page.truncated=snapshotTruncated;
+    page.count=min((unsigned)DUAL_PAGE_AP,(unsigned)(snapshotCount-req.offset));
+    for(unsigned i=0;i<page.count;++i)page.ap[i]=snapshot[req.offset+i];
   }
-  if(m.kind==10&&leaseSeen&&now-leaseAt<15000&&m.slot==assigned){
-   ackSeq=m.seq;ackCount=m.count;ackSeen=true;++ackRx;
-  }
-  portEXIT_CRITICAL(&mux);
+  portEXIT_CRITICAL(&surveyMux);
+  if(match && dualSurveySign(page))reply->setValue(reinterpret_cast<const uint8_t*>(&page),sizeof(page));
  }
-} receiver;
+} requestHandler;
+class ServerHandler:public NimBLEServerCallbacks {
+ void onDisconnect(NimBLEServer*,NimBLEConnInfo&,int) override {
+  const uint8_t invalid=0;if(reply)reply->setValue(&invalid,1);
+ }
+} serverHandler;
+static void publish(uint16_t count,bool truncated,uint32_t duration){
+  if(++report.seq==0)++report.seq;report.count=count;report.slot=1;
+  portENTER_CRITICAL(&surveyMux);
+  snapshotSeq=report.seq;
+  snapshotCount=count;snapshotEnd=millis();snapshotDuration=duration;
+  snapshotTruncated=truncated;
+  memcpy(snapshot,work,count*sizeof(DualAP));
+  portEXIT_CRITICAL(&surveyMux);
+  if(!mac(report,false))return;
+  NimBLEAdvertisementData data;
+  if(!data.setFlags(0x06)||!data.setManufacturerData(reinterpret_cast<const uint8_t*>(&report),sizeof(report)))return;
+  adv->stop();
+  if(!adv->setAdvertisementData(data)||(!server->getConnectedCount()&&!adv->start())){
+    Serial.println("[C5] advertise failed");return;
+  }
+  Serial.printf("[COLLECTOR] survey=%u records=%u truncated=%u duration=%lu ms\n",report.seq,count,truncated,(unsigned long)duration);
+}
 void setup(){
- Serial.begin(115200);nodeId=ESP.getEfuseMac();
- WiFi.persistent(false);WiFi.mode(WIFI_STA);WiFi.setAutoReconnect(false);WiFi.disconnect(false,false);
- if(esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO)!=ESP_OK){Serial.println("[COLLECTOR] AUTO BAND FAILED");return;}
- adv=startRadio("GRID-COLLECTOR",&receiver);
- Serial.println("[COLLECTOR] RECORD DIAG / AUTO");
- Serial.printf("[COLLECTOR] id=%012llX %s\n",(unsigned long long)nodeId,adv?"ONLINE":"INIT FAILED");
+  Serial.begin(115200);nodeId=ESP.getEfuseMac();report.id=nodeId;report.kind=11;
+  if(!ARRAY_KEY_READY){Serial.println("[C5] Missing local pairing key; no transmission");return;}
+  Preferences prefs;
+  if(!prefs.begin("dualcore",false)){Serial.println("[C5] epoch storage failed");return;}
+  epoch=prefs.getUInt("epoch",0)+1;
+  if(!epoch||prefs.putUInt("epoch",epoch)!=sizeof(uint32_t)){prefs.end();Serial.println("[C5] epoch write failed");return;}
+  prefs.end();report.seq=(uint16_t)(epoch*257u);
+  WiFi.persistent(false);WiFi.mode(WIFI_STA);WiFi.setAutoReconnect(false);
+  WiFi.disconnect(false,false);
+  bandOk=esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO)==ESP_OK;
+  if(!bandOk){Serial.println("[COLLECTOR] AUTO BAND FAILED");return;}
+  if(!NimBLEDevice::init("GRID-GATT")){Serial.println("[C5] BLE init failed");return;}
+  NimBLEDevice::setMTU(247);
+  server=NimBLEDevice::createServer();
+  if(!server)return;
+  server->setCallbacks(&serverHandler,false);
+  auto* service=server->createService(DUAL_SURVEY_SERVICE);
+  if(!service)return;
+  auto* request=service->createCharacteristic(DUAL_SURVEY_REQUEST,NIMBLE_PROPERTY::WRITE,sizeof(DualRequest));
+  reply=service->createCharacteristic(DUAL_SURVEY_REPLY,NIMBLE_PROPERTY::READ,sizeof(DualPage));
+  if(!request||!reply)return;
+  request->setCallbacks(&requestHandler);
+  const uint8_t invalid=0;reply->setValue(&invalid,1);
+  service->start();server->start();server->advertiseOnDisconnect(true);
+  adv=NimBLEDevice::getAdvertising();if(!adv)return;
+  adv->setConnectableMode(BLE_GAP_CONN_MODE_UND);
+  adv->setMinInterval(320);adv->setMaxInterval(480);
+  running=true;Serial.println("[COLLECTOR] GATT BENCH / AUTO");
 }
 void loop(){
- if(!adv){delay(1000);return;}
- static uint32_t lastReport=0,nextScan=0,started=0,transferAt=0;
- static bool scanning=false,transferring=false;
- static uint16_t sequence=0,seed=(uint16_t)esp_random(),total=0,count24=0,index=0;
- static uint8_t fragment=0,turn=0;
- static uint32_t tx=0,fail=0,printAt=0;
- uint32_t now=millis();uint8_t slot;uint16_t aseq,acount;bool hasAck;uint32_t rx;
- portENTER_CRITICAL(&mux);
- slot=leaseSeen&&now-leaseAt<15000?assigned:0;aseq=ackSeq;acount=ackCount;hasAck=ackSeen;rx=ackRx;
- portEXIT_CRITICAL(&mux);
- if(scanning){
-  int result=WiFi.scanComplete();
-  if(result!=WIFI_SCAN_RUNNING){
-   if(result>=0){
-    total=0;count24=0;unsigned invalid=0,omitted=0;
-    for(int i=0;i<result;++i){
-     int ch=WiFi.channel(i);const uint8_t* bssid=WiFi.BSSID(i);
-     if(!bssid||ch<1||ch>177){++invalid;continue;}
-     if(total>=RECORD_CAP){++omitted;continue;}
-     uint8_t* row=records[total++];memset(row,0,RECORD_BYTES);
-     memcpy(row,bssid,6);row[6]=(uint8_t)ch;
-     int32_t rss=WiFi.RSSI(i);if(rss<-128)rss=-128;if(rss>127)rss=127;
-     row[7]=(uint8_t)(int8_t)rss;
-     String ssid=WiFi.SSID(i);size_t len=ssid.length();if(len>32)len=32;
-     memcpy(row+8,ssid.c_str(),len);
-     if(ch<=14)++count24;
+  if(!running){delay(1000);return;}
+  const uint32_t now=millis();
+  // Retain the last survey while a client is retrieving pages.
+  if(!scanning && !server->getConnectedCount() && (int32_t)(now-nextScan)>=0){
+    scanStart=now;
+    const int n=WiFi.scanNetworks(true,true,true,350,0);
+    if(n==WIFI_SCAN_RUNNING)scanning=true;
+    else {WiFi.scanDelete();nextScan=now+3000;}
+  }
+  if(scanning){
+    const int n=WiFi.scanComplete();
+    if(n!=WIFI_SCAN_RUNNING){
+      const uint32_t duration=millis()-scanStart;
+      
+      uint16_t count=0;bool truncated=false;
+      if(n>=0){
+        for(int i=0;i<n;++i){
+          const int ch=WiFi.channel(i);
+          
+          const uint8_t* mac=WiFi.BSSID(i);
+          if(!mac||ch<1||ch>177)continue;
+          DualAP a;memcpy(a.bssid,mac,6);a.channel=ch;
+          a.rssi=(int8_t)constrain(WiFi.RSSI(i),-127,0);
+          const String ssid=WiFi.SSID(i);snprintf(a.ssid,sizeof(a.ssid),"%s",ssid.c_str());
+          if(!dualAPValid(a))continue;
+          bool duplicate=false;for(unsigned j=0;j<count;++j)if(!memcmp(work[j].bssid,a.bssid,6)){duplicate=true;break;}
+          if(duplicate)continue;
+          if(count==DUAL_MAX_AP){truncated=true;continue;}
+          work[count++]=a;
+        }
+        
+      }
+      WiFi.scanDelete();if(n>=0)publish(count,truncated,duration);scanning=false;nextScan=millis()+3000;
     }
-    if(++seed==0)++seed;sequence=seed;index=0;fragment=0;turn=0;
-    portENTER_CRITICAL(&mux);ackSeen=false;portEXIT_CRITICAL(&mux);
-    transferring=true;transferAt=millis();
-    Serial.printf("[COLLECTOR] survey=%u raw=%d retained=%u 2G=%u 5G=%u omitted=%u invalid=%u duration=%lu ms\n",sequence,result,total,count24,total-count24,omitted,invalid,(unsigned long)(millis()-started));
-   }else{esp_wifi_scan_stop();Serial.printf("[COLLECTOR] scan failed=%d\n",result);}
-   WiFi.scanDelete();scanning=false;nextScan=millis()+3000;
   }
- }
- if(transferring){
-  if(hasAck&&aseq==sequence&&acount<=total&&acount>=index){
-   if(acount>index){index=acount;fragment=0;}
-   if(index==total){
-    transferring=false;nextScan=millis()+3000;
-    Serial.printf("[COLLECTOR] transfer ACK survey=%u records=%u/%u\n",sequence,index,total);
-   }
-  }
-  if(transferring&&millis()-transferAt>=300000){
-   transferring=false;nextScan=millis()+3000;
-   Serial.printf("[COLLECTOR] transfer TIMEOUT survey=%u records=%u/%u\n",sequence,index,total);
-  }
- }
- if(!scanning&&!transferring&&slot&&(int32_t)(millis()-nextScan)>=0){
-  started=millis();int result=WiFi.scanNetworks(true,true,true,350,0);
-  if(result==WIFI_SCAN_RUNNING){scanning=true;Serial.println("[COLLECTOR] AUTO survey started");}
-  else{WiFi.scanDelete();nextScan=millis()+3000;Serial.printf("[COLLECTOR] scan start failed=%d\n",result);}
- }
- if(now-lastReport>=500){
-  lastReport=now;ArrayMsg m;m.id=nodeId;m.slot=slot;m.seq=sequence;
-  uint64_t context=0;
-  if(transferring&&slot&&index<total){
-   if(turn==0){m.kind=1;m.count=total;}
-   else if(turn==1){m.kind=3;m.count=count24;}
-   else{m.kind=4+fragment;m.count=index;memcpy(&m.id,records[index]+fragment*8,8);context=nodeId;fragment=(fragment+1)%5;}
-   turn=(turn+1)%7;
-  }else{
-   m.kind=(turn&1)?3:1;m.count=m.kind==3?count24:total;turn=(turn+1)%2;
-  }
-  const bool sent=sendMsg(adv,m,context);
-  if(recordKind(m.kind)){if(sent)++tx;else ++fail;}
-  if(!sent)Serial.println("[COLLECTOR] report advertise failed");
- }
- if(now-printAt>=5000){
-  printAt=now;
-  Serial.printf("[C DIAG] survey=%u slot=%u transfer=%u index=%u/%u frag_tx=%lu frag_fail=%lu ack_rx=%lu ack_seq=%u ack_count=%u\n",sequence,slot,transferring,index,total,(unsigned long)tx,(unsigned long)fail,(unsigned long)rx,aseq,acount);
- }
- delay(20);
+  delay(20);
 }
