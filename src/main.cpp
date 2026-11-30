@@ -1482,12 +1482,26 @@ static void drawDixieBitmap(int x,int y,int size,uint32_t phase,uint16_t color){
   }
 }
 static void matrixFooter(uint32_t now){
-  toolCanvas.fillRect(8,210,304,25,C_BG);
-  toolCanvas.drawFastHLine(12,210,296,C_DIM);
-  drawDixieBitmap(12,213,21,now/1000,C_FG);
+  (void)now;
+  toolCanvas.drawRect(9,211,302,24,C_FG);
+  toolCanvas.drawFastHLine(10,212,300,C_MAGENTA);
   toolCanvas.setTextColor(matrixMessageColor,C_BG);
-  char shortMsg[45];snprintf(shortMsg,sizeof(shortMsg),"%.44s",matrixMessage);
-  toolCanvas.drawString(shortMsg,39,221,1);
+  char shortMsg[49];snprintf(shortMsg,sizeof(shortMsg),"%s",matrixMessage);
+  while(shortMsg[0]&&tft.textWidth(shortMsg,1)>288)shortMsg[strlen(shortMsg)-1]=0;
+  toolCanvas.drawString(shortMsg,15,221,1);
+}
+static void senseNetCompanion(uint32_t now){
+  toolCanvas.drawRect(9,42,96,162,C_FG);
+  drawDixieBitmap(13,46,88,now/1000,C_FG);
+  toolCanvas.drawFastHLine(10,136,94,C_MAGENTA);
+  toolCanvas.setTextColor(C_GREEN,C_BG);
+  toolCanvas.drawCentreString("DIXIE // ROM",57,143,1);
+  toolCanvas.drawFastHLine(14,156,86,C_DIM);
+  toolCanvas.setTextColor(C_FG,C_BG);
+  toolCanvas.drawCentreString("LOCAL TOOLS",57,163,1);
+  toolCanvas.setTextColor(C_GREEN,C_BG);
+  toolCanvas.drawCentreString("PASSIVE",57,178,1);
+  toolCanvas.drawCentreString("NO LOGGING",57,191,1);
 }
 static void senseNetGlyph(int x,int y,uint8_t i,uint16_t c){
   if(i==0){
@@ -1508,14 +1522,15 @@ static void senseNetGlyph(int x,int y,uint8_t i,uint16_t c){
   }
 }
 // Four direct-access utility programs, 2x2.
-static constexpr int menuX=10,menuY=42,menuStepX=151,menuStepY=84,menuW=148,menuH=78;
+static constexpr int menuX=111,menuY=42,menuStepX=101,menuStepY=84,menuW=98,menuH=78;
 static void senseNetSector(int x,int y,uint8_t i,const char* name,uint16_t color){
-  const uint16_t panel=0x0862;
-  toolCanvas.fillRect(x,y,menuW,menuH,panel);toolCanvas.drawRect(x,y,menuW,menuH,C_DIM);
-  toolCanvas.drawFastVLine(x,y,18,color);toolCanvas.drawFastHLine(x,y,24,color);
-  toolCanvas.drawFastVLine(x+menuW-1,y+menuH-18,18,color);toolCanvas.drawFastHLine(x+menuW-24,y+menuH-1,24,color);
-  senseNetGlyph(x+58,y+12,i,color);
-  toolCanvas.setTextColor(color,panel);toolCanvas.drawCentreString(name,x+menuW/2,y+51,2);
+  toolCanvas.fillRect(x,y,menuW,menuH,C_BG);
+  toolCanvas.drawRect(x,y,menuW,menuH,C_FG);
+  toolCanvas.drawFastHLine(x+4,y+47,menuW-8,C_MAGENTA);
+  senseNetGlyph(x+(menuW-32)/2,y+10,i,color);
+  const uint8_t font=tft.textWidth(name,2)<=menuW-8?2:1;
+  toolCanvas.setTextColor(C_GREEN,C_BG);
+  toolCanvas.drawCentreString(name,x+menuW/2,y+55,font);
 }
 // ROM construct: original low-resolution CRT portrait; no bitmap or heap allocation.
 static uint8_t dixieTopic=0;
@@ -1580,8 +1595,10 @@ static void dixieConsole(bool full,uint32_t now){
   for(int i=0;i<4;++i)toolButton(12+i*75,209,71,24,names[i],dixieTopic==i?C_GREEN:C_DIM);
 }
 static void toolLine(int y,const char* key,const char* value,uint16_t color=C_FG){
-  toolCanvas.setTextColor(C_WHITE,C_BG);toolCanvas.drawString(key,12,y,2);
-  toolCanvas.setTextColor(color,C_BG);toolCanvas.drawRightString(value,307,y,2);
+  const uint8_t font=tft.textWidth(key,2)+tft.textWidth(value,2)+12<=295?2:1;
+  toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString(key,12,y,font);
+  toolCanvas.setTextColor(color==C_FG?C_GREEN:color,C_BG);toolCanvas.drawRightString(value,307,y,font);
+  toolCanvas.drawFastHLine(12,y+18,296,0x032A);
 }
 static void toolNumber(int y,const char* key,uint32_t n,uint16_t color=C_FG){
   char b[20];snprintf(b,sizeof(b),"%lu",(unsigned long)n);toolLine(y,key,b,color);
@@ -1590,11 +1607,13 @@ static void toolNumber(int y,const char* key,uint32_t n,uint16_t color=C_FG){
 static uint8_t detailPages(uint8_t p){return p==3?4:p==4?3:p>=5&&p<=8?2:1;}
 static void detailFooter(){
   const uint8_t total=detailPages(toolPage);
-  toolCanvas.drawFastHLine(12,207,296,C_DIM);
-  toolButton(12,211,60,22,"PREV",detailPage?C_FG:C_DIM);
-  toolButton(248,211,60,22,"NEXT",detailPage+1<total?C_FG:C_DIM);
-  char b[32];snprintf(b,sizeof(b),"PAGE %u / %u",detailPage+1,total);
-  toolCanvas.setTextColor(terminalAccent(toolPage),C_BG);toolCanvas.drawCentreString(b,160,217,1);
+  toolCanvas.drawFastHLine(12,207,296,C_MAGENTA);
+  if(total>1){
+    toolCanvas.setTextColor(C_FG,C_BG);
+    toolCanvas.drawCentreString("<",42,213,2);
+    toolCanvas.drawCentreString(">",278,213,2);
+    for(uint8_t i=0;i<total;++i)toolCanvas.fillCircle(160-(total-1)*7+i*14,222,3,i==detailPage?C_GREEN:0x032A);
+  }
 }
 static void detailRows(){
   const auto rf=FGCore::rfView();
@@ -1740,8 +1759,10 @@ static bool standaloneUI(FGTouch::Action action){
       if(y<175)FGPlugins::nextHopInterval();else FGPlugins::cycleBrightness();
       detailDirty=true;
     }else if(toolPage>=3 && y>=209 && y<235){
-      if(x>=12 && x<72 && detailPage){--detailPage;detailDirty=true;}
-      else if(x>=248 && x<308 && detailPage+1<detailPages(toolPage)){++detailPage;detailDirty=true;}
+      const uint8_t total=detailPages(toolPage);
+      if(total>1&&((x>=12&&x<72)||(x>=248&&x<308))){
+        detailPage=(detailPage+total+(x<72?-1:1))%total;detailDirty=true;
+      }
     }else if(detailPage==0 && toolPage==3 && y>=45 && y<190 && x>=14 && x<311){
       spectrumChannel=(x-14)/27+1;paintedTool=255;
     }else if(detailPage==0 && toolPage==5 && y>=174 && y<205){toolSignalChannel=(toolSignalChannel+1)%12;paintedTool=255;
@@ -1765,16 +1786,16 @@ static bool standaloneUI(FGTouch::Action action){
   const uint32_t now=millis();
   if(viewSelector){
     if(paintedTool!=toolPage){
-      tft.fillScreen(C_BG);tft.drawRect(3,3,314,234,C_DIM);
+      tft.fillScreen(C_BG);tft.drawRect(3,3,314,234,C_FG);
       const uint16_t accent=terminalAccent(toolPage);
       tft.setTextColor(accent,C_BG);tft.drawString("SELECT VIEW",12,12,2);
       tft.setTextColor(C_FG,C_BG);tft.drawRightString("< BACK",310,12,2);
-      tft.drawFastHLine(8,35,304,accent);
+      tft.drawFastHLine(4,35,312,C_MAGENTA);
       for(uint8_t i=0;i<groupTabs(toolPage);++i){
         const int y=48+i*54;
         const bool selected=i==groupIndex(toolPage);
-        tft.fillRect(12,y,296,48,0x0862);tft.drawRect(12,y,296,48,selected?accent:C_DIM);
-        tft.setTextColor(selected?accent:C_WHITE,0x0862);
+        tft.fillRect(12,y,296,48,C_BG);tft.drawRect(12,y,296,48,selected?C_GREEN:C_FG);
+        tft.setTextColor(selected?C_GREEN:C_FG,C_BG);
         tft.drawCentreString(groupTabLabel(toolPage,i),160,y+16,2);
       }
       paintedTool=toolPage;
@@ -1787,11 +1808,10 @@ static bool standaloneUI(FGTouch::Action action){
   const bool full=paintedTool!=toolPage;paintedTool=toolPage;toolPaintAt=now;detailDirty=false;
   tft.setTextSize(1);tft.setTextDatum(TL_DATUM);
   if(full){
-    tft.fillScreen(C_BG);tft.drawRect(3,3,314,234,C_DIM);
-    const uint16_t accent=terminalAccent(toolPage),panel=0x0862;
+    tft.fillScreen(C_BG);tft.drawRect(3,3,314,234,C_FG);
+    const uint16_t accent=terminalAccent(toolPage),panel=C_BG;
     tft.fillRect(4,4,312,30,panel);
-    tft.fillRect(4,4,3,30,accent);
-    tft.setTextColor(accent,panel);
+    tft.setTextColor(C_FG,panel);
     if(toolPage==2)tft.drawString("SENSE/NET",12,12,2);
     else if(windowPage(toolPage)==15)tft.drawString("BLACK ICE",12,4,2);
     else if(toolPage==17)tft.drawString("DIXIE // ROM CONSTRUCT",12,4,2);
@@ -1806,9 +1826,7 @@ static bool standaloneUI(FGTouch::Action action){
       tft.setTextColor(accent,panel);tft.drawString(view,12,24,1);
     }else if(toolPage!=2)tft.drawString(tags[toolPage],12,24,1);
     tft.setTextColor(C_FG,panel);tft.drawRightString("< BACK",310,12,2);
-    tft.drawFastHLine(8,35,304,accent);
-    tft.drawFastHLine(3,3,18,accent);tft.drawFastVLine(3,3,12,accent);
-    tft.drawFastHLine(299,236,18,accent);tft.drawFastVLine(316,225,12,accent);
+    tft.drawFastHLine(4,35,312,C_MAGENTA);
   }
   // Prepare mutable page data once, not on every strip.
   if(toolPage==9&&!surveyFrozen){surveyCount=FGCore::copyAccessPoints(surveyAP,24,true);if(detailPage*4>=surveyCount)detailPage=0;}
@@ -1822,6 +1840,7 @@ static bool standaloneUI(FGTouch::Action action){
       const char* name=p==15?"BLACK ICE":terminalNames[p];
       senseNetSector(x,y,i,name,terminalAccent(p));
     }
+    senseNetCompanion(now);
     matrixFooter(now);
   }else if(detailPage && toolPage<=8){
     detailRows();
@@ -1942,7 +1961,7 @@ static bool standaloneUI(FGTouch::Action action){
   else if(toolPage==15){
     const auto rf=FGCore::rfView();const auto& node=nodeFrame;const auto sd=FGStorage::snapshot();
     if(detailPage==0){
-      toolCanvas.drawRect(10,41,145,77,C_DIM);toolCanvas.drawRect(161,41,149,77,C_DIM);
+      toolCanvas.drawRect(10,41,145,77,C_FG);toolCanvas.drawRect(161,41,149,77,C_FG);
       toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString("RF // LAST WINDOW",15,46,1);
       uint32_t rate[11]={},peak=1;for(int i=0;i<11;++i){const auto& c=rf.channel[i];if(c.dwellMs)rate[i]=(uint64_t)c.frames*1000/c.dwellMs;if(rate[i]>peak)peak=rate[i];}
       for(int i=0;i<11;++i){int h=(uint64_t)rate[i]*39/peak;if(h)toolCanvas.fillRect(15+i*12,103-h,8,h,rf.channel[i].disconnects>=20?C_AMBER:C_FG);toolCanvas.setTextColor(C_WHITE,C_BG);toolCanvas.drawString(String(i+1),15+i*12,106,1);}
@@ -1951,7 +1970,7 @@ static bool standaloneUI(FGTouch::Action action){
       snprintf(b,sizeof(b),"ICE ALERTS: %lu",(unsigned long)rf.alerts);toolCanvas.drawString(b,167,75,1);
       toolCanvas.setTextColor(owGps?C_GREEN:C_AMBER,C_BG);toolCanvas.drawString(owGps?"GPS: LOCKED":"GPS: NO FIX",167,89,1);
       toolCanvas.setTextColor(owNode?C_GREEN:C_AMBER,C_BG);if(node.scanOk&&node.dualBand){snprintf(b,sizeof(b),"C5: 2G %u / 5G %u",node.ap24,node.ap5);toolCanvas.drawString(b,167,103,1);}else toolCanvas.drawString(!node.enabled?"C5: OFF":node.verified?"C5: VERIFIED":owNode?"C5: LEGACY":"C5: SEARCHING",167,103,1);
-      toolCanvas.drawRect(10,122,300,65,C_DIM);toolCanvas.setTextColor(C_MAGENTA,C_BG);toolCanvas.drawString("SYSTEM // EVENT STREAM",15,126,1);
+      toolCanvas.drawRect(10,122,300,65,C_FG);toolCanvas.setTextColor(C_MAGENTA,C_BG);toolCanvas.drawString("SYSTEM // EVENT STREAM",15,126,1);
       for(uint8_t i=0;i<min((int)owCount,3);++i){const auto& e=owEvent(i);snprintf(b,sizeof(b),"%lus",(unsigned long)((now-e.at)/1000));toolCanvas.setTextColor(C_WHITE,C_BG);toolCanvas.drawString(b,15,140+i*14,1);toolCanvas.setTextColor(e.color,C_BG);toolCanvas.drawString(e.message,66,140+i*14,1);}
       toolCanvas.setTextColor(owFault||owLow?C_AMBER:C_FG,C_BG);toolCanvas.drawString(owFault?"DIXIE // Storage needs attention.":owLow?"DIXIE // Memory running low.":owCount&&owEvent(0).color==C_AMBER?"DIXIE // Check the event stream.":"DIXIE // Keeping an eye on the matrix.",12,194,1);
     }else if(detailPage==1){
@@ -1968,7 +1987,7 @@ static bool standaloneUI(FGTouch::Action action){
       toolLine(61,"GPS",owGps?"LOCKED":"NO FIX");toolLine(79,"SD",sd.fault?"FAULT":sd.present?"PRESENT":"NOT READY");
       toolNumber(97,"FREE HEAP (B)",ESP.getFreeHeap());toolNumber(115,"RF QUEUE DROPS",state.dropped);
       toolLine(133,"LOGGING","DISABLED",C_AMBER);toolLine(151,"C5 DATA",node.scanOk?"VALID":node.enabled?"WAITING":"OFF",node.scanOk?C_GREEN:C_AMBER);
-      toolCanvas.setTextColor(C_DIM,C_BG);toolCanvas.drawCentreString("C5 controls: MODS / RADIO",160,185,1);
+      toolCanvas.setTextColor(C_DIM,C_BG);toolCanvas.drawCentreString("C5 controls: SYS / RADIO",160,185,1);
     }
     // Stable destinations, not toggle labels. Highlight the selected tab.
     toolCanvas.fillRect(8,207,304,28,C_BG);
@@ -1977,7 +1996,7 @@ static bool standaloneUI(FGTouch::Action action){
       const int x=12+i*100;
       const bool active=detailPage==i;
       if(active)toolCanvas.fillRect(x,208,96,27,0x3220);
-      toolCanvas.drawRect(x,208,96,27,active?C_AMBER:C_DIM);
+      toolCanvas.drawRect(x,208,96,27,active?C_GREEN:C_FG);
       toolCanvas.setTextColor(active?C_AMBER:C_WHITE,active?0x3220:C_BG);
       toolCanvas.drawCentreString(owTabs[i],x+48,214,2);
     }
