@@ -36,4 +36,6 @@ New feedback is appended here. Do not drop or silently replace a pending item. F
 
 | 24 | Preserve cigarette continuity across Case poses, no cigarette while asleep, unlit low-energy states, clenched grit, aggressive angry smoke and damaged broken prop. | Build-time native prop rasterization with per-portrait anchors; sleep/upload absent, bored/sad/ICE unlit, awake/happy/left/right/lonely/curious/excited lit, grin/grit clenched, angry rapid rough smoke, broken cracked/glitch smoke. Existing alternate smoking portrait retains its cigarette. Fixed paper geometry protected from lip animation; only ember and smoke animate. GPS warning and post-ICE face use revised assets. Local native bitmap transform checks (16) and source mapping review passed. ESP32 build and on-device visual checks pending. |
 
+| 25 | V0.26 on-device Case mood validation. | PASS: operator reports moods good after deployment and serial `test moods` (2026-11-30). Specific live-run glance timing, GPS warnings, other UI tests and C5 runtime connectivity remain separately unverified. |
+
 Do not erase SD/NVS or regenerate existing local C5 keys during ordinary updates. No change is marked hardware-tested without a real test result. Group deployments where practical, but do not skip validation blockers.
