@@ -579,10 +579,13 @@ static void renderGridPanel(){
 
 // Case animation: pose selection and tiny pixel-space motion only.
 // The behavior engine remains the sole owner of mood and event timing.
+enum class CaseMood:uint8_t { Awake, Happy, Grin, Angry, Sleep, Bored, Sad, Lonely, Left, Right, Broken, Upload, Ice };
 struct CasePose {
   size_t art;
   int8_t nod=0,lean=0,tear=0,breath=0;
   uint8_t tearY=0,blink=0,mouth=0,expression=0,smoke=0;
+  CaseMood mood=CaseMood::Awake;
+  uint8_t effect=0;
 };
 static CasePose casePose(size_t mood,uint32_t age){
   CasePose p{};p.art=mood;
@@ -595,36 +598,103 @@ static CasePose casePose(size_t mood,uint32_t age){
     p.breath=(t>=800&&t<2300)||(t>=3900&&t<5300)?1:0;
   }else if(!strcmp(name,"happy")){
     const uint32_t t=age%2200;p.nod=t>=120&&t<460?-1:0;
-    p.breath=t>=140&&t<650?1:0;p.expression=1;
+    p.breath=t>=140&&t<650?1:0;p.expression=1;p.mood=CaseMood::Happy;
   }else if(!strcmp(name,"grin")){
     // Preserve the original red inverse/LED cadence.
-    p.nod=0;p.expression=1;p.mouth=1;
+    p.nod=0;p.expression=1;p.mouth=1;p.mood=CaseMood::Grin;
   }else if(!strcmp(name,"look_l")||!strcmp(name,"look_r")){
-    p.lean=age>=140&&age<540?(!strcmp(name,"look_l")?-1:1):0;
+    const bool left=!strcmp(name,"look_l");
+    p.mood=left?CaseMood::Left:CaseMood::Right;
+    p.lean=(age%2000)<1500?(left?-1:1):0;
   }else if(!strcmp(name,"sleep")){
     const uint32_t t=age%4000;
     p.nod=t>=1100&&t<2500?1:0;
-    p.breath=t>=650&&t<3000?1:0;p.blink=2;p.expression=3;
+    p.breath=t>=650&&t<3000?1:0;p.blink=2;p.expression=3;p.mood=CaseMood::Sleep;p.effect=(age/600)%4;
   }else if(!strcmp(name,"bored")){
     const uint32_t t=age%5300;p.nod=t>=1900&&t<2800?1:0;
-    p.breath=t>=1500&&t<3100?1:0;p.expression=3;
+    p.breath=t>=1500&&t<3100?1:0;p.expression=3;p.mood=CaseMood::Bored;
   }else if(!strcmp(name,"sad")){
     const uint32_t t=age%4300;p.nod=t>=700&&t<2500?1:0;
-    p.breath=t>=1000&&t<2900?1:0;p.expression=3;
+    p.breath=t>=1000&&t<2900?1:0;p.expression=3;p.mood=CaseMood::Sad;
   }else if(!strcmp(name,"lonely")){
     const uint32_t t=age%6100;p.lean=t>=1400&&t<2300?-1:t>=3800&&t<4600?1:0;
+    p.mood=CaseMood::Lonely;p.effect=(age/750)%4;
   }else if(!strcmp(name,"angry")){
-    const uint32_t t=age%2700;p.nod=t>=180&&t<430?-1:0;p.expression=2;
+    const uint32_t t=age%2700;p.nod=t>=180&&t<430?-1:0;p.expression=2;p.mood=CaseMood::Angry;
   }else if(!strcmp(name,"broken")){
+    p.mood=CaseMood::Broken;p.effect=(age/140)%8;
     const uint32_t t=age%3900;
     if(t>=900&&t<1060){p.tear=2;p.tearY=19;}
     else if(t>=1240&&t<1380){p.tear=-1;p.tearY=28;}
   }else if(!strncmp(name,"upload",6)){
+    p.mood=CaseMood::Upload;p.effect=(age/120)%16;
     p.tear=1;p.tearY=20+(age/180)%48;
   }else if(!strcmp(name,"ice")){
+    p.mood=CaseMood::Ice;p.effect=(age/180)%12;
     const uint32_t t=age%2400;if(t>=1000&&t<1150){p.tear=1;p.tearY=24;}
   }
   return p;
+}
+// Native pixel masks for the approved gruff portrait. Only replace the
+// interior eye/lip pixels; the silhouette, headset, cigarette and jacket
+// remain identical. Coordinates measured on the 103x96 bitmap.
+static bool caseExpressionPixel(bool on,int x,int y,const CasePose& p){
+  using M=CaseMood;
+  const bool left=x>=36&&x<=43&&y>=29&&y<=35;
+  const bool right=x>=49&&x<=60&&y>=27&&y<=34;
+  if(left||right){
+    const int u=x-(left?36:49),v=y-(left?29:27);
+    if(p.blink||p.mood==M::Sleep){
+      // Closed, slightly slanted lids. Keep the surrounding eye socket.
+      if(v>=1&&v<=4)on=(v==3+(left?(u>=5):(u<4))&&u>=1&&u<=(left?6:10));
+    }else if(p.mood==M::Happy||p.mood==M::Grin){
+      if(v>=1&&v<=4)on=(v==2+(u<2||u>(left?5:8))&&u>=1&&u<=(left?6:10));
+    }else if(p.mood==M::Angry){
+      if(v>=1&&v<=4)on=(v==1+(left?u/3:(10-u)/4)&&u>=1&&u<=(left?6:10));
+    }else if(p.mood==M::Bored||p.mood==M::Sad||p.mood==M::Lonely){
+      if(v>=1&&v<=4)on=(v==3&&u>=1&&u<=(left?6:10));
+      if(p.mood==M::Sad&&v==2&&((left&&u>=5)||(!left&&u<=3)))on=true;
+      if(p.mood==M::Lonely&&v==4&&u==(left?2:8))on=true;
+    }else if(p.mood==M::Left||p.mood==M::Right){
+      if(v>=1&&v<=4){
+        const int pupil=p.mood==M::Left?2:(left?5:8);
+        on=(v==3&&u>=1&&u<=(left?6:10)&&u!=pupil)||(v==2&&u==pupil);
+      }
+    }
+  }
+  // Shape the mouth in its existing dark cavity, not over the cigarette.
+  if(x>=45&&x<=58&&y>=51&&y<=57){
+    const int u=x-45;
+    if(p.mood==M::Happy||p.mood==M::Grin){
+      if(y>=52&&y<=55)on=(y==53+(u>2&&u<11)&&u>=1&&u<=12);
+      if(p.mood==M::Grin&&y==54&&u>=3&&u<=10)on=(u%3!=0);
+    }else if(p.mood==M::Angry){
+      if(y>=52&&y<=55)on=(y==53&&u>=1&&u<=12);
+    }else if(p.mood==M::Sad||p.mood==M::Lonely){
+      if(y>=52&&y<=55)on=(y==54-(u>2&&u<11)&&u>=1&&u<=12);
+    }else if(p.mood==M::Bored||p.mood==M::Sleep){
+      if(y>=52&&y<=55)on=(y==54&&u>=3&&u<=10);
+    }
+    if(p.mouth&&y==55&&u>=4&&u<=10)on=false;
+    if(p.mouth&&y==56&&u>=4&&u<=10)on=true;
+  }
+  return on;
+}
+static bool caseEffectPixel(bool on,int x,int y,const CasePose& p){
+  using M=CaseMood;
+  // Small monochrome status motifs in clear upper/side margins.
+  if(p.mood==M::Sleep && p.effect){
+    const int xx=89,yy=4+(3-p.effect)*4;
+    const int u=x-xx,v=y-yy;
+    if(u>=0&&u<5&&v>=0&&v<5&&(v==0||v==4||u==4-v))on=true;
+  }
+  if(p.mood==M::Upload&&y==10+p.effect*4&&x>=3&&x<=99&&x%3==0)on=true;
+  if(p.mood==M::Broken&&p.effect==3&&y>=35&&y<=36&&x>=12&&x<90)on=(x%7<2);
+  if(p.mood==M::Ice&&p.effect<4&&x>=87&&x<=97&&y>=5&&y<=15){
+    const int dx=x-92,dy=y-10;
+    if(dx==0||dy==0||dx==dy||dx==-dy)on=true;
+  }
+  return on;
 }
 static void renderCase(bool inverse,const char* dialogue){
   constexpr int w=103,h=96,rowBytes=(w+7)/8;
@@ -650,7 +720,7 @@ static void renderCase(bool inverse,const char* dialogue){
   const bool force=!valid||displayedFace==SIZE_MAX;
   const bool paletteChanged=displayedGrinInverse!=inverse;
   if(!force&&!paletteChanged&&displayedFace==mood&&last.art==p.art&&
-     last.nod==p.nod&&last.lean==p.lean&&last.tear==p.tear&&last.tearY==p.tearY&&last.breath==p.breath&&last.blink==p.blink&&last.mouth==p.mouth&&last.expression==p.expression&&last.smoke==p.smoke)return;
+     last.nod==p.nod&&last.lean==p.lean&&last.tear==p.tear&&last.tearY==p.tearY&&last.breath==p.breath&&last.blink==p.blink&&last.mouth==p.mouth&&last.expression==p.expression&&last.smoke==p.smoke&&last.mood==p.mood&&last.effect==p.effect)return;
   // Use the same character identity in every mood; legacy names drive expressions.
   const NeuromancerArt& art=GRID_CASE;
   const int offsetX=(w-art.w)/2,offsetY=(h-art.h)/2;
@@ -672,13 +742,13 @@ static void renderCase(bool inverse,const char* dialogue){
       // Local feature edits on the native Case bitmap. Keep hair, jaw and
       // clothing fixed; only the eye and lip regions change with expression.
       int sampleY=sy;
-      const bool leftEye=sx>=28&&sx<=36&&sy>=29&&sy<=36;
-      const bool rightEye=sx>=49&&sx<=60&&sy>=25&&sy<=32;
+      const bool leftEye=sx>=36&&sx<=43&&sy>=29&&sy<=35;
+      const bool rightEye=sx>=49&&sx<=60&&sy>=27&&sy<=34;
       if(leftEye||rightEye){
-        const int eyeCenter=leftEye?32:28;
+        const int eyeCenter=leftEye?32:30;
         if(p.blink)sampleY=eyeCenter+(sy-eyeCenter)*2;
         else if(p.expression==3)sampleY=sy+(sy<eyeCenter?-1:0);
-        else if(p.expression==2)sampleY=sy+(sx<(leftEye?32:54)?1:0);
+        else if(p.expression==2)sampleY=sy+(sx<(leftEye?39:54)?1:0);
         if(p.blink||p.expression==2||p.expression==3)sampleY=constrain(sampleY,eyeCenter-4,eyeCenter+4);
       }
       if(sx>=40&&sx<=56&&sy>=46&&sy<=58){
@@ -688,15 +758,17 @@ static void renderCase(bool inverse,const char* dialogue){
       }
       // A restrained drifting smoke loop, independent of head movement.
       // Restrict the shift to the negative space left of the face.
-      if(sx>=3&&sx<19&&sy>=23&&sy<63){
+      if(sx>=2&&sx<23&&sy>=5&&sy<63){
         const int drift=p.smoke==1?1:p.smoke==3?-1:0;
-        sx=constrain(sx+drift,3,18);
+        sx=constrain(sx+drift,2,22);
       }
       bool on=false;
       if(sx>=0&&sx<art.w&&sampleY>=0&&sampleY<art.h){
         const uint32_t pos=(uint32_t)sampleY*art.w+sx;
         on=(pgm_read_byte(art.data+(pos>>3))&(0x80>>(pos&7)))!=0;
       }
+      on=caseExpressionPixel(on,sx,sy,p);
+      on=caseEffectPixel(on,x,y,p);
       if(on)packed[x>>3]|=(uint8_t)(0x80>>(x&7));
       pixels[x]=inverse&&x>=offsetX&&x<offsetX+art.w&&y>=offsetY&&y<offsetY+art.h?(on?C_BG:C_RED):(on?C_FG:C_BG);
     }
@@ -1598,7 +1670,7 @@ static void toolLine(int y,const char* key,const char* value,uint16_t color=C_FG
   const uint8_t font=tft.textWidth(key,2)+tft.textWidth(value,2)+12<=295?2:1;
   toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString(key,12,y,font);
   toolCanvas.setTextColor(color==C_FG?C_GREEN:color,C_BG);toolCanvas.drawRightString(value,307,y,font);
-  toolCanvas.drawFastHLine(12,y+18,296,0x032A);
+  toolCanvas.drawFastHLine(12,y+16,296,0x032A);
 }
 static void toolNumber(int y,const char* key,uint32_t n,uint16_t color=C_FG){
   char b[20];snprintf(b,sizeof(b),"%lu",(unsigned long)n);toolLine(y,key,b,color);
