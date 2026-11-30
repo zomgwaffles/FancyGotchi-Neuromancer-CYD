@@ -287,7 +287,6 @@ static void renderFrame() {
   }
   drawUptime(true);
   drawLayoutText(LT_operator_title);
-  tft.setTextColor(C_FG,C_BG);tft.drawString("SESSION:",10,185,1);
   displayedGridPage=255;displayedGpsState=-1;displayedC5State=-1;
 }
 
