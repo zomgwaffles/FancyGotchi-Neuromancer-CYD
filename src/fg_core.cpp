@@ -31,7 +31,7 @@ struct RadioEvent {
   bool openNetwork;
   char ssid[33];
 };
-struct DeviceRecord { uint32_t runEpoch; uint32_t lastSeen; uint8_t mac[6]; int8_t rssi; uint8_t channel; char ssid[33]; };
+struct DeviceRecord { uint32_t runEpoch; uint32_t locationEpoch; uint32_t lastSeen; uint8_t mac[6]; int8_t rssi; uint8_t channel; char ssid[33]; };
 struct StationRecord { uint32_t lastSeen; uint8_t mac[6]; int8_t rssi; uint8_t channel; };
 static_assert(sizeof(StationRecord)==12,"Station cache must stay compact");
 static void updateSSID(DeviceRecord& d,const char* ssid){if(ssid&&ssid[0]){strncpy(d.ssid,ssid,32);d.ssid[32]=0;}}
@@ -208,13 +208,14 @@ uint16_t countActive(Record* list, size_t count, uint32_t now) {
 } // namespace
 
 namespace FGCore {
-size_t copyAccessPoints(FGAccessPoint* out, size_t capacity, bool activeOnly) {
+size_t copyAccessPoints(FGAccessPoint* out, size_t capacity, bool activeOnly, bool locationOnly) {
   if (!out || capacity == 0) return 0;
   // Insert candidates in descending signal strength; predictable work for <=128 APs.
   size_t filled = 0;
   const uint32_t now = millis();
   for (size_t i = 0; i < apCount; ++i) {
     const DeviceRecord& ap = aps[i];
+    if(locationOnly && (!(gpsEpoch.load()&1U)||ap.locationEpoch!=gpsEpoch.load()))continue;
     const uint32_t age = (uint32_t)(now - ap.lastSeen);
     const bool active = age <= ACTIVE_MS;
     if (activeOnly && !active) continue;
@@ -240,13 +241,8 @@ void setGpsLoggingAllowed(bool allowed){
   const uint32_t old=gpsEpoch.load();
   if(bool(old&1U)==allowed)return;
   gpsEpoch.store(old+1);
-  if(events)xQueueReset(events);
+  // Only location-dependent packet samples are invalidated. Keep live inventory and AP queue.
   if(samples)xQueueReset(samples);
-  if(discoveredAPs)xQueueReset(discoveredAPs);
-  // Remove stale pre-loss observations before logging can resume.
-  apCount=0;stationCount=0;stats.activeAPs=0;stats.uniqueAPs=0;
-  stats.activeStations=0;stats.uniqueStations=0;stats.strongestRSSI=-100;
-  stats.strongestSSID[0]=0;stats.strongestChannel=0;
 }
 bool peekDiscoveredAP(FGAccessPoint& out) {
   return discoveredAPs && xQueuePeek(discoveredAPs, &out, 0) == pdTRUE;
@@ -304,7 +300,7 @@ void tick() {
   RadioEvent e;
   // Bounded loop keeps display responsive even if queue fills.
   for (int i=0; i<192 && xQueueReceive(events, &e, 0) == pdTRUE; ++i) {
-    if(e.gpsEpoch!=gpsEpoch.load())continue;
+
     ++stats.frames;
     if(!radioHopPaused && e.channel>=1 && e.channel<=11){
       auto& c=rf.channel[e.channel-1];++c.frames;c.rssiSum+=e.rssi;
@@ -323,13 +319,14 @@ void tick() {
         memcpy(seen.bssid, e.mac, 6);
         strncpy(seen.ssid, e.ssid, 32);
         seen.rssi=e.rssi; seen.channel=e.channel; seen.openNetwork=e.openNetwork;
-        if ((e.gpsEpoch&1U) && (!discoveredAPs || xQueueSend(discoveredAPs, &seen, 0)!=pdTRUE))
+        if (!discoveredAPs || xQueueSend(discoveredAPs, &seen, 0)!=pdTRUE)
           ++persistenceDrops;
       }
       if(validMac(e.mac)){
         const uint32_t epoch=FGRunIntel::epoch();
-        if(epoch)for(size_t j=0;j<apCount;++j)if(!memcmp(aps[j].mac,e.mac,6)){
-          if(aps[j].runEpoch!=epoch && FGRunIntel::observeWiFi(e.mac))aps[j].runEpoch=epoch;
+        for(size_t j=0;j<apCount;++j)if(!memcmp(aps[j].mac,e.mac,6)){
+          aps[j].locationEpoch=e.gpsEpoch;
+          if(epoch && aps[j].runEpoch!=epoch && FGRunIntel::observeWiFi(e.mac))aps[j].runEpoch=epoch;
           break;
         }
       }
