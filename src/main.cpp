@@ -595,6 +595,11 @@ struct CasePose {
   CaseMood mood=CaseMood::Awake;
   uint8_t effect=0,lens=0;
 };
+// RUN startup (legacy "grin") must show the illustrated clenched teeth
+// through both normal and inverted flash phases, not the neutral bitmap.
+static bool caseUsesGrit(CaseMood mood){
+  return mood==CaseMood::Grin||mood==CaseMood::Grit||mood==CaseMood::Angry||mood==CaseMood::Excited;
+}
 static CasePose casePose(size_t mood,uint32_t age){
   CasePose p{};p.art=mood;
   const char* name=caseFaceName(mood);
@@ -609,7 +614,7 @@ static CasePose casePose(size_t mood,uint32_t age){
     p.breath=t>=140&&t<650?1:0;p.expression=1;p.mood=CaseMood::Happy;
   }else if(!strcmp(name,"grin")){
     // Preserve the original red inverse/LED cadence.
-    p.nod=0;p.expression=1;p.mouth=1;p.mood=CaseMood::Grin;
+    p.nod=0;p.expression=1;p.mood=CaseMood::Grin;
   }else if(!strcmp(name,"look_l")||!strcmp(name,"look_r")){
     const bool left=!strcmp(name,"look_l");
     p.mood=left?CaseMood::Left:CaseMood::Right;
@@ -655,7 +660,7 @@ static CasePose casePose(size_t mood,uint32_t age){
 // hair, collar and lenses; only the lens interior and mouth are animated.
 static bool caseExpressionPixel(bool on,int x,int y,const CasePose& p){
   using M=CaseMood;
-  const bool tension=p.mood==M::Grit||p.mood==M::Angry||p.mood==M::Excited;
+  const bool tension=caseUsesGrit(p.mood);
   // Stay inside the sloped visor interior, clear of its frame.
   // Both native poses use a sloped lens. Grit art is five pixels left
   // of the neutral portrait, so normalize its feature coordinates.
@@ -686,7 +691,7 @@ static bool caseExpressionPixel(bool on,int x,int y,const CasePose& p){
     }
     if(p.mouth&&y==58&&u>=3&&u<=7)on=false;
   }
-  if(tension&&p.mouth&&gx>=46&&gx<=55&&y==58)on=false;
+  if(tension&&p.mood!=M::Grin&&p.mouth&&gx>=46&&gx<=55&&y==58)on=false;
   return on;
 }
 static bool caseEffectPixel(bool on,int x,int y,const CasePose& p){
@@ -731,13 +736,13 @@ static void renderCase(bool inverse,const char* dialogue){
     speechAt=now;speechMs=min(4800UL,900UL+strlen(previousLine)*65UL);
   }
   const uint32_t speechAge=now-speechAt;
-  if(p.blink!=2&&speechAge<speechMs&&((speechAge/140)%5==1||(speechAge/140)%5==3))p.mouth=1;
+  if(p.mood!=CaseMood::Grin&&p.blink!=2&&speechAge<speechMs&&((speechAge/140)%5==1||(speechAge/140)%5==3))p.mouth=1;
   const bool force=!valid||displayedFace==SIZE_MAX;
   const bool paletteChanged=displayedGrinInverse!=inverse;
   if(!force&&!paletteChanged&&displayedFace==mood&&last.art==p.art&&
      last.nod==p.nod&&last.lean==p.lean&&last.tear==p.tear&&last.tearY==p.tearY&&last.breath==p.breath&&last.blink==p.blink&&last.mouth==p.mouth&&last.expression==p.expression&&last.smoke==p.smoke&&last.mood==p.mood&&last.effect==p.effect&&last.lens==p.lens)return;
   // One unified goggles-down set, independent of whether a run is active.
-  const bool tension=p.mood==CaseMood::Grit||p.mood==CaseMood::Angry||p.mood==CaseMood::Excited;
+  const bool tension=caseUsesGrit(p.mood);
   const NeuromancerArt& art=tension?GRID_CASE_GRIT:GRID_CASE;
   const int offsetX=(w-art.w)/2,offsetY=(h-art.h)/2;
   // Compose complete scanlines, then transfer only changed lines; there is
