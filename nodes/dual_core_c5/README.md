@@ -1,3 +1,18 @@
+# DUAL CORE — current V0.26 setup (V0.25 C5 companion)
+Read [PROJECT_HANDOFF.md](../../PROJECT_HANDOFF.md) for the current project baseline.
+
+## Current operating instructions
+- C5 automatic monitoring defaults ON and is saved. On GRID RUNNER, tap the RF panel gear, select RADIO under SYS // CONFIG, and verify the C5 tile is enabled (green). Return to data pages and cycle to DUAL CORE for status and transfer counters. No dedicated SENSE/NET DUAL CORE launcher tile or START LINK action exists in the current interface.
+- Keep WEB off and radio available; monitoring pauses when the core is offline or web is active, then resumes automatically. C5 scans independently even if CYD monitoring is off.
+- Use the matching companion firmware and existing matching local key headers. Only generate a key if missing, following the existing key setup instructions; never independently regenerate one node's key. Never commit or share key files or binaries containing them.
+- Latest hardware status (2026-11-30): C5 firmware upload previously succeeded; actual connection and AP transfer not validated. User reports powered C5 not connecting. CYD c5 survey shows all zero counters including completed=0, errors=0, fresh=0. Need full [DUAL] status line and C5 serial boot/scan output. Do not assume a successful link or collection.
+- C5 IDE settings from successful prior upload: ESP32C5 Dev Module, Arduino ESP32 3.3.12, NimBLE-Arduino 2.6.0, 16MB flash, Huge APP 3MB, USB CDC enabled, PSRAM off, serial 115200. C5 COM port varies.
+- CYD serial diagnostic: c5 survey at 115200 on COM38. Check status, receiver, verified, key, survey sequence, band counts, transfer completion/errors. A fresh survey is not equivalent to persistent GPS-linked collection.
+- Current AP records are volatile snapshots only, not included in CYD persistent totals or exports. V0.27 integration follows successful transfer and timing validation.
+
+## Historical implementation notes
+The following sections describe older releases; use the current operating instructions above for navigation.
+
 # DUAL CORE V0.23 — aggregate telemetry
 On Windows from the repository root run `powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\New-DualCoreKey.ps1`. This creates matching ignored local headers; never commit/share these or firmware binaries containing the key. Reuse the same headers for rebuilds.
 Install Arduino-ESP32 3.3.x and NimBLE-Arduino 2.6.0 in Arduino IDE; open dual_core_c5.ino in its existing folder (with both headers). Select ESP32C5 Dev Module and the board's documented USB/flash settings. Attach antenna. Upload both the C5 and CYD builds; open NETRUNNER > DUAL CORE > START LINK.
