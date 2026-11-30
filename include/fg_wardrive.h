@@ -5,6 +5,7 @@ namespace FGWardrive {
 struct Status {
  bool simulated=false;
  bool validFix=false; // never true for simulated data
+ bool decisionPending=false; // stopped run awaiting CSV save/discard
  bool logging=false; // session remains open during HOLD
  bool suspended=false;
  bool gpsFault=false; // sustained GPS loss during active run
@@ -32,5 +33,6 @@ void setStandaloneTools(bool enabled);
 void notifyWebBlocked();
 void toggleSimulation();
 void toggleRealSession(); // start/stop; GPS fix required for CSV rows
+bool finishRun(bool save);
 Status status();
 }
