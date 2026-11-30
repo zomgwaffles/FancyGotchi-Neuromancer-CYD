@@ -1322,7 +1322,7 @@ static void uiTestCommand(const char* cmd){
     if(FGWardrive::status().logging){Serial.println("[TOUCH] End run before recalibrating");return;}
     touchCalibrationRequested=true;Serial.println("[TOUCH] Calibration requested; follow on-screen targets");return;
   }
-  if(!strcmp(cmd,"test help")){Serial.println("test moods | mood <name> | dialogue | incursion | incursions | molly | dixie | wintermute | neuromancer | ice | dissolve | blackice | storage | green | red | blue | gpio17 | all | stop");return;}
+  if(!strcmp(cmd,"test help")){Serial.println("test moods | mood <name> | dialogue | incursion | incursions | molly | dixie | wintermute | neuromancer | ice | dissolve | blackice | storage | green | red | redraw | blue | gpio17 | all | stop");return;}
   if(!strcmp(cmd,"test stop")){redTestUntil=0;handshakeLedUntil=0;if(blueLedUntil){digitalWrite(CYD_LED_BLUE,HIGH);blueLedUntil=0;}stopUiTest();updateRedLED(millis());return;}
   if(strncmp(cmd,"test ",5))return;
   if(FGWardrive::status().logging || FGPlugins::inSettings() || FGKeyboard::active() || FGIntrusion::active() || testSteps){
@@ -1337,6 +1337,18 @@ static void uiTestCommand(const char* cmd){
       blueLedUntil=millis()+3000UL;digitalWrite(CYD_LED_BLUE,LOW);
       Serial.println("[LED TEST] GPIO17 ON");
     }
+    return;
+  }
+  if(!strcmp(name,"redraw")){
+    // Idle-only bench diagnostic: bypass mood, plugin and timed LED controller.
+    digitalWrite(CYD_LED_GREEN,HIGH);digitalWrite(CYD_LED_BLUE,HIGH);
+    pinMode(CYD_LED_RED,OUTPUT);
+    digitalWrite(CYD_LED_RED,LOW);
+    Serial.printf("[LED RAW] GPIO4 LOW read=%d; observe for 3 seconds\n",digitalRead(CYD_LED_RED));
+    delay(3000);
+    digitalWrite(CYD_LED_RED,HIGH);
+    Serial.printf("[LED RAW] GPIO4 HIGH read=%d; test complete\n",digitalRead(CYD_LED_RED));
+    redTestUntil=0;handshakeLedUntil=0;blueLedUntil=0;
     return;
   }
   if(!strcmp(name,"red")){
