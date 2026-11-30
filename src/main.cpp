@@ -168,6 +168,8 @@ static bool lastWebActive = false;
 static char lastSettingsName[21] = {};
 static char lastSettingsOperator[21] = {};
 static uint32_t handshakeLedUntil = 0;
+static uint32_t uploadLedAt=0;
+static bool uploadLedActive=false;
 static uint32_t redTestUntil = 0;
 static uint32_t blueLedUntil = 0;
 static uint32_t iceBlinkAt=0;
@@ -557,11 +559,19 @@ static void renderGridPanel(){
       panelNum(2,"4WAY",hs.complete,C_AMBER);panelNum(3,"SAVED",sd.saved);break;
     case 3:{
       const bool fix=FGGps::hasFreshFix();
-      panelRow(0,"FIX",run.gpsFault?"STALE":run.suspended?"REACQUIRING":fix?"LOCKED":"NO FIX",run.gpsFault?C_RED:run.suspended?C_AMBER:fix?C_GREEN:C_AMBER);panelNum(1,"SAT",gps.satellites);
+      const bool uart=FGGps::receiving();
+      const bool stale=gps.lastRmcMs && millis()-gps.lastRmcMs>=30000UL;
+      const bool gsv=gps.lastGsvMs && millis()-gps.lastGsvMs<=15000UL;
+      const char* lock=!uart?"OFFLINE":run.gpsFault?"STALE":run.suspended?"REACQUIRING":fix?"LOCKED":stale?"STALE":gps.lastRmcMs?"REACQUIRING":"ACQUIRING";
+      panelRow(0,"FIX",lock,(!uart||run.gpsFault||(!fix&&stale))?C_RED:(fix&&!run.suspended)?C_GREEN:C_AMBER);
+      if(gsv)snprintf(b,sizeof(b),"%u / %u",fix?gps.satellites:0,gps.satellitesInView);
+      else snprintf(b,sizeof(b),"%u / --",fix?gps.satellites:0);
+      panelRow(1,"SAT USED/VIEW",b);
       snprintf(b,sizeof(b),"%.6f",gps.latitude);panelRow(2,"LAT",fix?b:"--");
       snprintf(b,sizeof(b),"%.6f",gps.longitude);panelRow(3,"LON",fix?b:"--");
       snprintf(b,sizeof(b),"%.1f km/h",gps.speedKph);panelRow(4,"SPEED",fix?b:"--");
-      snprintf(b,sizeof(b),"%.1f m",gps.altitudeM);panelRow(5,"ALT",fix&&gps.altitudeValid&&millis()-gps.lastGgaMs<=5000?b:"--");
+      if(gsv&&gps.strongestCn0)snprintf(b,sizeof(b),"%u dB-Hz",gps.strongestCn0);else snprintf(b,sizeof(b),"--");
+      panelRow(5,"PEAK SIGNAL",b,gsv&&gps.strongestCn0>=30?C_GREEN:C_AMBER);
       panelRow(6,"UART",FGGps::receiving()?"ONLINE":"OFFLINE");break;}
     case 4:
       panelNum(0,"CHANNEL",state.channel);panelNum(1,"STATIONS",state.activeStations);
@@ -1049,8 +1059,12 @@ static void pollCore() {
     previousHandshakeComplete = completed;
     // LED fires when the saved-completion event is consumed below, not from counters.
   }
+  if(FGUpload::takeAccepted()){uploadLedAt=now;uploadLedActive=FGPlugins::ledEnabled();}
+  const uint32_t uploadAge=now-uploadLedAt;
+  if(uploadAge>=540UL||!FGPlugins::ledEnabled())uploadLedActive=false;
   const bool captureFlash = FGPlugins::ledEnabled() &&
-      handshakeLedUntil && (int32_t)(handshakeLedUntil - now) > 0;
+      ((handshakeLedUntil && (int32_t)(handshakeLedUntil - now) > 0) ||
+       (uploadLedActive&&(uploadAge<180UL||(uploadAge>=360UL&&uploadAge<540UL))));
   digitalWrite(CYD_LED_GREEN, captureFlash ? LOW : HIGH);
   // Red LED tracks the same inverse phase as the portrait; never remains latched on.
   updateRedLED(now);
