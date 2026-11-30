@@ -23,4 +23,6 @@ New feedback is appended here. Do not drop or silently replace a pending item. F
 
 | 17 | Case wears matrix goggles and trode headset; Wintermute uses a human-seeming Finn-like avatar, rather than a monstrous figure. Keep the other three portraits unchanged. | Implemented updated native bitmaps and retuned facial/smoke regions. Bitmap length checks passed; CYD build and visual validation pending. |
 
+| 18 | Approved final character roster: Case with goggles/trodes, Molly with integrated chrome eye inserts, Dixie as ROM construct, Wintermute as bald androgynous polygonal AI, Neuromancer with ocean-like background. | All five approved portraits imported into flash at native dimensions. Wintermute uses ordered dithering to retain faceted shading. Eye, mouth, smoke, lens and synthetic eye effects retuned. Asset lengths and source wiring checked. CYD compile/physical animation test pending; C5 runtime validation remains open. |
+
 Do not erase SD/NVS or regenerate existing local C5 keys during ordinary updates. No change is marked hardware-tested without a real test result. Group deployments where practical, but do not skip validation blockers.
