@@ -1928,7 +1928,7 @@ static bool standaloneUI(FGTouch::Action action){
     closeToolShell();Serial.println("[MODE] GRID RUNNER");
   }else if(point && action==FGTouch::Action::Tap){
     if(toolPage==10 && deleteCsvName[0]){
-      if(y>=174&&y<205&&x>=12&&x<308){
+      if(y>=174&&y<204&&((x>=12&&x<156)||(x>=164&&x<308))){
         if(x>=164){fileNotice=FGFiles::removeCsv(deleteCsvName)?"CSV DELETED":"DELETE FAILED / BLOCKED";fileOffset=0;}
         deleteCsvName[0]=0;detailDirty=true;
       }else if(y<38&&x>=244){deleteCsvName[0]=0;detailDirty=true;}
@@ -1975,7 +1975,7 @@ static bool standaloneUI(FGTouch::Action action){
       detailDirty=true;
     }else if(toolPage==17 && y>=209 && y<233 && x>=12 && x<308){
       dixieTopic=(x-12)/75;detailDirty=true;
-    }else if(toolPage==10 && y>=43 && y<167 && x>=240 && x<308){
+    }else if(toolPage==10 && y>=43 && y<167 && (y-43)%31<24 && x>=240 && x<308){
       FGFiles::Entry f;
       if(FGFiles::at(fileOffset+(y-43)/31,f)&&FGFiles::isCsv(f.name)){
         snprintf(deleteCsvName,sizeof(deleteCsvName),"%s",f.name);fileNotice=nullptr;detailDirty=true;
