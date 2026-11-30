@@ -117,7 +117,7 @@ constexpr uint32_t FRAME_MS = 70;
 constexpr uint32_t WARNING_MS = 1200;
 constexpr int WINDOW_X=36, WINDOW_Y=32, WINDOW_W=248, WINDOW_H=176;
 constexpr uint8_t FRAME_COUNT = 4;
-constexpr uint32_t INTRUSION_HOLD_MS = 12000;
+constexpr uint32_t INTRUSION_HOLD_MS = 3000;
 constexpr uint32_t ICE_HOLD_MS = 500; // Short success reveal; dissolve follows
 
 void schedule(uint32_t now) { nextAt = now + 120000UL + (esp_random() % 480001UL); }
