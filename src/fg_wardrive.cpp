@@ -61,9 +61,9 @@ void loadLifetime(){
   lifetimeBaseMs=st.lifetimeElapsedMs;
 }
 void updateRun(uint32_t now,bool checkpoint){
+  st.newAPs=FGAPDB::status().newThisBoot-runAPBase;
   if(st.suspended)return;
   st.elapsedMs=(uint32_t)(now-started);
-  st.newAPs=FGAPDB::status().newThisBoot-runAPBase;
   st.fourWayCaptures=FGHandshake::status().complete-runCaptureBase;
   st.lifetimeElapsedMs=lifetimeBaseMs+st.elapsedMs;
   if(checkpoint && (uint32_t)(now-lastLifetimeCheckpoint)>=CHECKPOINT_MS){saveLifetime();lastLifetimeCheckpoint=now;}
@@ -266,8 +266,9 @@ void tick(const FGSnapshot& radio){
   }
   if(fresh){st.latitude=gps.latitude;st.longitude=gps.longitude;}
   else {st.latitude=0;st.longitude=0;}
-  if(!st.logging || st.suspended || !st.gpsLoggingAllowed)return;
+  if(!st.logging)return;
   updateRun(millis(),true);
+  if(st.suspended || !st.gpsLoggingAllowed)return;
   if(!fresh)return; // Logging pauses on loss of fix: NEVER write stale GPS.
   uint32_t now=millis();
   if(lastRealWrite && (uint32_t)(now-lastRealWrite)<LOG_INTERVAL_MS)return;
