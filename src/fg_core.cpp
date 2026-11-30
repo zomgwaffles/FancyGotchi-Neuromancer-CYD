@@ -1,4 +1,5 @@
 #include "fg_core.h"
+#include "fg_dualcore.h"
 #include "fg_runintel.h"
 #include <WiFi.h>
 #include <esp_wifi.h>
@@ -353,6 +354,21 @@ void tick() {
   }
   if ((uint32_t)(now - lastWindow) >= 1000) {
     stats.activeAPs = countActive(aps, apCount, now);
+    // Union the local live cache with the current authenticated remote survey.
+    // Do not overwrite local observation timing or feed remote records into CSV.
+    const auto remote=FGDualCore::surveyStatus();
+    uint16_t extra=0;bool coherent=true;
+    if(remote.fresh && remote.ageMs<=ACTIVE_MS){
+      for(uint16_t i=0;i<remote.count;++i){
+        DualAP ap{};
+        if(!FGDualCore::surveyRecord(remote.epoch,remote.seq,i,ap)){coherent=false;break;}
+        bool local=false;
+        for(size_t j=0;j<apCount;++j)
+          if(uint32_t(now-aps[j].lastSeen)<=ACTIVE_MS&&!memcmp(aps[j].mac,ap.bssid,6)){local=true;break;}
+        if(!local)++extra;
+      }
+      if(coherent)stats.activeAPs+=extra;
+    }
     stats.uniqueAPs = apCount; // Current cache entries (max 128), NOT session-wide unique BSSIDs.
     stats.activeStations = countActive(stations, stationCount, now);
     stats.uniqueStations = stationCount;
