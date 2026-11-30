@@ -672,25 +672,25 @@ static void renderCase(bool inverse,const char* dialogue){
       // Local feature edits on the native Case bitmap. Keep hair, jaw and
       // clothing fixed; only the eye and lip regions change with expression.
       int sampleY=sy;
-      const bool leftEye=sx>=30&&sx<=39&&sy>=36&&sy<=43;
-      const bool rightEye=sx>=52&&sx<=65&&sy>=26&&sy<=35;
+      const bool leftEye=sx>=28&&sx<=36&&sy>=29&&sy<=36;
+      const bool rightEye=sx>=49&&sx<=60&&sy>=25&&sy<=32;
       if(leftEye||rightEye){
-        const int eyeCenter=leftEye?39:30;
+        const int eyeCenter=leftEye?32:28;
         if(p.blink)sampleY=eyeCenter+(sy-eyeCenter)*2;
         else if(p.expression==3)sampleY=sy+(sy<eyeCenter?-1:0);
-        else if(p.expression==2)sampleY=sy+(sx<(leftEye?38:59)?1:0);
+        else if(p.expression==2)sampleY=sy+(sx<(leftEye?32:54)?1:0);
         if(p.blink||p.expression==2||p.expression==3)sampleY=constrain(sampleY,eyeCenter-4,eyeCenter+4);
       }
-      if(sx>=41&&sx<=56&&sy>=47&&sy<=58){
+      if(sx>=40&&sx<=56&&sy>=46&&sy<=58){
         if(p.mouth&&sy>=51&&sy<=56)sampleY=sy==51?50:sy-1;
         if(p.expression==1&&(sx<=43||sx>=54))sampleY=min(58,sampleY+1);
         if(p.expression==3&&(sx<=43||sx>=54))sampleY=max(47,sampleY-1);
       }
       // A restrained drifting smoke loop, independent of head movement.
       // Restrict the shift to the negative space left of the face.
-      if(sx>=2&&sx<16&&sy>=5&&sy<59){
+      if(sx>=3&&sx<19&&sy>=23&&sy<63){
         const int drift=p.smoke==1?1:p.smoke==3?-1:0;
-        sx=constrain(sx+drift,2,15);
+        sx=constrain(sx+drift,3,18);
       }
       bool on=false;
       if(sx>=0&&sx<art.w&&sampleY>=0&&sampleY<art.h){
@@ -1471,7 +1471,7 @@ static void drawDixieBitmap(int x,int y,int size,uint32_t phase,uint16_t color){
       bool on=false;
       if(i<size){
         int ax=i*GRID_DIXIE.w/size,sy=ay;
-        if(phase%4==1&&ax>=25&&ax<=42&&ay>=33&&ay<=42)sy=max(0,ay-1);
+        if(phase%4==1&&ax>=25&&ax<=36&&ay>=36&&ay<=43)sy=max(0,ay-1);
         if(phase%7==3&&ay>=22&&ay<=24)ax=min((int)GRID_DIXIE.w-1,ax+2);
         const uint32_t bit=(uint32_t)sy*GRID_DIXIE.w+ax;
         on=(pgm_read_byte(GRID_DIXIE.data+(bit>>3))&(0x80>>(bit&7)))!=0;
