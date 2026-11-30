@@ -9,6 +9,7 @@ static uint8_t assigned=0;
 static uint32_t leaseAt=0;
 static uint16_t lastAssignment=0,ackSeq=0,ackCount=0;
 static bool leaseSeen=false,ackSeen=false;
+static uint32_t ackRx=0;
 static uint8_t records[RECORD_CAP][RECORD_BYTES];
 class Receiver:public NimBLEScanCallbacks{
  void onResult(const NimBLEAdvertisedDevice* d) override{
@@ -19,7 +20,7 @@ class Receiver:public NimBLEScanCallbacks{
    assigned=m.slot;leaseAt=now;lastAssignment=m.seq;leaseSeen=true;
   }
   if(m.kind==10&&leaseSeen&&now-leaseAt<15000&&m.slot==assigned){
-   ackSeq=m.seq;ackCount=m.count;ackSeen=true;
+   ackSeq=m.seq;ackCount=m.count;ackSeen=true;++ackRx;
   }
   portEXIT_CRITICAL(&mux);
  }
@@ -29,7 +30,7 @@ void setup(){
  WiFi.persistent(false);WiFi.mode(WIFI_STA);WiFi.setAutoReconnect(false);WiFi.disconnect(false,false);
  if(esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO)!=ESP_OK){Serial.println("[COLLECTOR] AUTO BAND FAILED");return;}
  adv=startRadio("GRID-COLLECTOR",&receiver);
- Serial.println("[COLLECTOR] SINGLE NODE RECORD BENCH / AUTO");
+ Serial.println("[COLLECTOR] RECORD DIAG / AUTO");
  Serial.printf("[COLLECTOR] id=%012llX %s\n",(unsigned long long)nodeId,adv?"ONLINE":"INIT FAILED");
 }
 void loop(){
@@ -38,9 +39,10 @@ void loop(){
  static bool scanning=false,transferring=false;
  static uint16_t sequence=0,seed=(uint16_t)esp_random(),total=0,count24=0,index=0;
  static uint8_t fragment=0,turn=0;
- uint32_t now=millis();uint8_t slot;uint16_t aseq,acount;bool hasAck;
+ static uint32_t tx=0,fail=0,printAt=0;
+ uint32_t now=millis();uint8_t slot;uint16_t aseq,acount;bool hasAck;uint32_t rx;
  portENTER_CRITICAL(&mux);
- slot=leaseSeen&&now-leaseAt<15000?assigned:0;aseq=ackSeq;acount=ackCount;hasAck=ackSeen;
+ slot=leaseSeen&&now-leaseAt<15000?assigned:0;aseq=ackSeq;acount=ackCount;hasAck=ackSeen;rx=ackRx;
  portEXIT_CRITICAL(&mux);
  if(scanning){
   int result=WiFi.scanComplete();
@@ -96,7 +98,13 @@ void loop(){
   }else{
    m.kind=(turn&1)?3:1;m.count=m.kind==3?count24:total;turn=(turn+1)%2;
   }
-  if(!sendMsg(adv,m,context))Serial.println("[COLLECTOR] report advertise failed");
+  const bool sent=sendMsg(adv,m,context);
+  if(recordKind(m.kind)){if(sent)++tx;else ++fail;}
+  if(!sent)Serial.println("[COLLECTOR] report advertise failed");
+ }
+ if(now-printAt>=5000){
+  printAt=now;
+  Serial.printf("[C DIAG] survey=%u slot=%u transfer=%u index=%u/%u frag_tx=%lu frag_fail=%lu ack_rx=%lu ack_seq=%u ack_count=%u\n",sequence,slot,transferring,index,total,(unsigned long)tx,(unsigned long)fail,(unsigned long)rx,aseq,acount);
  }
  delay(20);
 }
