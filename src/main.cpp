@@ -715,7 +715,8 @@ static bool casePropRegion(const CasePropSpec& c,int x,int y){
 static bool caseSmokePixel(const CasePropSpec& c,int x,int y,uint8_t phase){
   if(c.state<2||c.state==3)return false;
   const int h=c.ty-y,dir=c.tx<c.ax?-1:1;
-  if(h==0&&x==c.tx&&phase!=0)return true;
+  // The baked tip remains present; only its outer ember flickers.
+  if(h==0&&x==c.tx+dir&&phase!=0)return true;
   const int limit=c.state==2?13:17;
   if(h<1||h>limit)return false;
   static const int8_t calm[6]={0,1,1,0,-1,-1};
@@ -804,7 +805,8 @@ static void renderCase(bool inverse,const char* dialogue){
   const uint32_t now=millis();
   if(mood!=currentFace){mood=currentFace;moodAt=now;}
   CasePose p=casePose(mood,now-moodAt);
-  p.smoke=((now-moodAt)/420)%4;
+  const uint32_t smokeInterval=p.mood==CaseMood::Angry?180:p.mood==CaseMood::Broken?140:p.mood==CaseMood::Excited?250:420;
+  p.smoke=((now-moodAt)/smokeInterval)%4;
   const auto run=FGWardrive::status();
   const bool active=run.logging&&!run.suspended;
   // An occasional alternate smoking pose only while idle; ordinary active
@@ -860,8 +862,9 @@ static void renderCase(bool inverse,const char* dialogue){
       }
       // The original face masks are calibrated for only the two old assets.
       // Applying them to different head angles would corrupt the new artwork.
-      if(original&&!fixedProp)on=caseExpressionPixel(on,sx,sy,p);
-      else {
+      if(original){
+        if(!fixedProp)on=caseExpressionPixel(on,sx,sy,p);
+      }else {
         // A subtle cyan glint travels across lit visor pixels, without drawing
         // a line across black space or altering the illustrated silhouette.
         if(p.mood!=CaseMood::Sleep&&p.mood!=CaseMood::Broken&&p.mood!=CaseMood::Upload&&
