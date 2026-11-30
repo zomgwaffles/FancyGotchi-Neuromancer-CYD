@@ -52,7 +52,7 @@ namespace FGCore {
   FGRFView rfView();
   // Copy up to `capacity` APs in descending RSSI order; no dynamic allocation.
   // Called from the main loop, NOT from the Wi-Fi callback.
-  size_t copyAccessPoints(FGAccessPoint* out, size_t capacity, bool activeOnly);
+  size_t copyAccessPoints(FGAccessPoint* out, size_t capacity, bool activeOnly, bool locationOnly=false);
   void enableSamples(bool enabled);
   void setGpsLoggingAllowed(bool allowed);
   bool popSample(FGPacketSample& out);
