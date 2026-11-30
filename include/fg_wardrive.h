@@ -7,6 +7,7 @@ struct Status {
  bool validFix=false; // never true for simulated data
  bool logging=false; // session remains open during HOLD
  bool suspended=false;
+ bool gpsFault=false; // sustained GPS loss during active run
  bool gpsLoggingAllowed=false;
  uint32_t warningSequence=0;
  uint8_t warning=0; // 1 denied, 2 lost, 3 restored, 4 link blocked
