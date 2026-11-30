@@ -50,4 +50,6 @@ New feedback is appended here. Do not drop or silently replace a pending item. F
 | 31 | Validate V0.27 BLE and C5 AP transfer. | PASS: 69720 B boot internal free, 69164 B pre-init, 49200 B post-init; LINKED verified=1 key=1; 13 completed transfers, zero errors, both bands observed. Unified persistent collection and reconnection validation remain pending. |
 | 32 | Delete CSV files directly in GRID RUNNER DATA VAULT. | Implemented per-file DEL with exact-name confirmation and idle-only backend checks. PCAP/database protected; root inventory remains bounded. Compile/device validation pending. |
 
+| 33 | C5 collector persistence pass 1. | Implemented direct bounded authenticated snapshot ingestion into existing deduplicated AP SD inventory, using existing GPS gate and scan interval eligibility. No coordinates, CSV or session totals yet; latest snapshot best effort. Compile and hardware validation pending. |
+
 Do not erase SD/NVS or regenerate existing local C5 keys during ordinary updates. No change is marked hardware-tested without a real test result. Group deployments where practical, but do not skip validation blockers.
