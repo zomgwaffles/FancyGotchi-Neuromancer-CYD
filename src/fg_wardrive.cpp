@@ -20,6 +20,7 @@ FGWardrive::Status st;
 uint32_t started=0, lastSimWrite=0, lastRealWrite=0;
 uint32_t pausedAt=0,lastRecoveryRmc=0;
 uint8_t recoveryCount=0;
+constexpr uint32_t GPS_FAULT_GRACE_MS=30000;
 bool standaloneTools=false;
 void warning(uint8_t code){st.warning=code;++st.warningSequence;}
 void gate(bool allowed){
@@ -202,7 +203,7 @@ void toggleRealSession(){
   if(st.logging){
     FGRunIntel::stop();
     updateRun(millis(),false);
-    st.logging=false;st.suspended=false;
+    st.logging=false;st.suspended=false;st.gpsFault=false;
     ++st.lifetimeRuns;
     saveLifetime();
     Serial.printf("[WARDRIVE] REAL SESSION STOPPED file=%s observations=%lu errors=%lu\n",
@@ -218,7 +219,7 @@ void toggleRealSession(){
   }
   if(!FGRunIntel::start()){error("run registry init");return;}
   if(!FGGps::hasFreshFix()){FGRunIntel::stop();warning(1);return;}
-  st.logging=true;st.suspended=false;started=millis();st.elapsedMs=0;lastRealWrite=0;st.observations=0;st.realObservations=0;st.newAPs=0;savedCount=0;
+  st.logging=true;st.suspended=false;st.gpsFault=false;started=millis();st.elapsedMs=0;lastRealWrite=0;st.observations=0;st.realObservations=0;st.newAPs=0;savedCount=0;
   runAPBase=FGAPDB::status().newThisBoot;
   runCaptureBase=FGHandshake::status().complete;st.fourWayCaptures=0;
   lifetimeBaseMs=st.lifetimeElapsedMs;lastLifetimeCheckpoint=started;
@@ -233,8 +234,13 @@ void checkGps(){
     recoveryCount=0;lastRecoveryRmc=0;
     if(st.logging && !st.suspended){
       updateRun(now,false);pausedAt=now;st.suspended=true;
-      warning(2);
-      Serial.println("[SAT LINK] ERR_GPS_002 LOCATION LOGGING PAUSED");
+      Serial.println("[SAT LINK] location logging held; waiting for fresh fix");
+    }
+    if(st.logging && st.suspended && !st.gpsFault &&
+       uint32_t(now-pausedAt)>=GPS_FAULT_GRACE_MS &&
+       (!gps.lastRmcMs || uint32_t(now-gps.lastRmcMs)>=GPS_FAULT_GRACE_MS)){
+      st.gpsFault=true;warning(2);
+      Serial.println("[SAT LINK] ERR_GPS_002 sustained fix loss; logging remains held");
     }
     gate(false);return;
   }
@@ -246,7 +252,9 @@ void checkGps(){
     if(recoveryCount<3)return;
     started+=now-pausedAt;st.suspended=false;
     gate(true);lastRealWrite=now;
-    warning(3);Serial.println("[SAT LINK] LOCATION LOGGING RESUMED");
+    const bool hadFault=st.gpsFault;st.gpsFault=false;
+    if(hadFault)warning(3); // clear any active fault presentation; no recovery modal
+    Serial.println("[SAT LINK] LOCATION LOGGING RESUMED");
   }else gate(!FGWeb::active() && !standaloneTools);
 }
 void tick(const FGSnapshot& radio){
