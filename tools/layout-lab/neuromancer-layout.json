@@ -35,7 +35,7 @@
     },
     {
       "id": "operator.title",
-      "text": "/// CASE // AI ///",
+      "text": "OPERATOR",
       "x": 59,
       "y": 140,
       "size": 1,
@@ -386,7 +386,7 @@
       "id": "session.timer",
       "text": "00:12:48",
       "x": 59,
-      "y": 193,
+      "y": 189,
       "size": 1,
       "color": "#2dffff",
       "align": "center",
