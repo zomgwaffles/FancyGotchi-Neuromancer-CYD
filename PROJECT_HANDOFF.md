@@ -1,6 +1,12 @@
 # GRID RUNNER — current project handoff
 Updated 2026-12-01. Read the authoritative baseline first, then DEVELOPMENT_QUEUE.md and current source. Historical material below is retained for traceability, not deployment instructions.
 
+## P5.1A hardware evidence and diagnostics — 2026-12-01
+- Operator compiled and flashed CYD on COM37 at P5.1 checkpoint 6659869. Verified authenticated bridge; boot guard cleared, all three roles assigned, 2G and 5G surveys reported. Operator observed channel 132 in LIVE APs (external 5 GHz import confirmed) and devices in GHOST SIGNAL.
+- One transient record-transfer low-heap deferral; displayed free heap 41120 then 48044 bytes, operator reported no further deferrals. No threshold changes or memory optimization; sustained high-density operation still untested.
+- Added read-only serial command `rf stats` (also replaces obsolete `c5 survey` diagnostic): same published live Wi-Fi sample as HUD, per-source imported cache counts and eligibility, raw/unique/duplicate counts, strongest channel/RSSI, HUD AP count, existing run/lifetime counters and total/internal/largest free heap. BLE row describes the current single-slot cache only; no new BLE aggregation. No identifiers printed or records written.
+- P5.1 basic hardware import passed by operator report; exact overlap and cross-screen count verification pending. P5.1A diagnostic build/upload and runtime check pending. Next: validate raw = unique + duplicates, HUD = unique, source freshness, heap; then dynamic scheduler design. No external board reflash.
+
 ## P5.1 implementation checkpoint — 2026-12-01
 - Baseline 170a32e includes accepted P4C.5B2 (b5ac461). Initial shared live Wi-Fi engine now implemented: local cache plus current authenticated 2G/5G snapshots, exact BSSID union, strongest 24 inventory, 30-second snapshot freshness, per-source availability/truncation and rollback on changed survey identity. BLE source metadata exposed only; Ghost Signal and BLE session counts unchanged.
 - HUD AP range, signal, live inventory and web AP list use shared model; packet/station and GPS/CSV paths stay local. Current fixed-role transport remains. Partial indicator denotes missing/stale/truncated source, not a complete inventory. Remote ages denote survey age rather than exact observation time.
