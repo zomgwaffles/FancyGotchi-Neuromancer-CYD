@@ -1,3 +1,16 @@
+# NODE ARRAY V0.28 — current deployment
+Updated 2026-12-01. Authoritative baseline: ../PROJECT_HANDOFF.md.
+
+- Waveshare manager: grid_bridge/grid_bridge.ino.
+- All three XIAO collectors: grid_node/grid_node.ino, identical source and matching existing ignored local key. No manual band selection.
+- CYD: existing accepted P4C firmware; no reflash needed for restored array.
+- Arduino ESP32 3.3.12, NimBLE-Arduino 2.6.0, previously validated board-specific flash settings, USB CDC enabled, serial 115200.
+- Manager assigns WIFI_2G, WIFI_5G, BLE_SCAN with 15s leases. Power manager, collectors and CYD; inspect registry, completed surveys and HOST STATUS; confirm live CYD data. Operator verified these on 2026-12-01.
+- Legacy sketches node_manager, node_collector, node_ble_collector and dual_core_c5 are NOT current deployable firmware. Retained for history only. Do not use their commands or repeat their bench tests for P5.
+- P5 work is on the CYD unified RF data layer initially; no external board changes planned.
+
+## Historical bench notes — obsolete, do not follow
+
 # NODE ARRAY V0.28 — bench stage
 Keep CYD on V0.27 and power it off during bench RF tests. This stage tests three XIAOs and one Waveshare manager independently; it does not implement CYD uplink or AP record delivery.
 Install Arduino ESP32 3.3.12 and NimBLE-Arduino 2.6.0. Copy the existing ignored dualcore_key.local.h from nodes/dual_core_c5 into node_manager and node_collector. Never commit or share keys. Use the same key for all four boards.

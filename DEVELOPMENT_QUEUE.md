@@ -1,8 +1,36 @@
 # GRID RUNNER / SENSE/NET — ordered development queue
 
-**Current baseline:** [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md). Read that first; this queue preserves historical requirements and older implementation states. Current V0.26 navigation supersedes earlier MODS/DUAL CORE launcher instructions. V0.27 priorities: C5 transfer validation first, then collection integration, three-second incursions and SENSE/NET review.
+**Current baseline:** [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md), dev/v0.28 restored P4C array. P5 below supersedes older priorities; historical items retained.
 
 New feedback is appended here. Do not drop or silently replace a pending item. Finish the current implementation milestone, then continue in order; compile/hardware checks remain separately marked until verified. User ideas do not imply hardware test success.
+
+## Current priority: P5 — Unified RF Data Engine (accepted 2026-12-01)
+P4C restored hardware baseline: GRID_BRIDGE + three identical GRID_NODEs + existing CYD; operator confirmed all three jobs and live CYD data. Do not resume obsolete bench stages. Preserve prior queue entries as history; superseded states are not blockers for P5.
+
+| Stage | Scope / acceptance criteria | State |
+|---|---|---|
+| P5.0 | Audit every displayed statistic and its producer, including all alternate/detail pages, HUD, behaviors and serial diagnostics; identify legacy calls, persistence scope and unsupported measurements. | Initial source audit completed; exact local revision and complete inventory still to verify |
+| P5.1 | One CYD RF read model backed by existing local cache, authenticated FGArrayRecords roles 1/2/3, FGRunIntel and FGAPDB; no duplicate database or screen-specific aggregation. Deduplicate Wi-Fi by BSSID, BLE by address plus type within defined observation scope; preserve source, age, completeness and truncation. | Planned |
+| P5.2 | Migrate AP IN RANGE, AP inventory, strongest AP RSSI and channel AP distributions to shared fresh Wi-Fi union; preserve frame/dwell metrics separately. Retain local fallback and mark stale/missing/partial sources rather than fabricate zeros. | Planned |
+| P5.3 | Verify session TOTAL, NEW, BLE and lifetime WIFI/BLE accounting, persistence, run boundaries and GPS-independent inventory. Inspect CSV eligibility separately; never fabricate observation timestamps or coordinates. | Planned |
+| P5.4 | Migrate all GRID RUNNER and SENSE/NET consumers to shared model; remove obsolete single-C5 read calls after callers migrated. Preserve accepted layouts, dialogue, controls and GHOST SIGNAL classification. Explicitly label local-only packet statistics, GPS, storage and device diagnostics. | Planned |
+| P5.5 | Test shared fixture across screens: same BSSID from local and remote counts once; repeated survey not counted twice; distinct 5G records included; BLE address types distinguished; source expiry/loss/rejoin; empty vs unavailable vs truncated; run start/stop; storage and GPS gates; bounded heap and UI responsiveness. | Planned |
+| P5.6 | Compile CYD before upload; test live array on existing hardware, compare all screen values with shared model and logs; verify no regression of assignments, GHOST SIGNAL, data persistence or approved UI. Update handoff, queue and evidence per commit. | Planned |
+
+### P5 collection policy and acceptance tests (accepted 2026-12-01)
+- P5.1: shared engine distinguishes source acquisition from view windows and persistence policy. GRID RUNNER run window and SENSE/NET tool window consume the same normalized observations. No per-screen radio restart.
+- P5.3: during a started wardrive, local and remote non-location session counts continue through GPS loss, while coordinate-dependent writes stop immediately. Retain existing run-start GPS requirement pending separate decision. Test GPS recovery, no stale position writes, exact run boundaries, duplicate surveys, and committed NEW/lifetime totals. Remote CSV remains unimplemented until sufficient observation timing is available.
+- P5.3: persistent AP inventory must not silently grow from SENSE/NET or idle discovery. Audit current unconditional local queue/remote snapshot ingestion and define run/record policy, boundary filtering and pending-write handling. Preserve stored data and existing save/discard semantics; confirm whether discard applies only to CSV before expanding it. No historical tool backlog silently committed on next run.
+- P5.4: entering RF INTEL, NET INTEL or GHOST SIGNAL establishes a fresh logical window; show ACQUIRING until relevant new observations, LIVE once available, explicit stale/partial/offline status. Switching subpages does not reset the same tool. FREEZE holds a coherent sample; CLOSE releases view. BLACK ICE remains ongoing system monitor; RECON explicit start/stop. No new launcher entries. GPS not required.
+- P5.4 follow-up: optional explicit recording/export for appropriate tools, including owned/authorized BLE devices, with clear start/stop, retention, consent and GPS eligibility; temporary by default. No persistent unrelated-device history. Keep existing owned-device counters.
+- P5.5: test opening tool with preexisting snapshots, empty fresh survey, repeated survey, switching detail pages, closing/reopening, source loss and reassignment, GPS absent, no tool-induced SD inventory changes, run-to-tool and tool-to-run transitions, no collector restart or disruption, and explicit recording only when enabled. Validate memory and responsiveness.
+- P5.0 source review confirms APDB already accepts both remote Wi-Fi roles without GPS; session remote ingestion currently uses GPS permission while local path differs. Audit complete enough for design, exact local revision still unverified. Implementation remains pending.
+
+### Initial screen inventory
+- GRID RUNNER: RUN DATA (live AP, NEW, TOTAL, BLE, CAP, CSV rows, hop), OVERALL (Wi-Fi/BLE lifetime, runs/time, captures), HANDSHAKES, SAT LINK, SCANNER, STORAGE, SPECTRAL, ARRAY CONTROL; RADIO/SYSTEM/DECK settings.
+- SENSE/NET: RF INTEL spectrum/signal/survey and detail pages; NET INTEL AP inventory/database/local link/array/audit; GHOST SIGNAL list/detail; BLACK ICE/OVERWATCH including event stream and diagnostics; RECON, GEO INTEL, DATA VAULT, DECK CONTROL and Dixie diagnostic/contextual readouts where reachable. Check actual current navigation; do not resurrect hidden legacy pages.
+- Source evidence: fg_core.cpp live union uses obsolete FGDualCore survey API; fg_dualcore.cpp compatibility methods empty; fg_runintel.cpp uses FGArrayRecords; main.cpp ghostPrepare reads role 3, local SCANNER/SPECTRAL use FGCore state, AP inventory uses copyAccessPoints. Local packet counters are not remote survey counts. ARRAY CONTROL "SUMMARY ONLY" is stale relative to record ingestion.
+- Keep frame counts, AP counts, station counts, RSSI sample types and storage counters distinct; aggregate only equivalent measurements from capable sources. Bridge/node protocol unchanged initially. No implementation or deployment claimed yet.
 
 | ID | Accepted work | State |
 |---|---|---|

@@ -1,7 +1,26 @@
 # GRID RUNNER — current project handoff
-Updated 2026-11-30. Read this file first in every new development session, then DEVELOPMENT_QUEUE.md and the relevant current branch source. Historical descriptions are not current navigation instructions.
+Updated 2026-12-01. Read the authoritative baseline first, then DEVELOPMENT_QUEUE.md and current source. Historical material below is retained for traceability, not deployment instructions.
 
-## Baseline and development workflow
+## AUTHORITATIVE BASELINE — 2026-12-01 (supersedes historical instructions below)
+- Active branch: dev/v0.28. Last accepted UI checkpoint: P4C series; exact locally flashed CYD commit not independently verified. Preserve current CYD UI, Case/Dixie behavior and all accepted features.
+- Hardware: Waveshare ESP32-C5 manager runs nodes/grid_bridge/grid_bridge.ino; all three XIAO ESP32-C5 collectors run identical nodes/grid_node/grid_node.ino. No per-node band edits. Manager assigns WIFI_2G, WIFI_5G, BLE_SCAN with 15000 ms leases. CYD is host.
+- Restoration verified by operator on 2026-12-01: all four external boards reflashed with unified sketches, CYD untouched, bridge registry guard=0, all three roles delivering surveys (2G 1 record/1826 ms, 5G 3 records/4236 ms, BLE 3 records/3001 ms, filtered=1, no truncation), HOST STATUS received, operator confirmed live data visible on CYD. This is a bench result, not high-density or failover validation.
+- DO NOT deploy historical nodes/node_manager, nodes/node_collector, nodes/node_ble_collector, nodes/dual_core_c5 for the current array. They are archived development references. Do not repeat their bench tests, roll back the branch, erase NVS/SD, or regenerate keys. Prior detour used these obsolete sketches; hardware restored without repository rollback.
+- Before every deployment: verify branch, git log, local source paths and matching protocol versions; read this handoff and DEVELOPMENT_QUEUE.md. If local source differs from remote, inspect the local revision before modifying it. Documentation-only changes require no flashing.
+- Next milestone P5: unified RF data engine on CYD. One authoritative read interface for every screen, not parallel per-screen aggregation. Existing GRID_BRIDGE/GRID_NODE firmware unchanged initially. See DEVELOPMENT_QUEUE.md P5 plan. All new implementation and validation pending.
+- Source audit: src/fg_dualcore.cpp FGArrayRecords is current role-based record path (1=2G, 2=5G, 3=BLE); obsolete surveyStatus/copySurvey/surveyRecord compatibility methods return empty. src/fg_core.cpp AP IN RANGE still uses obsolete path. src/fg_runintel.cpp consumes new role snapshots for run accumulation; src/main.cpp GHOST SIGNAL uses role 3. SCANNER/SPECTRAL/RF INTEL and AP inventory still expose local measurements; persistent NEW/WIFI and CSV ingestion need verification. Do not claim all screens unified yet.
+
+## P5 collection lifecycle and retention — accepted 2026-12-01
+- One RF data engine for all screens and all capable sources. Separate physical acquisition, logical observation windows, accumulation and persistence. GPS must never disable live RF discovery.
+- GRID RUNNER is wardriving: continuous collection across CYD and assigned array nodes during a run, deduplicated session statistics, persistent inventory and eligible GPS-tagged exports. Loss of GPS pauses coordinate-dependent output only; local and remote session counts follow the same run boundary policy. Preserve existing start eligibility and save/discard behavior until deliberately revised. No fabricated coordinates or timestamps; remote survey completion age alone does not establish individual observation location.
+- SENSE/NET is live intelligence: opening a tool creates a fresh logical observation window, waits for relevant post-open observations, then updates from the shared model. A switch between detail views of the same tool does not restart it. Physical collectors continue their normal jobs; do not reboot or reflash them to open tools. Use explicit acquisition/partial/unavailable indicators, and freeze where appropriate. Closing releases the temporary view, not the entire array.
+- RF INTEL / NET INTEL use current Wi-Fi data; GHOST SIGNAL uses current BLE data; BLACK ICE / OVERWATCH retains ongoing system monitoring and ICE WATCH actual frame telemetry; RECON supports explicit start/stop window if reachable. No GPS prerequisite for these tools.
+- SENSE/NET observations are temporary by default. No silent AP database growth or CSV writing from a tool session. Explicit recording/export can be added for appropriate authorized observations, including consent-based or owned-device BLE monitoring; retention and location eligibility must be defined separately. Keep existing owned BLE lifetime accounting, not a persistent catalog of unrelated devices. Preserve existing stored data.
+- Implementation caution: existing FGAPDB consumes local queue and role 1/2 snapshots outside a run; FGRunIntel remote consumption requires GPS logging permission. Review pending queues, snapshot identity, boundary timing, save/discard semantics and backlog handling before introducing mode gates. Never backfill tool observations into a later wardrive run. A run/recording policy controls writes centrally, not screen code.
+- No hardware or code changes in this policy checkpoint. Exact remote acquisition timing, bounded freshness and retention mechanics still require implementation and testing.
+
+## Historical baseline and development workflow (V0.27; superseded)
+
 - Repository: zomgwaffles/FancyGotchi-Neuromancer-CYD. Active development branch: dev/v0.27 (memory and C5 transfer validated; collector merge and CSV management pending hardware validation). Preserve the accepted V0.26 visual baseline.
 - Windows project: C:\Users\zomgw\Documents\GitHub\FancyGotchi-Neuromancer-CYD. CYD: AITRIP ESP32-2432S028R, ILI9341_2, landscape 320x240. PlatformIO default environment cyd_ili9341; CYD COM38. C5 serial port varies.
 - Use compact status bullets. Review current code and queue before changing features. Preserve accepted UI and behaviors; no gratuitous redesigns, duplicate tools, or lost queue items. Commit scoped changes and report branch, commit, files, validation limits.
@@ -11,9 +30,9 @@ Updated 2026-11-30. Read this file first in every new development session, then 
 Set-Location "$env:USERPROFILE\Documents\GitHub\FancyGotchi-Neuromancer-CYD"
 $pio = "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe"
 if (Test-Path $pio) {
-    git switch dev/v0.27
+    git switch dev/v0.28
     if ($LASTEXITCODE -eq 0) {
-        git pull --ff-only origin dev/v0.27
+        git pull --ff-only origin dev/v0.28
         if ($LASTEXITCODE -eq 0) {
             & $pio run
             if ($LASTEXITCODE -eq 0) {
