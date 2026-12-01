@@ -1,6 +1,12 @@
 # GRID RUNNER — current project handoff
 Updated 2026-12-01. Read the authoritative baseline first, then DEVELOPMENT_QUEUE.md and current source. Historical material below is retained for traceability, not deployment instructions.
 
+## P5.1 implementation checkpoint — 2026-12-01
+- Baseline 170a32e includes accepted P4C.5B2 (b5ac461). Initial shared live Wi-Fi engine now implemented: local cache plus current authenticated 2G/5G snapshots, exact BSSID union, strongest 24 inventory, 30-second snapshot freshness, per-source availability/truncation and rollback on changed survey identity. BLE source metadata exposed only; Ghost Signal and BLE session counts unchanged.
+- HUD AP range, signal, live inventory and web AP list use shared model; packet/station and GPS/CSV paths stay local. Current fixed-role transport remains. Partial indicator denotes missing/stale/truncated source, not a complete inventory. Remote ages denote survey age rather than exact observation time.
+- Revised accepted architecture: same acquisition pipeline for GRID RUN and SENSE/NET; grid runs record GPS-associated observations for export, live tools omit coordinates and default to temporary storage. Future bridge scheduler allocates multiple nodes to the same job, or divides channels by demand. Profile commands, multi-owner aggregation, session/lifetime integration, channel distributions, tool acquisition boundaries and recording policy remain pending. PURE-WARDRIVER is a reference only; no code imported.
+- P5.1 initial live Wi-Fi subset implemented, not validated; host fixture supplied, firmware compile, heap and hardware tests pending. Do not flash external boards for this step. Previous stage definitions below retained for traceability; revised architecture takes precedence.
+
 ## AUTHORITATIVE BASELINE — 2026-12-01 (supersedes historical instructions below)
 - Active branch: dev/v0.28. Last accepted UI checkpoint: P4C series; exact locally flashed CYD commit not independently verified. Preserve current CYD UI, Case/Dixie behavior and all accepted features.
 - Hardware: Waveshare ESP32-C5 manager runs nodes/grid_bridge/grid_bridge.ino; all three XIAO ESP32-C5 collectors run identical nodes/grid_node/grid_node.ino. No per-node band edits. Manager assigns WIFI_2G, WIFI_5G, BLE_SCAN with 15000 ms leases. CYD is host.
