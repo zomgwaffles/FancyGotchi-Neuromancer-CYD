@@ -28,6 +28,7 @@ static constexpr uint16_t C_DIM = 0x31AB; // muted purple-gray outlines on black
 #include "fg_dualcore.h"
 #include "fg_array_records.h"
 #include "fg_ghost_view.h"
+#include "fg_ghost_labels.h"
 #include "fg_touch.h"
 #include "fg_plugins.h"
 #include "fg_storage.h"
@@ -1518,7 +1519,7 @@ static bool surveyFrozen=false;
 static uint32_t reconStarted=0,reconFrames=0,reconBeacons=0,reconDrops=0,reconElapsed=0;
 static bool reconRunning=false;
 static FGSnapshot reconEnd;
-static const uint8_t programs[4]={15,3,9,16};
+static uint8_t homeIceView=0;
 static uint8_t windowPage(uint8_t p){switch(p){case 5:case 11:return 3;case 13:case 8:return 9;case 4:return 15;default:return p;}}
 static uint8_t groupTabs(uint8_t p){switch(windowPage(p)){case 3:case 9:return 3;case 15:return 2;default:return 1;}}
 static uint8_t groupIndex(uint8_t p){switch(p){case 5:case 13:case 4:return 1;case 11:case 8:return 2;default:return 0;}}
@@ -1764,17 +1765,55 @@ static void matrixFooter(uint32_t now){
   toolCanvas.drawString(shortMsg,15,221,1);
 }
 static void senseNetCompanion(uint32_t now){
-  toolCanvas.drawRect(9,42,96,162,C_FG);
+  toolCanvas.drawRect(9,42,96,116,C_FG);
   drawDixieBitmap(13,46,88,dixiePose(now),C_FG);
   toolCanvas.drawFastHLine(10,136,94,C_MAGENTA);
   toolCanvas.setTextColor(C_GREEN,C_BG);
   toolCanvas.drawCentreString("DIXIE // ROM",57,143,1);
-  toolCanvas.drawFastHLine(14,156,86,C_DIM);
-  toolCanvas.setTextColor(C_FG,C_BG);
-  toolCanvas.drawCentreString("LOCAL TOOLS",57,163,1);
-  toolCanvas.setTextColor(C_GREEN,C_BG);
-  toolCanvas.drawCentreString("PASSIVE",57,178,1);
-  toolCanvas.drawCentreString("NO LOGGING",57,191,1);
+}
+// Headerless telemetry panel: tap to cycle views; event footer pages history.
+static void homeIceLine(int y,const char* key,const char* value,uint16_t color){
+  toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString(key,117,y,1);
+  char text[40];snprintf(text,sizeof(text),"%s",value);
+  const int room=304-117-tft.textWidth(key,1)-5;
+  while(text[0]&&tft.textWidth(text,1)>room)text[strlen(text)-1]=0;
+  toolCanvas.setTextColor(color,C_BG);toolCanvas.drawRightString(text,304,y,1);
+}
+static void homeIceDraw(uint32_t now){
+  const auto rf=FGCore::rfView();const auto sd=FGStorage::snapshot();const auto node=FGDualCore::status();
+  char b[48];
+  toolCanvas.drawRect(111,42,199,116,C_FG);
+  if(homeIceView==0){
+    uint32_t rates[11]={},peak=1;
+    for(unsigned i=0;i<11;++i){const auto& c=rf.channel[i];if(c.dwellMs)rates[i]=(uint64_t)c.frames*1000/c.dwellMs;peak=max(peak,rates[i]);}
+    for(unsigned i=0;i<11;++i){const int x=118+i*17;const int h=(uint64_t)rates[i]*28/peak;
+      if(h)toolCanvas.fillRect(x,74-h,12,h,rf.channel[i].disconnects>=20?C_AMBER:C_FG);
+      snprintf(b,sizeof(b),"%u",i+1);toolCanvas.setTextColor(C_WHITE,C_BG);toolCanvas.drawCentreString(b,x+6,77,1);
+    }
+    snprintf(b,sizeof(b),"%lu",(unsigned long)rf.alerts);homeIceLine(91,"RF ALERTS",b,rf.alerts?C_AMBER:C_GREEN);
+    homeIceLine(104,"RF",rf.paused?"PAUSED":rf.elapsedMs?"ACTIVE":"SAMPLING",rf.paused?C_AMBER:C_GREEN);
+    homeIceLine(117,"GPS",owGps?"LOCKED":"NO FIX",owGps?C_GREEN:C_AMBER);
+    homeIceLine(130,"ARRAY",node.verified?"VERIFIED":node.enabled?"SEARCHING":"OFF",node.verified?C_GREEN:C_AMBER);
+    homeIceLine(143,"SD",owFault||sd.fault?"FAULT":sd.present?"OK":"NO SD",owFault||sd.fault?C_RED:sd.present?C_GREEN:C_AMBER);
+  }else if(homeIceView==1){
+    for(unsigned i=0;i<5&&i+owOffset<owCount;++i){const auto& e=owEvent(i+owOffset);
+      snprintf(b,sizeof(b),"%lus",(unsigned long)((now-e.at)/1000));
+      toolCanvas.setTextColor(C_DIM,C_BG);toolCanvas.drawString(b,117,47+i*19,1);
+      snprintf(b,sizeof(b),"%s",e.message);while(b[0]&&tft.textWidth(b,1)>143)b[strlen(b)-1]=0;
+      toolCanvas.setTextColor(e.color,C_BG);toolCanvas.drawString(b,160,47+i*19,1);
+    }
+    if(!owCount){toolCanvas.setTextColor(C_DIM,C_BG);toolCanvas.drawString("NO EVENTS",117,47,1);}
+    snprintf(b,sizeof(b),"%u/%u  TAP: OLDER",owCount?owOffset/5+1:0,(owCount+4)/5);
+    toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString(b,117,145,1);
+  }else{
+    homeIceLine(47,"RF",owRadio?"ONLINE":"PAUSED",owRadio?C_GREEN:C_AMBER);
+    homeIceLine(63,"SD",owFault||sd.fault?"FAULT":sd.present?"OK":"NO SD",owFault||sd.fault?C_RED:sd.present?C_GREEN:C_AMBER);
+    snprintf(b,sizeof(b),"%lu B",(unsigned long)ESP.getFreeHeap());homeIceLine(79,"HEAP",b,owLow?C_AMBER:C_GREEN);
+    snprintf(b,sizeof(b),"%lu",(unsigned long)state.dropped);homeIceLine(95,"RF DROPS",b,C_AMBER);
+    homeIceLine(111,"GPS",owGps?"LOCKED":"NO FIX",owGps?C_GREEN:C_AMBER);
+    homeIceLine(127,"ARRAY",node.verified?"VERIFIED":"UNVERIFIED",node.verified?C_GREEN:C_AMBER);
+    homeIceLine(143,"MODE","PASSIVE",C_FG);
+  }
 }
 static void senseNetGlyph(int x,int y,uint8_t i,uint16_t c){
   if(i==0){
@@ -2011,8 +2050,11 @@ static void ghostDraw(uint32_t now){
     char addr[18];FGGhostView::addressText(r,addr);toolLine(78,"ADDRESS",addr,purple);
     toolLine(96,"ADDR TYPE",FGGhostView::addressType(r.type));
     snprintf(b,sizeof(b),"%d dBm",(int)r.rssi);toolLine(114,"SAMPLED RSSI",b);
-    if(r.flags&1)snprintf(b,sizeof(b),"0x%04X",(unsigned)r.company);else snprintf(b,sizeof(b),"NOT ADVERTISED");
-    toolLine(132,"COMPANY ID",b,purple);
+    const char* company=(r.flags&1)?FGGhostLabels::company(r.company):nullptr;
+    if(company)snprintf(b,sizeof(b),"%s / %04X",company,(unsigned)r.company);
+    else if(r.flags&1)snprintf(b,sizeof(b),"0x%04X / UNKNOWN",(unsigned)r.company);
+    else snprintf(b,sizeof(b),"NOT ADVERTISED");
+    toolLine(132,"ADV COMPANY",b,purple);
     uint16_t id=0;
     if(FGGhostView::standardService(r,id)){snprintf(b,sizeof(b),"0x%04X",(unsigned)id);toolLine(150,"SERVICE UUID",b,purple);toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString(FGGhostView::serviceLabel(id),12,169,1);}
     else if(r.flags&2){char uuid[37];FGGhostView::uuidText(r,uuid);toolLine(150,"SERVICE UUID","128-BIT",purple);toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString(uuid,12,169,1);}
@@ -2031,9 +2073,16 @@ static void ghostDraw(uint32_t now){
     toolCanvas.setTextColor(purple,C_BG);toolCanvas.drawString(name,17,y+2,2);
     snprintf(b,sizeof(b),"%d dBm",(int)r.rssi);toolCanvas.setTextColor(C_GREEN,C_BG);toolCanvas.drawRightString(b,302,y+5,1);
     uint16_t id=0;
-    if(r.flags&1)snprintf(b,sizeof(b),"%s / CID %04X",FGGhostView::addressType(r.type),(unsigned)r.company);
-    else if(FGGhostView::standardService(r,id))snprintf(b,sizeof(b),"%s / UUID %04X",FGGhostView::addressType(r.type),(unsigned)id);
+    const bool standard=FGGhostView::standardService(r,id);
+    const char* cap=standard?FGGhostLabels::capability(id):nullptr;
+    const char* company=(r.flags&1)?FGGhostLabels::company(r.company):nullptr;
+    if(cap&&company)snprintf(b,sizeof(b),"%s / %s",company,cap);
+    else if(cap)snprintf(b,sizeof(b),"%s / %s",FGGhostView::addressType(r.type),cap);
+    else if(company)snprintf(b,sizeof(b),"%s / %s",FGGhostView::addressType(r.type),company);
+    else if(r.flags&1)snprintf(b,sizeof(b),"%s / CID %04X",FGGhostView::addressType(r.type),(unsigned)r.company);
+    else if(standard)snprintf(b,sizeof(b),"%s / UUID %04X",FGGhostView::addressType(r.type),(unsigned)id);
     else snprintf(b,sizeof(b),"%s / %s",FGGhostView::addressType(r.type),(r.flags&2)?"128-BIT UUID":"NO SERVICE ID");
+    while(b[0]&&tft.textWidth(b,1)>284)b[strlen(b)-1]=0;
     toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString(b,17,y+20,1);
   }
   if(!ghostRowCount)toolLine(90,"SURVEY","NO BLE RECORDS",C_DIM);
@@ -2069,7 +2118,7 @@ static bool standaloneUI(FGTouch::Action action){
       if(FGWardrive::status().logging){Serial.println("[MODE] SENSE/NET blocked: stop active run first");FGWardrive::notifyWebBlocked();return false;}
       if(FGWeb::active())FGWeb::stop();
       FGWardrive::setStandaloneTools(true);
-      toolPage=2;paintedTool=255;detailOwner=0;detailPage=0;
+      toolPage=2;paintedTool=255;detailOwner=0;detailPage=0;homeIceView=0;owOffset=0;
       Serial.println("[MODE] NET RUNNER");
     }else return false;
   }else if(point && action==FGTouch::Action::Hold && y<35){
@@ -2152,15 +2201,17 @@ static bool standaloneUI(FGTouch::Action action){
     }else if(detailPage==0 && toolPage==5 && y>=174 && y<205){toolSignalChannel=(toolSignalChannel+1)%12;paintedTool=255;
     }else if(detailPage==0 && toolPage==8 && x>=12 && x<308 && y>=180 && y<205){
       FGDualCore::setAutoEnabled(!FGDualCore::autoEnabled());detailDirty=true;
-    }else if(toolPage==2 && y>=menuY && y<menuY+2*menuStepY && x>=menuX && x<menuX+2*menuStepX){
-      const int col=(x-menuX)/menuStepX,row=(y-menuY)/menuStepY;
-      if(row<2 && col<2 && x<menuX+col*menuStepX+menuW && y<menuY+row*menuStepY+menuH){
-        const uint8_t target=programs[row*2+col];
-        matrixVisited|=1U<<(row*2+col);
-        toolPage=target;detailPage=0;detailOwner=0;
-        if(toolPage==16){ghostClearView();FGDualCore::setGhostEnabled(false);}
-        if(toolPage==9){surveyFrozen=false;surveyCount=0;}
-        if(toolPage==10){fileOffset=0;FGFiles::refresh();}
+    }else if(toolPage==2 && x>=111 && x<310 && y>=42 && y<158){
+      if(homeIceView==1&&y>=140){owOffset=owOffset+5<owCount?owOffset+5:0;}
+      else{homeIceView=(homeIceView+1)%3;owOffset=0;}
+      detailDirty=true;
+    }else if(toolPage==2 && y>=168 && y<204){
+      if((x>=12&&x<156)||(x>=164&&x<308)){
+        const bool ble=x>=164;
+        matrixVisited|=1U<<(ble?1:0);
+        toolPage=ble?16:9;detailPage=0;detailOwner=0;
+        if(ble){ghostClearView();FGDualCore::setGhostEnabled(false);}
+        else{surveyFrozen=false;surveyCount=0;}
       }
     }
   }
@@ -2220,12 +2271,10 @@ static bool standaloneUI(FGTouch::Action action){
   const auto arrayFrame=FGDualCore::arrayStatus();
   auto drawBody=[&](){
   if(toolPage==2){
-    for(uint8_t i=0;i<4;++i){
-      const uint8_t p=programs[i];const int x=menuX+menuStepX*(i%2),y=menuY+menuStepY*(i/2);
-      const char* name=p==15?"BLACK ICE":terminalNames[p];
-      senseNetSector(x,y,i,name,terminalAccent(p));
-    }
     senseNetCompanion(now);
+    homeIceDraw(now);
+    toolButton(12,168,144,36,"NET INTEL",C_FG);
+    toolButton(164,168,144,36,"GHOST SIGNAL",0xB39F);
     matrixFooter(now);
   }else if(detailPage && toolPage<=8){
     detailRows();
@@ -2546,7 +2595,13 @@ void loop() {
   FGWeb::tick();
   owTick();
   matrixTick();
-  const FGTouch::Action action = FGTouch::tick();
+  const bool fastHeader = !FGPlugins::inSettings()
+    && !FGKeyboard::active()
+    && !FGIntrusion::active()
+    && !touchCalibrationRequested
+    && !FGWardrive::status().logging;
+  const FGTouch::Action action =
+    FGTouch::tick(fastHeader ? (toolPage ? 34 : 30) : -1);
   if(action!=FGTouch::Action::None)FGBehavior::operatorActivity();
   if(touchTrace&&action!=FGTouch::Action::None){
     int16_t rx=0,ry=0,sx=0,sy=0;

@@ -11,7 +11,7 @@ namespace FGTouch {
   bool beginStorageBus();
   void endStorageBus();
   SPIClass& storageSPI();
-  Action tick();
+  Action tick(int16_t fastHeaderMaxY = -1);
   bool rawPoint(int16_t& x, int16_t& y); // most recent stylus position on tap
   bool calibrated();
   bool setCalibration(int16_t rawX1, int16_t rawY1, int16_t rawX2, int16_t rawY2);

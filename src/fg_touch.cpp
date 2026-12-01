@@ -79,7 +79,13 @@ bool screenPoint(int16_t& x,int16_t& y){
   y=(int16_t)constrain(40L + (long)(ry-cY1)*160L/(cY2-cY1),0L,239L);
   return true;
 }
-Action tick() {
+static uint32_t holdThreshold(int16_t maxY) {
+  int16_t x=0, y=0;
+  if(maxY>=0 && screenPoint(x,y) && y<=maxY)
+    return 600;
+  return HOLD_MS;
+}
+Action tick(int16_t fastHeaderMaxY) {
   if (!ready) return Action::None;
   const uint32_t now = millis();
   if ((uint32_t)(now - lastPoll) < POLL_MS) return Action::None;
@@ -99,7 +105,7 @@ Action tick() {
                (uint32_t)(now - downAt) >= LONG_HOLD_MS) {
       longHoldSent = true;
       return Action::LongHold;
-    } else if (!holdSent && (uint32_t)(now - downAt) >= HOLD_MS) {
+    } else if (!holdSent && (uint32_t)(now - downAt) >= holdThreshold(fastHeaderMaxY)) {
       holdSent = true;
       return Action::Hold;
     }
