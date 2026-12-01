@@ -46,14 +46,35 @@ RTC_NOINIT_ATTR uint32_t bleInitGuard;
 bool bleQuarantined=false;
 bool mount(){FGTouch::beginStorageBus();if(SD.begin(5,FGTouch::storageSPI(),4000000))return true;FGTouch::endStorageBus();++st.errors;return false;}
 void unmount(){SD.end();FGTouch::endStorageBus();}
-// Optional private SD allowlist, read only at run start. Fail closed on malformed entries.
-void loadOwned(){
- ownedCount=0;if(!SD.exists("/BLEOWN.TXT")){Serial.println("[ARRAY BLE] no enrollment file; no persistent BLE IDs");return;}
- File f=SD.open("/BLEOWN.TXT",FILE_READ);if(!f){++st.errors;return;}
+// Shared enrollment parser; callers hold the SD bus. Recover interrupted rename.
+constexpr const char* ownPath="/BLEOWN.TXT";
+constexpr const char* ownTemp="/BLEOWN.NEW";
+constexpr const char* ownBackup="/BLEOWN.BAK";
+bool readOwnedFile(const char* path,Key* out,size_t& count){
+ count=0;if(!SD.exists(path))return true;
+ File f=SD.open(path,FILE_READ);if(!f)return false;
  char line[20]={};size_t n=0;bool good=true;
- auto finish=[&](){if(!n)return true;line[n]=0;Key k{};if(!FGArrayCount::parseOwned(line,k))return false;n=0;return FGArrayCount::insert(owned,OWN_CAP,ownedCount,k)!=0;};
+ auto finish=[&](){if(!n)return true;line[n]=0;Key k{};if(!FGArrayCount::parseOwned(line,k))return false;n=0;return FGArrayCount::insert(out,OWN_CAP,count,k)!=0;};
  while(f.available()&&good){int c=f.read();if(c<0){good=false;break;}if(c=='\r')continue;if(c=='\n'){good=finish();continue;}if(n>=19){good=false;break;}line[n++]=(char)c;}
- if(good)good=finish();f.close();if(!good){ownedCount=0;++st.errors;Serial.println("[ARRAY BLE] malformed enrollment file; persistence disabled");}
+ if(good)good=finish();f.close();if(!good)count=0;return good;
+}
+bool recoverOwned(){return SD.exists(ownPath)||!SD.exists(ownBackup)||SD.rename(ownBackup,ownPath);}
+bool readOwnedMounted(Key* out,size_t& count){count=0;return recoverOwned()&&readOwnedFile(ownPath,out,count);}
+bool writeOwnedMounted(const Key* list,size_t count){
+ if(SD.exists(ownTemp)&&!SD.remove(ownTemp))return false;
+ File f=SD.open(ownTemp,FILE_WRITE);if(!f)return false;
+ bool ok=true;for(size_t i=0;i<count&&ok;++i){char line[20];FGGhostEnroll::line(list[i],line);ok=f.write((const uint8_t*)line,19)==19&&f.write((uint8_t)'\n')==1;}
+ f.flush();f.close();Key check[OWN_CAP]{};size_t n=0;
+ if(!ok||!readOwnedFile(ownTemp,check,n)||n!=count)return false;
+ for(size_t i=0;i<n;++i)if(memcmp(check[i].bytes,list[i].bytes,7))return false;
+ if(SD.exists(ownBackup)&&!SD.remove(ownBackup))return false;
+ const bool had=SD.exists(ownPath);
+ if(had&&!SD.rename(ownPath,ownBackup))return false;
+ if(!SD.rename(ownTemp,ownPath)){if(had)SD.rename(ownBackup,ownPath);return false;}
+ if(had)SD.remove(ownBackup);return true;
+}
+void loadOwned(){
+ if(!readOwnedMounted(owned,ownedCount)){ownedCount=0;++st.errors;Serial.println("[ARRAY BLE] enrollment read failed");}
  Serial.printf("[ARRAY BLE] enrolled=%u\n",(unsigned)ownedCount);
 }
 void clearRunBLE(){delete[] runBLE;runBLE=nullptr;runBLECount=0;}
@@ -165,6 +186,16 @@ bool drain(QueueHandle_t q,Store& s,bool bluetooth,unsigned limit){
 }
 }
 namespace FGRunIntel {
+bool readOwned(Key* out,size_t& count){
+ count=0;if(!out||active.load()||suspended||!mount())return false;
+ const bool ok=readOwnedMounted(out,count);unmount();return ok;
+}
+bool changeOwned(const Key& key,bool add,Key* out,size_t& count){
+ count=0;if(!out||active.load()||suspended||!mount())return false;
+ Key candidate[OWN_CAP]{};size_t n=0;bool ok=readOwnedMounted(candidate,n);
+ if(ok){const int result=FGGhostEnroll::change(candidate,n,key,add);ok=result&&(result==1||writeOwnedMounted(candidate,n));}
+ unmount();if(ok){memcpy(out,candidate,n*sizeof(Key));count=n;Serial.printf("[GHOST ENROLL] saved=%u\n",(unsigned)n);}return ok;
+}
 void begin(){
   wq=xQueueCreate(128,sizeof(Key));if(BLE_ENABLED)bq=xQueueCreate(96,sizeof(Key));
   if(!wq||(BLE_ENABLED&&!bq))++st.errors;
