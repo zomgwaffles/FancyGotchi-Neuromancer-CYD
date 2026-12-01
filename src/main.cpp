@@ -26,6 +26,8 @@ static constexpr uint8_t CYD_LED_BLUE = 17;
 static constexpr uint16_t C_DIM = 0x31AB; // muted purple-gray outlines on black
 #include "fg_core.h"
 #include "fg_dualcore.h"
+#include "fg_array_records.h"
+#include "fg_ghost_view.h"
 #include "fg_touch.h"
 #include "fg_plugins.h"
 #include "fg_storage.h"
@@ -544,14 +546,14 @@ static void renderGridPanel(){
     case 0:
       panelNum(0,"AP IN RANGE",state.activeAPs);panelNum(1,"NEW",run.newAPs);
       panelNum(2,"TOTAL",intel.wifi);panelNum(3,"CAP",run.fourWayCaptures,C_AMBER);
-      if(intel.bleReady)panelNum(4,"BLE",intel.ble,0xB39F);else panelRow(4,"BLE","--",0xB39F);
+      if(intel.bleReady)panelNum(4,intel.bleLimited?"BLE MIN":"BLE",intel.ble,0xB39F);else panelRow(4,"BLE","--",0xB39F);
       panelNum(5,"CSV ROWS",run.realObservations);
       snprintf(b,sizeof(b),"%s %u ms",FGPlugins::hopMode(),(unsigned)FGPlugins::hopMs());
       panelRow(6,"HOP",b);break;
     case 1:
       if(db.mounted||db.uniqueCommitted)panelNum(0,"WIFI",db.uniqueCommitted);else panelRow(0,"WIFI","--");
       panelNum(1,"RUNS",run.lifetimeRuns);panelNum(2,"CAP",run.lifetimeCAP,C_AMBER);
-      if(intel.lifetimeKnown)panelNum(3,"BLE",intel.lifetimeBLE,0xB39F);else panelRow(3,"BLE","--",0xB39F);
+      if(intel.lifetimeKnown)panelNum(3,"BLE OWN",intel.lifetimeBLE,0xB39F);else panelRow(3,"BLE OWN","--",0xB39F);
       panelTime(4,"TOTAL TIME",run.lifetimeElapsedMs);panelRow(5,"SD",hudSDStatus(sd,db));break;
     case 2:
       panelNum(0,"EAPOL",hs.eapolKey);panelNum(1,"PARTIAL",hs.partial);
@@ -1944,7 +1946,105 @@ static void detailRows(){
     toolLine(188,"LINK MODE","AUTH GATT POLL");
   }
 }
+// P4C.2: short-lived view of authenticated BLE snapshots, never a tracking log.
+static FGArrayRecords::Snapshot ghostSample;
+static FGGhostView::Record ghostRows[4],ghostSelected;
+static uint8_t ghostRowCount=0;
+static uint16_t ghostOffset=0;
+static uint32_t ghostPaintMs=0;
+static bool ghostDetail=false;
+static bool ghostSameSource(const FGArrayRecords::Snapshot& a,const FGArrayRecords::Snapshot& b){
+  return a.valid&&b.valid&&a.bridge==b.bridge&&a.session==b.session&&a.owner==b.owner;
+}
+static void ghostClearView(){
+  ghostSample=FGArrayRecords::Snapshot{};ghostRowCount=0;ghostOffset=0;ghostDetail=false;ghostSelected=FGGhostView::Record{};
+  for(auto& r:ghostRows)r=FGGhostView::Record{};
+}
+static void ghostPrepare(uint32_t now){
+  const auto s=FGArrayRecords::status(3);
+  if(ghostDetail){
+    if(ghostSameSource(s,ghostSample)&&ghostSample.ageMs+(uint32_t)(now-ghostPaintMs)<=60000)return;
+    ghostClearView();
+  }
+  if(!s.valid){ghostClearView();return;}
+  if(!ghostSameSource(s,ghostSample))ghostOffset=0;
+  if(ghostOffset>=s.count)ghostOffset=s.count?((s.count-1)/4)*4:0;
+  ghostSample=s;ghostPaintMs=now;ghostRowCount=0;
+  for(auto& r:ghostRows)r=FGGhostView::Record{};
+  for(unsigned i=0;i<4&&ghostOffset+i<s.count;++i){
+    uint8_t raw[FGArrayRecords::RecordBytes];
+    if(!FGArrayRecords::record(3,s,ghostOffset+i,raw)||!FGGhostView::decode(raw,ghostRows[i])){
+      ghostSample=FGArrayRecords::Snapshot{};ghostRowCount=0;return;
+    }
+    ++ghostRowCount;
+  }
+}
+static void ghostTap(int16_t x,int16_t y){
+  if(ghostDetail){if(y>=209&&y<235&&x>=12&&x<308)ghostDetail=false;return;}
+  if(y>=209&&y<235){
+    if(x>=12&&x<86&&ghostOffset>=4)ghostOffset-=4;
+    else if(x>=234&&x<308&&ghostOffset+4<ghostSample.count)ghostOffset+=4;
+    return;
+  }
+  if(x>=12&&x<308&&y>=59&&y<199){
+    const unsigned i=(y-59)/35;
+    if(i<ghostRowCount&&(y-59)%35<32){
+      const auto s=FGArrayRecords::status(3);
+      if(ghostSameSource(s,ghostSample)&&ghostSample.ageMs+(uint32_t)(millis()-ghostPaintMs)<=60000){ghostSelected=ghostRows[i];ghostDetail=true;}
+    }
+  }
+}
+static void ghostDraw(uint32_t now){
+  constexpr uint16_t purple=0xB39F;
+  char b[64];
+  if(!ghostSample.valid){
+    toolLine(46,"ARRAY BLE",FGDualCore::autoEnabled()?"WAITING FOR SURVEY":"ARRAY OFF",C_AMBER);
+    toolCanvas.setTextColor(C_DIM,C_BG);toolCanvas.drawString("No fresh authenticated BLE snapshot.",12,90,1);
+    toolCanvas.drawString("Enable array link in NET INTEL.",12,107,1);return;
+  }
+  const unsigned age=(ghostSample.ageMs+(uint32_t)(now-ghostPaintMs))/1000;
+  if(ghostDetail){
+    const auto& r=ghostSelected;
+    snprintf(b,sizeof(b),"SAMPLE AGE %us%s",age,ghostSample.truncated?" / PARTIAL":"");
+    toolCanvas.setTextColor(C_AMBER,C_BG);toolCanvas.drawString(b,12,43,1);
+    toolLine(60,"NAME",r.name[0]?r.name:"UNNAMED",purple);
+    char addr[18];FGGhostView::addressText(r,addr);toolLine(78,"ADDRESS",addr,purple);
+    toolLine(96,"ADDR TYPE",FGGhostView::addressType(r.type));
+    snprintf(b,sizeof(b),"%d dBm",(int)r.rssi);toolLine(114,"SAMPLED RSSI",b);
+    if(r.flags&1)snprintf(b,sizeof(b),"0x%04X",(unsigned)r.company);else snprintf(b,sizeof(b),"NOT ADVERTISED");
+    toolLine(132,"COMPANY ID",b,purple);
+    uint16_t id=0;
+    if(FGGhostView::standardService(r,id)){snprintf(b,sizeof(b),"0x%04X",(unsigned)id);toolLine(150,"SERVICE UUID",b,purple);toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString(FGGhostView::serviceLabel(id),12,169,1);}
+    else if(r.flags&2){char uuid[37];FGGhostView::uuidText(r,uuid);toolLine(150,"SERVICE UUID","128-BIT",purple);toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString(uuid,12,169,1);}
+    else toolLine(150,"SERVICE UUID","NOT ADVERTISED",C_DIM);
+    toolCanvas.setTextColor(C_DIM,C_BG);toolCanvas.drawString("Advertised metadata, not verified identity.",12,189,1);
+    toolButton(12,209,296,24,"BACK TO DEVICES",purple);return;
+  }
+  snprintf(b,sizeof(b),"ARRAY BLE / %us%s",age,ghostSample.truncated?" / PARTIAL":"");
+  toolCanvas.setTextColor(ghostSample.truncated?C_AMBER:purple,C_BG);toolCanvas.drawString(b,12,43,1);
+  for(unsigned i=0;i<ghostRowCount;++i){
+    const auto& r=ghostRows[i];const int y=59+i*35;
+    toolCanvas.drawRect(12,y,296,32,C_DIM);
+    // Keep the name clear of the right-aligned RSSI, including long names.
+    char name[25];snprintf(name,sizeof(name),"%.24s",r.name[0]?r.name:"UNNAMED BLE");
+    while(name[0]&&tft.textWidth(name,2)>210)name[strlen(name)-1]=0;
+    toolCanvas.setTextColor(purple,C_BG);toolCanvas.drawString(name,17,y+2,2);
+    snprintf(b,sizeof(b),"%d dBm",(int)r.rssi);toolCanvas.setTextColor(C_GREEN,C_BG);toolCanvas.drawRightString(b,302,y+5,1);
+    uint16_t id=0;
+    if(r.flags&1)snprintf(b,sizeof(b),"%s / CID %04X",FGGhostView::addressType(r.type),(unsigned)r.company);
+    else if(FGGhostView::standardService(r,id))snprintf(b,sizeof(b),"%s / UUID %04X",FGGhostView::addressType(r.type),(unsigned)id);
+    else snprintf(b,sizeof(b),"%s / %s",FGGhostView::addressType(r.type),(r.flags&2)?"128-BIT UUID":"NO SERVICE ID");
+    toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString(b,17,y+20,1);
+  }
+  if(!ghostRowCount)toolLine(90,"SURVEY","NO BLE RECORDS",C_DIM);
+  toolButton(12,209,74,24,"PREV",ghostOffset?purple:C_DIM);
+  toolButton(234,209,74,24,"NEXT",ghostOffset+4<ghostSample.count?purple:C_DIM);
+  snprintf(b,sizeof(b),"%u / %u",ghostSample.count?(unsigned)(ghostOffset/4+1):0,(unsigned)(ghostSample.count+3)/4);
+  toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawCentreString(b,160,217,1);
+}
+
 static void closeToolShell(){
+  ghostClearView();
   deleteCsvName[0]=0;fileNotice=nullptr;
   if(FGWeb::active())FGWeb::stop();
   reconRunning=false;viewSelector=false;FGDualCore::setGhostEnabled(false);
@@ -1993,7 +2093,8 @@ static bool standaloneUI(FGTouch::Action action){
       }
     }else if(y>=3 && y<38 && x>=244 && x<320){
       if(toolPage==11)reconRunning=false;
-      if(toolPage==16)FGDualCore::setGhostEnabled(false);
+      if(toolPage==16&&ghostDetail){ghostDetail=false;detailDirty=true;return true;}
+      if(toolPage==16){ghostClearView();FGDualCore::setGhostEnabled(false);}
       if(toolPage==2||toolPage==10){closeToolShell();Serial.println("[MODE] GRID RUNNER");}
       else toolPage=2;
     }else if(toolPage==2 && y>=210 && y<235){
@@ -2011,8 +2112,8 @@ static bool standaloneUI(FGTouch::Action action){
       else if(x>=112 && x<208)owOffset=0;
       else if(x>=212 && x<308 && owOffset+5<owCount)owOffset+=5;
       detailDirty=true;
-    }else if(toolPage==16 && y>=174 && y<205 && x>=12 && x<308){
-      FGDualCore::resetGhost();detailDirty=true;
+    }else if(toolPage==16){
+      ghostTap(x,y);detailDirty=true;
     }else if(toolPage==9 && y>=174 && y<205){
       if(x<160){surveyFrozen=!surveyFrozen;if(!surveyFrozen)surveyCount=0;}
       else {surveyFrozen=false;surveyCount=0;}
@@ -2057,7 +2158,7 @@ static bool standaloneUI(FGTouch::Action action){
         const uint8_t target=programs[row*2+col];
         matrixVisited|=1U<<(row*2+col);
         toolPage=target;detailPage=0;detailOwner=0;
-        if(toolPage==16)FGDualCore::setGhostEnabled(true);
+        if(toolPage==16){ghostClearView();FGDualCore::setGhostEnabled(false);}
         if(toolPage==9){surveyFrozen=false;surveyCount=0;}
         if(toolPage==10){fileOffset=0;FGFiles::refresh();}
       }
@@ -2114,7 +2215,7 @@ static bool standaloneUI(FGTouch::Action action){
   // Prepare mutable page data once, not on every strip.
   if(toolPage==9&&!surveyFrozen){surveyCount=FGCore::copyAccessPoints(surveyAP,24,true);if(detailPage*4>=surveyCount)detailPage=0;}
   if(toolPage==15&&owOffset>=owCount)owOffset=0;
-  const auto ghostFrame=FGDualCore::ghostStatus();
+  if(toolPage==16)ghostPrepare(now);
   const auto nodeFrame=FGDualCore::status();
   const auto arrayFrame=FGDualCore::arrayStatus();
   auto drawBody=[&](){
@@ -2243,17 +2344,7 @@ static bool standaloneUI(FGTouch::Action action){
     toolLine(92,"ASSESSMENT","OBSERVATION ONLY");toolLine(116,"ENCRYPTION AUDIT","NOT IMPLEMENTED",C_AMBER);
     toolLine(140,"ACTIVE TESTS","DISABLED",C_AMBER);
   }
-  else if(toolPage==16){
-    const auto& g=ghostFrame;
-    toolLine(43,"BLE RECEIVER",g.listening?"LISTENING":"WAITING",g.listening?C_GREEN:C_AMBER);
-    toolNumber(65,"ADVERTISEMENTS",g.advertisements);
-    toolNumber(87,"MANUFACTURER DATA",g.manufacturer);
-    toolNumber(109,"STRONG (>= -60 dBm)",g.strong);
-    toolNumber(131,"MEDIUM (-80 TO -61)",g.medium);
-    toolNumber(153,"WEAK (< -80 dBm)",g.weak);
-    toolButton(12,174,296,30,"RESET COUNTERS",0xB39F);
-    toolCanvas.setTextColor(C_DIM,C_BG);toolCanvas.drawString("Packets, not unique devices. RAM only.",12,218,1);
-  }
+  else if(toolPage==16){ghostDraw(now);}
   else if(toolPage==17){dixieConsole(true,now);}
   else if(toolPage==15){
     const auto rf=FGCore::rfView();const auto& node=nodeFrame;const auto sd=FGStorage::snapshot();

@@ -4,6 +4,7 @@
 #include "fg_apdb.h"
 #include "fg_core.h"
 #include "fg_dualcore.h"
+#include "fg_array_count.h"
 #include "fg_touch.h"
 #include <SD.h>
 #include <SPI.h>
@@ -44,9 +45,7 @@ size_t intelCount=0;
 uint32_t lastIntelTry=0;
 uint8_t scopeMac[6]={};
 bool gpsAllowed=false;
-uint32_t remoteEpoch=0, remoteSeq=0;
-uint16_t remoteOffset=0;
-bool remoteSeen=false;
+FGArrayCount::Cursor remote[2];
 uint32_t remoteProcessed=0;
 
 uint32_t bucket(const uint8_t mac[6]) {
@@ -296,12 +295,9 @@ void tick(){
   FGAccessPoint pending{};
   const uint32_t now=millis();
   const bool intelDue=(!st.intelReady || intelCount) && uint32_t(now-lastIntelTry)>=INTEL_RETRY_MS;
-  const auto remote=FGDualCore::surveyStatus();
-  if(remote.fresh&&(!remoteSeen||remote.epoch!=remoteEpoch||remote.seq!=remoteSeq)){
-    remoteSeen=true;remoteEpoch=remote.epoch;remoteSeq=remote.seq;remoteOffset=0;
-  }
-  // Canonical inventory contains no coordinates and is independent of GPS.
-  const bool remoteDue=remote.fresh&&remoteOffset<remote.count;
+  FGArrayRecords::Snapshot snapshots[2];bool remoteDue=false;
+  for(unsigned i=0;i<2;++i){snapshots[i]=FGArrayRecords::status(i+1);remote[i].sync(snapshots[i]);remoteDue|=remote[i].pending(snapshots[i]);}
+  // The canonical AP inventory stores no coordinates.
   if(initialized && !FGCore::peekDiscoveredAP(pending) && !intelDue&&!remoteDue)return;
   if(!initialized && (uint32_t)(now-lastRetry)<BACKOFF_MS)return;
   lastRetry=now;
@@ -318,18 +314,18 @@ void tick(){
     if(good){FGCore::consumeDiscoveredAP();++processed;}
   }
   if(remoteDue){
-    uint8_t remoteBudget=4;
-    while(good&&remoteBudget--&&remoteOffset<remote.count){
-      DualAP ap{};
-      if(!FGDualCore::surveyRecord(remoteEpoch,remoteSeq,remoteOffset,ap))break;
-      FGAccessPoint seen{};
-      memcpy(seen.bssid,ap.bssid,6);memcpy(seen.ssid,ap.ssid,33);
-      seen.rssi=ap.rssi;seen.channel=ap.channel;
-      good=commit(db,idx,seen);
-      if(good){++remoteOffset;++remoteProcessed;}
+    for(unsigned i=0;i<2&&good;++i){
+      const auto& s=snapshots[i];auto& cursor=remote[i];
+      if(!cursor.pending(s))continue;
+      for(unsigned budget=0;good&&budget<4&&cursor.pending(s);++budget){
+        uint8_t raw[FGArrayRecords::RecordBytes];if(!FGArrayRecords::record(i+1,s,cursor.offset,raw))break;
+        DualAP ap{};memcpy(&ap,raw,sizeof(ap));
+        FGAccessPoint seen{};memcpy(seen.bssid,ap.bssid,6);memcpy(seen.ssid,ap.ssid,33);
+        seen.rssi=ap.rssi;seen.channel=ap.channel;
+        good=commit(db,idx,seen);if(good){++cursor.offset;++remoteProcessed;}
+      }
+      if(good&&cursor.offset==s.count)Serial.printf("[ARRAY APDB] role=%u processed=%u cumulative=%lu (BSSID deduplicated)\n",i+1,cursor.offset,(unsigned long)remoteProcessed);
     }
-    if(good&&remoteOffset==remote.count)
-      Serial.printf("[C5 STORE] survey=%lu processed=%u cumulative=%lu (BSSID deduplicated)\n",(unsigned long)remoteSeq,remoteOffset,(unsigned long)remoteProcessed);
   }
   if(good && ((!st.intelReady && intelDue) || (intelCount && intelDue)))serviceIntel(db,idx,now);
   if(db)db.close();if(idx)idx.close();closeCard();

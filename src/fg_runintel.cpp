@@ -1,5 +1,8 @@
 #include "fg_runintel.h"
 #include "fg_dualcore.h"
+#include "fg_array_count.h"
+#include "fg_wardrive.h"
+#include <new>
 #include "fg_touch.h"
 #include <SD.h>
 #include <SPI.h>
@@ -16,20 +19,24 @@ namespace {
 // Exact on-card hash chains. No fixed unique-device limit or Bloom false positives.
 constexpr uint32_t N=4096;
 struct __attribute__((packed)) Entry { uint32_t next; uint8_t key[7]; };
-struct Key { uint8_t bytes[7]; };
+using Key=FGArrayCount::Key;
 struct Store {const char* data;const char* index;uint32_t count;bool ready;};
 Store wifi{"/RUNWIFI.DAT","/RUNWIFI.IDX",0,false};
 Store ble{"/RUNBLE.DAT","/RUNBLE.IDX",0,false};
-Store allBLE{"/NEUROBLE.DAT","/NEUROBLE.IDX",0,false};
+Store allBLE{"/OWNBLE.DAT","/OWNBLE.IDX",0,false};
 FGRunIntel::Status st{};
 QueueHandle_t wq=nullptr,bq=nullptr;
 std::atomic<bool> active{false};
 bool suspended=false;
 std::atomic<uint32_t> drops{0};
 uint32_t lastTick=0,runEpoch=0;
-uint32_t runStarted=0,remoteEpoch=0,remoteSeq=0;
-uint16_t remoteOffset=0;
-bool remoteSeen=false;
+FGArrayCount::Cursor remote[3];
+uint32_t remoteWindowStart=0;
+bool remoteWindow=false;
+constexpr size_t BLE_CAP=512, OWN_CAP=16;
+Key* runBLE=nullptr;
+size_t runBLECount=0,ownedCount=0;
+Key owned[OWN_CAP];
 // Temporary UI-validation build: leave BLE controller and on-card BLE stores untouched.
 constexpr bool BLE_ENABLED=false;
 bool lifetimeLoaded=false;
@@ -39,6 +46,18 @@ RTC_NOINIT_ATTR uint32_t bleInitGuard;
 bool bleQuarantined=false;
 bool mount(){FGTouch::beginStorageBus();if(SD.begin(5,FGTouch::storageSPI(),4000000))return true;FGTouch::endStorageBus();++st.errors;return false;}
 void unmount(){SD.end();FGTouch::endStorageBus();}
+// Optional private SD allowlist, read only at run start. Fail closed on malformed entries.
+void loadOwned(){
+ ownedCount=0;if(!SD.exists("/BLEOWN.TXT")){Serial.println("[ARRAY BLE] no enrollment file; no persistent BLE IDs");return;}
+ File f=SD.open("/BLEOWN.TXT",FILE_READ);if(!f){++st.errors;return;}
+ char line[20]={};size_t n=0;bool good=true;
+ auto finish=[&](){if(!n)return true;line[n]=0;Key k{};if(!FGArrayCount::parseOwned(line,k))return false;n=0;return FGArrayCount::insert(owned,OWN_CAP,ownedCount,k)!=0;};
+ while(f.available()&&good){int c=f.read();if(c<0){good=false;break;}if(c=='\r')continue;if(c=='\n'){good=finish();continue;}if(n>=19){good=false;break;}line[n++]=(char)c;}
+ if(good)good=finish();f.close();if(!good){ownedCount=0;++st.errors;Serial.println("[ARRAY BLE] malformed enrollment file; persistence disabled");}
+ Serial.printf("[ARRAY BLE] enrolled=%u\n",(unsigned)ownedCount);
+}
+void clearRunBLE(){delete[] runBLE;runBLE=nullptr;runBLECount=0;}
+void resetRemote(){for(unsigned i=0;i<3;++i)remote[i]=FGArrayCount::Cursor{};remoteWindow=false;}
 uint32_t hash(const uint8_t* key){uint32_t h=2166136261UL;for(int i=0;i<7;++i){h^=key[i];h*=16777619UL;}return h%N;}
 bool readAt(File& f,uint32_t off,void* p,size_t n){return f.seek(off)&&f.read((uint8_t*)p,n)==n;}
 bool writeAt(File& f,uint32_t off,const void* p,size_t n){return f.seek(off)&&f.write((const uint8_t*)p,n)==n;}
@@ -153,21 +172,20 @@ void begin(){
   bleQuarantined=(bleInitGuard==BLE_GUARD && reason!=ESP_RST_POWERON);
   if(bleQuarantined)Serial.println("[RUNINTEL] Previous BLE initialization interrupted; BLE quarantined until cold power cycle");
   else bleInitGuard=0;
-  heapReport(BLE_ENABLED?"boot: BLE deferred":"boot: BLE disabled for UI validation");
+  heapReport("boot: array BLE / local BLE disabled");
 }
 bool start(){
   if(!wq||!mount())return false;
-  bool ok=init(wifi,true);
-  bool bleStoreOK=BLE_ENABLED&&bq&&init(ble,true);
-  if(BLE_ENABLED&&!bleStoreOK)++st.errors;
-  unmount();
+  bool ok=init(wifi,true);loadOwned();unmount();
   if(!ok){++st.errors;return false;}
-  xQueueReset(wq);if(bq)xQueueReset(bq);drops=0;st.wifi=st.ble=0;st.bleReady=false;
-  runStarted=millis();remoteSeen=false;remoteOffset=0;
+  xQueueReset(wq);if(bq)xQueueReset(bq);drops=0;st.wifi=st.ble=0;st.bleReady=false;st.bleLimited=false;
+  clearRunBLE();resetRemote();
+  const size_t bytes=BLE_CAP*sizeof(Key);
+  if(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)>=bytes+32768&&heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)>=bytes+2048)
+    runBLE=new(std::nothrow) Key[BLE_CAP];
+  if(!runBLE){++st.errors;Serial.println("[ARRAY BLE] low heap; run BLE count unavailable");}
   suspended=false;if(++runEpoch==0)++runEpoch;active=true;
-  if(bleStoreOK)startBLE();
-  if(!BLE_ENABLED)Serial.println("[RUNINTEL] BLE disabled for UI validation; WiFi-only run");
-  return true;
+  Serial.println("[RUNINTEL] array RF run started; no local BLE scan");return true;
 }
 uint32_t epoch(){return active.load()?runEpoch:0;}
 bool observeWiFi(const uint8_t* mac){
@@ -179,29 +197,41 @@ void tick(){
   if(!lifetimeLoaded && (uint32_t)(now-lastTick)>=5000){lastTick=now;loadLifetimeCount();}
   if(!active.load())return;
   if((uint32_t)(now-lastTick)<250)return;lastTick=now;
-  // A complete remote scan must fit within the current run, not predate it.
-  const auto remote=FGDualCore::surveyStatus();
-  if(remote.fresh&&(!remoteSeen||remote.epoch!=remoteEpoch||remote.seq!=remoteSeq)){
-    remoteSeen=true;remoteEpoch=remote.epoch;remoteSeq=remote.seq;remoteOffset=0;
+  const auto run=FGWardrive::status();
+  const bool allowed=run.logging&&!run.suspended&&run.gpsLoggingAllowed;
+  if(!allowed)remoteWindow=false;
+  else if(!remoteWindow){remoteWindow=true;remoteWindowStart=now;}
+  FGArrayRecords::Snapshot snapshots[3];bool due[3]={};bool any=false;
+  for(unsigned i=0;i<3;++i){
+    auto& s=snapshots[i];s=FGArrayRecords::status(i+1);remote[i].sync(s);
+    // Age is bridge completion age, NOT the time individual packets were heard.
+    if(!allowed||!s.valid||s.ageMs>=(uint32_t)(now-remoteWindowStart)){remote[i].skip(s);continue;}
+    due[i]=remote[i].pending(s)&&(i!=2||runBLE);
+    if(i==2&&runBLE&&!s.count)st.bleReady=true;
+    any|=due[i];
   }
-  const bool remoteDue=remote.fresh&&remoteOffset<remote.count&&
-    uint32_t(now-runStarted)>=remote.ageMs+remote.durationMs;
-  if(!remoteDue&&!uxQueueMessagesWaiting(wq)&&(!bq||!uxQueueMessagesWaiting(bq)))return;
+  if(!any&&!uxQueueMessagesWaiting(wq))return;
   if(!mount())return;
   const bool localOK=drain(wq,wifi,false,24);
-  if(localOK&&remoteDue){
-    for(uint8_t budget=0;budget<4&&remoteOffset<remote.count;++budget){
-      DualAP ap{};
-      if(!FGDualCore::surveyRecord(remoteEpoch,remoteSeq,remoteOffset,ap))break;
-      Key k{};memcpy(k.bytes,ap.bssid,6);
-      if(!add(wifi,k)){++st.errors;break;}
-      ++remoteOffset;
+  if(localOK){
+    for(unsigned i=0;i<3;++i){
+      if(!due[i])continue;auto& s=snapshots[i];auto& cursor=remote[i];
+      for(unsigned budget=0;budget<8&&cursor.pending(s);++budget){
+        uint8_t raw[FGArrayRecords::RecordBytes];if(!FGArrayRecords::record(i+1,s,cursor.offset,raw))break;
+        Key k{};memcpy(k.bytes,raw,i==2?7:6);
+        if(i<2){if(!add(wifi,k)){++st.errors;break;}}
+        else{
+          st.bleReady=true;
+          const int result=FGArrayCount::insert(runBLE,BLE_CAP,runBLECount,k);
+          if(!result&&!st.bleLimited){st.bleLimited=true;Serial.println("[ARRAY BLE] count limit reached; lower bound only");}
+          if(FGArrayCount::contains(owned,ownedCount,k)&&!add(allBLE,k)){++st.errors;break;}
+        }
+        ++cursor.offset;
+      }
+      if(cursor.offset==s.count)Serial.printf("[ARRAY RUN] role=%u processed=%u WIFI=%lu BLE=%u limited=%u\n",i+1,cursor.offset,(unsigned long)wifi.count,(unsigned)runBLECount,st.bleLimited);
     }
-    if(remoteOffset==remote.count)
-      Serial.printf("[C5 RUN] survey=%lu processed=%u total=%lu\n",(unsigned long)remoteSeq,remoteOffset,(unsigned long)wifi.count);
   }
-  if(bq&&st.bleReady)drain(bq,ble,true,16);unmount();
-  st.wifi=wifi.count;st.ble=ble.count;
+  unmount();st.wifi=wifi.count;st.ble=runBLECount;
   if(allBLE.ready){st.lifetimeBLE=allBLE.count;st.lifetimeKnown=true;lifetimeLoaded=true;}st.drops=drops.load();
 }
 void suspend(){
@@ -215,19 +245,20 @@ void suspend(){
 void resume(){
   if(!suspended)return;
   suspended=false;if(++runEpoch==0)++runEpoch;active=true;
-  if(BLE_ENABLED)startBLE();
+  remoteWindow=false;
 }
 void stop(){
-  if(suspended){suspended=false;active=false;return;}
+  if(!active.load()&&!suspended)return;
+  if(suspended){suspended=false;active=false;clearRunBLE();resetRemote();return;}
   active=false;if(scanner&&scanner->isScanning())scanner->stop();
-  if(wq&&(uxQueueMessagesWaiting(wq)||(bq&&uxQueueMessagesWaiting(bq)))){
-    if(mount()){drain(wq,wifi,false,128);if(bq&&st.bleReady)drain(bq,ble,true,96);unmount();}
-    drops+=uxQueueMessagesWaiting(wq)+(bq?uxQueueMessagesWaiting(bq):0);
-    xQueueReset(wq);if(bq)xQueueReset(bq);
+  if(wq&&uxQueueMessagesWaiting(wq)){
+    if(mount()){drain(wq,wifi,false,128);unmount();}
+    drops+=uxQueueMessagesWaiting(wq);xQueueReset(wq);
   }
-  st.wifi=wifi.count;st.ble=ble.count;
+  st.wifi=wifi.count;st.ble=runBLECount;
   if(allBLE.ready){st.lifetimeBLE=allBLE.count;st.lifetimeKnown=true;lifetimeLoaded=true;}st.drops=drops.load();
-  Serial.printf("[RUNINTEL] WIFI=%lu BLE=%lu drops=%lu errors=%lu\n",(unsigned long)st.wifi,(unsigned long)st.ble,(unsigned long)st.drops,(unsigned long)st.errors);
+  Serial.printf("[RUNINTEL] WIFI=%lu BLE=%lu limited=%u drops=%lu errors=%lu\n",(unsigned long)st.wifi,(unsigned long)st.ble,st.bleLimited,(unsigned long)st.drops,(unsigned long)st.errors);
+  clearRunBLE();resetRemote();
 }
 Status status(){return st;}
 }
