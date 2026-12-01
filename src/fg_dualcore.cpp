@@ -49,27 +49,18 @@ static void acceptSession(const GridHostReply& r){
  portEXIT_CRITICAL(&reportMux);
  for(auto p:retired)free(p);
 }
-static void pullRecords(NimBLERemoteService* svc,const GridHostRequest& h,const GridHostReply& status){
- if(status.guard||pullCancel.load())return;
- auto* req=svc->getCharacteristic(GRID_RECORD_REQUEST);
- auto* rep=svc->getCharacteristic(GRID_RECORD_REPLY);
- if(!req||!rep||!req->canWrite()||!rep->canRead()){Serial.println("[ARRAY RECORD] bridge upgrade required");return;}
- unsigned chosen=3;
- portENTER_CRITICAL(&reportMux);
- for(unsigned n=0;n<3;++n){
-  const unsigned i=(nextRole+n)%3;const auto& s=status.slots[i];
-  if(s.complete&&(!cached[i].info.valid||cached[i].info.owner!=s.owner||cached[i].info.survey!=s.survey)){chosen=i;break;}
- }
- portEXIT_CRITICAL(&reportMux);
- if(chosen==3)return;
- nextRole=(chosen+1)%3;const auto& slot=status.slots[chosen];const uint8_t role=chosen+1;
+// The bridge authenticates a host for 6000 ms. Keep a shorter shared
+// application deadline; an in-flight BLE operation may still take longer.
+static bool pullRole(NimBLERemoteCharacteristic* req,NimBLERemoteCharacteristic* rep,
+ const GridHostRequest& h,const GridHostReply& status,unsigned chosen,uint32_t authAt){
+ const auto& slot=status.slots[chosen];const uint8_t role=chosen+1;
  const size_t bytes=(size_t)slot.records*HOST_RECORD_BYTES;
- if(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<bytes+32768||heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<bytes+2048){Serial.printf("[ARRAY RECORD] role=%u low heap; deferred\n",role);return;}
+ if(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<bytes+32768||heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<bytes+2048){Serial.printf("[ARRAY RECORD] role=%u low heap; deferred free=%u largest=%u need=%u\n",role,(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)(bytes+32768));return false;}
  uint8_t* stage=bytes?(uint8_t*)heap_caps_malloc(bytes,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT):nullptr;
- if(bytes&&!stage)return;
+ if(bytes&&!stage)return false;
  const uint32_t start=millis();uint32_t lastAge=slot.ageMs;bool complete=false;unsigned offset=0;
  do {
-  if(pullCancel.load()||(uint32_t)(millis()-start)>4000)break;
+  if(pullCancel.load()||(uint32_t)(millis()-start)>4000||(uint32_t)(millis()-authAt)>=5000)break;
   GridRecordRequest q;q.role=role;q.bridge=h.bridge;q.controller=h.controller;q.session=h.session;q.hostNonce=h.nonce;q.owner=slot.owner;q.survey=slot.survey;q.offset=offset;
   q.nonce=((uint64_t)esp_random()<<32)|esp_random();if(!q.nonce)q.nonce=1;
   if(!gridHostSign(q,FG_DUAL_KEY_READY)||!req->writeValue((const uint8_t*)&q,sizeof(q),true))break;
@@ -95,10 +86,38 @@ static void pullRecords(NimBLERemoteService* svc,const GridHostRequest& h,const 
  free(stage);free(old);
  if(complete)Serial.printf("[ARRAY RECORD] COMPLETE role=%u records=%u truncated=%u elapsed_ms=%lu free=%u\n",role,slot.records,slot.truncated,(unsigned long)(millis()-start),(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
  else if(!pullCancel.load())Serial.printf("[ARRAY RECORD] INCOMPLETE role=%u received=%u/%u; retained previous snapshot\n",role,offset,slot.records);
+ return complete;
+}
+static void pullRecords(NimBLERemoteService* svc,const GridHostRequest& h,const GridHostReply& status,uint32_t authAt){
+ if(status.guard||pullCancel.load())return;
+ auto* req=svc->getCharacteristic(GRID_RECORD_REQUEST);
+ auto* rep=svc->getCharacteristic(GRID_RECORD_REPLY);
+ if(!req||!rep||!req->canWrite()||!rep->canRead()){Serial.println("[ARRAY RECORD] bridge upgrade required");return;}
+ unsigned attempted=0,completed=0;
+ uint8_t tried=0;
+ // Round-robin across connections; within one authenticated connection,
+ // attempt each changed complete role at most once. A slow or failed role
+ // cannot monopolize the next poll. Only one staging allocation at a time.
+ while(attempted<3&&!pullCancel.load()&&(uint32_t)(millis()-authAt)<5000){
+   unsigned chosen=3;
+   portENTER_CRITICAL(&reportMux);
+   for(unsigned n=0;n<3;++n){
+     const unsigned i=(nextRole+n)%3;const auto& slot=status.slots[i];
+     if(!(tried&(1U<<i))&&slot.complete&&(!cached[i].info.valid||cached[i].info.owner!=slot.owner||cached[i].info.survey!=slot.survey)){
+       chosen=i;break;
+     }
+   }
+   portEXIT_CRITICAL(&reportMux);
+   if(chosen==3)break;
+   tried|=1U<<chosen;nextRole=(chosen+1)%3;++attempted;
+   if(pullRole(req,rep,h,status,chosen,authAt))++completed;
+ }
+ Serial.printf("[ARRAY RECORD] BATCH attempted=%u completed=%u elapsed_ms=%lu next_role=%u\n",
+   attempted,completed,(unsigned long)(millis()-authAt),(unsigned)(nextRole+1));
 }
 static void hostTask(void*){
  const HostTarget t=hostTarget;
- bool ok=false;GridHostReply r;
+ bool ok=false;GridHostReply r;uint32_t replyAt=0;
  NimBLEClient* client=NimBLEDevice::createClient();
  do{
   if(!client||pullCancel.load())break;
@@ -115,13 +134,13 @@ static void hostTask(void*){
   q.nonce=((uint64_t)esp_random()<<32)|esp_random();if(!q.nonce)q.nonce=1;
   if(!gridHostSign(q,FG_DUAL_KEY_READY)||!rq->writeValue(reinterpret_cast<const uint8_t*>(&q),sizeof(q),true))break;
   const auto rv=rp->readValue();if(rv.size()!=sizeof(r))break;memcpy(&r,rv.data(),sizeof(r));
-  ok=gridHostReplyValid(r,q,FG_DUAL_KEY_READY);
-  if(ok&&!pullCancel.load()&&enabled.load()){acceptSession(r);pullRecords(svc,q,r);}
+  replyAt=millis();ok=gridHostReplyValid(r,q,FG_DUAL_KEY_READY);
+  if(ok&&!pullCancel.load()&&enabled.load()){acceptSession(r);pullRecords(svc,q,r,replyAt);}
  }while(false);
  if(client){if(client->isConnected())client->disconnect();NimBLEDevice::deleteClient(client);}
  portENTER_CRITICAL(&reportMux);
  ok=ok&&!pullCancel.load()&&enabled.load();
- if(ok){hostSnapshot=r;hostAt=millis();lastSeen.store(hostAt);packets.fetch_add(1);}
+ if(ok){hostSnapshot=r;hostAt=replyAt;lastSeen.store(hostAt);packets.fetch_add(1);}
  portEXIT_CRITICAL(&reportMux);
  if(ok){
   Serial.printf("[ARRAY HOST] VERIFIED bridge=%016llX guard=%u\n",(unsigned long long)t.bridge,r.guard);
@@ -258,7 +277,7 @@ void tick(){
  if(autoOn&&FG_DUAL_KEY_READY&&hostSeen&&(uint32_t)(now-hostSeen)<20000){ht=hostPeer;hostEligible=true;}
  portEXIT_CRITICAL(&reportMux);
  if(hostEligible&&(int32_t)(now-nextHostPull)>=0){
-   nextHostPull=now+15000+esp_random()%2000;
+   nextHostPull=now+10000+esp_random()%2000;
    if(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)>=24*1024&&heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)>=10*1024){
      if(scanner->isScanning())scanner->stop();
      if(!scanner->isScanning()){
