@@ -1,6 +1,7 @@
 // Read-only local status dashboard, explicit opt-in. No injection or internet.
 #include "fg_web.h"
 #include "fg_core.h"
+#include "fg_rfintel.h"
 #include "fg_storage.h"
 #include "fg_deck.h"
 #include "fg_clock.h"
@@ -34,6 +35,7 @@ void noCache() {
 void sendJson() {
   if(!authorized())return;
   const FGSnapshot s = FGCore::snapshot();
+  const auto live=FGRFIntel::status();
   const FGStorageStats d = FGStorage::snapshot();
   char response[540];
   snprintf(response, sizeof(response),
@@ -42,7 +44,7 @@ void sendJson() {
     "\"stations_unique\":%u,\"frames\":%lu,\"beacons\":%lu,"
     "\"data_frames\":%lu,\"eapol_observed\":%lu,\"queue_drops\":%lu,"
     "\"storage_enabled\":%s,\"storage_ok\":%s,\"pcap_saved\":%lu} ",
-    (unsigned)s.channel,(unsigned)s.activeAPs,(unsigned)s.uniqueAPs,
+    (unsigned)s.channel,(unsigned)live.wifi,(unsigned)s.uniqueAPs,
     (unsigned)s.activeStations,(unsigned)s.uniqueStations,
     (unsigned long)s.frames,(unsigned long)s.beacons,(unsigned long)s.dataFrames,
     (unsigned long)s.eapolObserved,(unsigned long)s.dropped,
@@ -50,6 +52,7 @@ void sendJson() {
   String out=response;
   out.trim();
   if (out.endsWith("}")) out.remove(out.length()-1);
+  out+=F(",\"rf_partial\":");out+=(live.partial?"true":"false");
   out+=F(",\"deck_name\":");
   // Only allow uppercase ASCII alphanumerics and -_.@ at input layer.
   out+='"'; out+=FGDeck::name(); out+='"';
@@ -101,9 +104,8 @@ void sendAPs() {
   if(!authorized())return;
   constexpr size_t LIMIT = 16;
   FGAccessPoint aps[LIMIT];
-  const size_t count = FGCore::copyAccessPoints(aps, LIMIT, true);
-  // The radio's registry holds up to 128 APs; the dashboard displays the
-  // 16 strongest recently seen entries rather than pretending it's exhaustive.
+  const size_t count = FGRFIntel::copyAccessPoints(aps, LIMIT);
+  // Shared strongest live APs; not the full inventory.
   String response;
   response.reserve(2000);
   response += F("{\"limit\":16,\"active_only\":true,\"aps\":[");
