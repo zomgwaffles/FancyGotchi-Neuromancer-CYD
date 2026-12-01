@@ -27,6 +27,7 @@ static constexpr uint16_t C_DIM = 0x31AB; // muted purple-gray outlines on black
 #include "fg_core.h"
 #include "fg_dualcore.h"
 #include "fg_array_records.h"
+#include "fg_rfintel.h"
 #include "fg_ghost_view.h"
 #include "fg_ghost_labels.h"
 #include "fg_ghost_session.h"
@@ -546,7 +547,7 @@ static void renderGridPanel(){
   const auto intel=FGRunIntel::status();const auto hs=FGHandshake::status();const auto gps=FGGps::snapshot();
   switch(gridPage){
     case 0:
-      panelNum(0,"AP IN RANGE",state.activeAPs);panelNum(1,"NEW",run.newAPs);
+      panelNum(0,FGRFIntel::status().partial?"AP RANGE (PART)":"AP IN RANGE",state.activeAPs);panelNum(1,"NEW",run.newAPs);
       panelNum(2,"TOTAL",intel.wifi);panelNum(3,"CAP",run.fourWayCaptures,C_AMBER);
       if(intel.bleReady)panelNum(4,intel.bleLimited?"BLE MIN":"BLE",intel.ble,0xB39F);else panelRow(4,"BLE","--",0xB39F);
       panelNum(5,"CSV ROWS",run.realObservations);
@@ -1055,6 +1056,12 @@ static uint32_t lastLog = 0;
 static void pollCore() {
   FGCore::tick();
   state = FGCore::snapshot();
+  FGRFIntel::tick();
+  const auto live=FGRFIntel::status();
+  state.activeAPs=live.wifi;
+  state.strongestRSSI=live.strongestRSSI;
+  state.strongestChannel=live.strongestChannel;
+  memcpy(state.strongestSSID,live.strongestSSID,sizeof(state.strongestSSID));
   nearby = state.activeAPs;
   strongest = state.strongestRSSI;
   totalUnique = state.uniqueAPs;
@@ -1910,7 +1917,7 @@ static void dixieConsole(bool full,uint32_t now){
       break;
     case 1:
       dixieRow(82,"RADIO",radio?"PASSIVE":"PAUSED",radio?C_GREEN:C_AMBER);
-      snprintf(b,sizeof(b),"%u",state.activeAPs);dixieRow(96,"LOCAL APs",b,C_FG);
+      snprintf(b,sizeof(b),"%u",state.activeAPs);dixieRow(96,"LIVE APs",b,C_FG);
       snprintf(b,sizeof(b),"%u",state.channel);dixieRow(110,"CHANNEL",b,C_FG);
       snprintf(b,sizeof(b),"%lu",(unsigned long)rf.alerts);dixieRow(124,"RF ALERTS",b,rf.alerts?C_AMBER:C_FG);
       speech=!radio?"No fresh traffic while paused.":rf.alerts?"ICE chatter noted. Not proof of attack.":"Listening, not touching the matrix.";
@@ -2432,7 +2439,7 @@ static bool standaloneUI(FGTouch::Action action){
     tft.drawFastHLine(4,35,312,C_MAGENTA);
   }
   // Prepare mutable page data once, not on every strip.
-  if(toolPage==9&&!surveyFrozen){surveyCount=FGCore::copyAccessPoints(surveyAP,24,true);if(detailPage*4>=surveyCount)detailPage=0;}
+  if(toolPage==9&&!surveyFrozen){surveyCount=FGRFIntel::copyAccessPoints(surveyAP,24);if(detailPage*4>=surveyCount)detailPage=0;}
   if(toolPage==15&&owOffset>=owCount)owOffset=0;
   if(toolPage==16&&ghostView==0)ghostPrepare(now);
   const auto nodeFrame=FGDualCore::status();
@@ -2466,9 +2473,9 @@ static bool standaloneUI(FGTouch::Action action){
     toolNumber(77,"LAST WINDOW FRAMES",n);toolLine(106,"MONITOR",rf.paused?"FROZEN":"PASSIVE");
     toolCanvas.setTextColor(C_WHITE,C_BG);toolCanvas.drawString("Disconnect activity is not proof of attack.",12,155,1);
   }else if(toolPage==5){
-    toolNumber(49,"AP IN RANGE",state.activeAPs);toolNumber(77,"STATIONS",state.activeStations);
+    toolNumber(49,FGRFIntel::status().partial?"AP RANGE (PART)":"AP IN RANGE",state.activeAPs);toolNumber(77,"LOCAL STATIONS",state.activeStations);
     char b[24];snprintf(b,sizeof(b),"%d dBm",state.strongestRSSI);toolLine(105,"STRONGEST",state.activeAPs?b:"--");
-    toolNumber(129,"FRAMES",state.frames);toolNumber(151,"DROPS",state.dropped);
+    toolNumber(129,"LOCAL FRAMES",state.frames);toolNumber(151,"LOCAL DROPS",state.dropped);
     const auto rf=FGCore::rfView();
     char detail[48];
     if(toolSignalChannel){const auto& c=rf.channel[toolSignalChannel-1];if(c.frames)snprintf(detail,sizeof(detail),"CH%02u MEAN: %ld dBm",toolSignalChannel,(long)(c.rssiSum/(int32_t)c.frames));else snprintf(detail,sizeof(detail),"CH%02u: NO SAMPLE",toolSignalChannel);}
@@ -2499,7 +2506,7 @@ static bool standaloneUI(FGTouch::Action action){
       if(a.verified&&s.complete){snprintf(b,sizeof(b),"%u%s REC / %lus",s.records,s.truncated?"+":"",(unsigned long)(s.ageMs/1000));toolCanvas.drawRightString(b,301,y+10,1);}
       else toolCanvas.drawRightString(!a.verified?"NO LINK":s.owner?"WAIT / STALE":"VACANT",301,y+10,1);
     }
-    toolCanvas.setTextColor(C_AMBER,C_BG);toolCanvas.drawCentreString("SUMMARY ONLY / NO REMOTE LOGGING",160,171,1);
+    toolCanvas.setTextColor(C_AMBER,C_BG);toolCanvas.drawCentreString("LIVE UNION / GPS EXPORT LOCAL",160,171,1);
     // Shared array controls are drawn above the ROM footer.
   }
   else if(toolPage==9){
@@ -2550,7 +2557,7 @@ static bool standaloneUI(FGTouch::Action action){
     toolButton(12,145,296,27,"CYCLE HOP SPEED",C_FG);toolButton(12,178,296,27,"CYCLE BRIGHTNESS",C_FG);
   }else if(toolPage==13){
     toolLine(44,"LOCAL RADIO",state.running?"RUNNING":"NOT READY");
-    toolNumber(68,"CHANNEL",state.channel);toolNumber(92,"AP IN RANGE",state.activeAPs);
+    toolNumber(68,"CHANNEL",state.channel);toolNumber(92,FGRFIntel::status().partial?"AP RANGE (PART)":"AP IN RANGE",state.activeAPs);
     toolLine(116,"COMMAND LINK",FGWeb::active()?"ONLINE":"OFFLINE");
     toolLine(140,"LAN ASSOCIATION",FGUpload::connected()?"CONNECTED":"NOT CONNECTED",FGUpload::connected()?C_GREEN:C_DIM);
     toolLine(164,"SAVED WIFI",FGUpload::ssid().length()?"CONFIGURED":"NOT CONFIGURED");
