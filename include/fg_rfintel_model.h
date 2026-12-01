@@ -1,0 +1,39 @@
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+
+// Pure, bounded read-model primitives. No allocation, storage or radio control.
+namespace FGRFIntel {
+constexpr uint32_t FreshMs=30000;
+constexpr size_t WifiCapacity=384; // current local + two authenticated 128-record slots
+struct Identity {uint8_t bytes[6];};
+template<size_t N> struct WifiUnion {
+ Identity keys[N];
+ size_t count=0;
+ bool overflow=false;
+ void clear(){count=0;overflow=false;}
+ bool add(const uint8_t* mac){
+  for(size_t i=0;i<count;++i)if(!memcmp(keys[i].bytes,mac,6))return false;
+  if(count==N){overflow=true;return false;}
+  memcpy(keys[count++].bytes,mac,6);return true;
+ }
+};
+inline bool fresh(uint32_t age){return age<=FreshMs;}
+template<class S> inline bool sameSurvey(const S& a,const S& b){
+ return a.valid&&b.valid&&a.bridge==b.bridge&&a.session==b.session&&a.owner==b.owner&&a.survey==b.survey&&a.count==b.count&&a.truncated==b.truncated;
+}
+struct Source {
+ uint32_t ageMs=0;
+ uint16_t records=0;
+ bool available=false,fresh=false,partial=false;
+};
+struct Summary {
+ Source local,wifi2g,wifi5g,ble;
+ uint16_t wifi=0;
+ int16_t strongestRSSI=-100;
+ uint8_t strongestChannel=0;
+ char strongestSSID[33]={};
+ bool partial=false;
+};
+}
