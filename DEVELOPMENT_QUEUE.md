@@ -4,6 +4,12 @@
 
 New feedback is appended here. Do not drop or silently replace a pending item. Finish the current implementation milestone, then continue in order; compile/hardware checks remain separately marked until verified. User ideas do not imply hardware test success.
 
+## P5.1 implementation checkpoint — 2026-12-01
+- Baseline 170a32e includes accepted P4C.5B2 (b5ac461). Initial shared live Wi-Fi engine now implemented: local cache plus current authenticated 2G/5G snapshots, exact BSSID union, strongest 24 inventory, 30-second snapshot freshness, per-source availability/truncation and rollback on changed survey identity. BLE source metadata exposed only; Ghost Signal and BLE session counts unchanged.
+- HUD AP range, signal, live inventory and web AP list use shared model; packet/station and GPS/CSV paths stay local. Current fixed-role transport remains. Partial indicator denotes missing/stale/truncated source, not a complete inventory. Remote ages denote survey age rather than exact observation time.
+- Revised accepted architecture: same acquisition pipeline for GRID RUN and SENSE/NET; grid runs record GPS-associated observations for export, live tools omit coordinates and default to temporary storage. Future bridge scheduler allocates multiple nodes to the same job, or divides channels by demand. Profile commands, multi-owner aggregation, session/lifetime integration, channel distributions, tool acquisition boundaries and recording policy remain pending. PURE-WARDRIVER is a reference only; no code imported.
+- P5.1 initial live Wi-Fi subset implemented, not validated; host fixture supplied, firmware compile, heap and hardware tests pending. Do not flash external boards for this step. Previous stage definitions below retained for traceability; revised architecture takes precedence.
+
 ## Current priority: P5 — Unified RF Data Engine (accepted 2026-12-01)
 P4C restored hardware baseline: GRID_BRIDGE + three identical GRID_NODEs + existing CYD; operator confirmed all three jobs and live CYD data. Do not resume obsolete bench stages. Preserve prior queue entries as history; superseded states are not blockers for P5.
 
