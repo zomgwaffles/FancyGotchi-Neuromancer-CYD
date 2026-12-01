@@ -50,6 +50,8 @@ struct FGRFChannel {uint32_t frames=0, beacons=0, probes=0, disconnects=0, dwell
 struct FGRFView {FGRFChannel channel[11]; uint32_t elapsedMs=0, alerts=0, lastAlertMs=0; bool paused=false;};
 namespace FGCore {
   FGRFView rfView();
+  // Main-loop only, local cache; callback must not mutate the cache.
+  void visitActiveAccessPoints(void (*visitor)(const FGAccessPoint&,void*),void* context);
   // Copy up to `capacity` APs in descending RSSI order; no dynamic allocation.
   // Called from the main loop, NOT from the Wi-Fi callback.
   size_t copyAccessPoints(FGAccessPoint* out, size_t capacity, bool activeOnly, bool locationOnly=false);
