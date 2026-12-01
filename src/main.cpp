@@ -3,6 +3,7 @@
 #include <TFT_eSPI.h>
 #include <esp_timer.h>
 #include <esp_system.h>
+#include <esp_heap_caps.h>
 #include <stdarg.h>
 #include "fg_layout_generated.h"
 #include "neuromancer_art.h"
@@ -1347,19 +1348,30 @@ static void tickUiTest(){
   else {stopUiTest();Serial.println("[UI TEST] sequence complete");}
 }
 static void uiTestCommand(const char* cmd){
-  if(!strcmp(cmd,"c5 survey")){
-    const auto link=FGDualCore::status();
-    Serial.printf("[DUAL] status=%s retry=%lu ms receiver=%u verified=%u key=%u\n",link.reason,(unsigned long)link.retryMs,link.enabled,link.verified,link.keyReady);
-    const auto s=FGDualCore::surveyStatus();
-    Serial.printf("[C5 AP] fresh=%u busy=%u epoch=%lu seq=%lu records=%u 2G=%u 5G=%u age=%lu ms duration=%lu ms completed=%lu errors=%lu truncated=%u\n",
-      s.fresh,s.busy,(unsigned long)s.epoch,(unsigned long)s.seq,s.count,s.ap24,s.ap5,(unsigned long)s.ageMs,(unsigned long)s.durationMs,(unsigned long)s.completed,(unsigned long)s.errors,s.truncated);
-    // Bounded read-only diagnostic; do not print keys or save observations.
-    DualAP rows[8];const size_t n=FGDualCore::copySurvey(rows,8);
-    for(size_t i=0;i<n;++i){
-      char name[33];snprintf(name,sizeof(name),"%s",rows[i].ssid);
-      for(char* p=name;*p;++p)if((unsigned char)*p<32||(unsigned char)*p>126)*p='?';
-      Serial.printf("[C5 AP] CH %u RSSI %d SSID %.32s\n",rows[i].channel,rows[i].rssi,name);
-    }
+  if(!strcmp(cmd,"rf stats")||!strcmp(cmd,"c5 survey")){
+    // One published sample: no extra acquisition, allocations, or SD writes.
+    const auto s=FGRFIntel::status();
+    const auto printSource=[](const char* name,const FGRFIntel::Source& v){
+      const char* status=!v.available?"UNAVAILABLE":!v.fresh?"STALE/REJECTED":v.partial?"PARTIAL":"FRESH";
+      Serial.printf("[RF STATS] %-10s records=%u included=%u age_ms=%lu state=%s partial=%u\n",
+        name,(unsigned)v.records,(unsigned)(v.fresh?v.records:0),(unsigned long)v.ageMs,status,(unsigned)v.partial);
+    };
+    printSource("CYD",s.local);
+    printSource("ARRAY_2G",s.wifi2g);
+    printSource("ARRAY_5G",s.wifi5g);
+    // BLE is currently metadata for the single authenticated BLE slot, not a Wi-Fi contribution.
+    printSource("ARRAY_BLE",s.ble);
+    const unsigned raw=(s.local.fresh?s.local.records:0)+(s.wifi2g.fresh?s.wifi2g.records:0)+(s.wifi5g.fresh?s.wifi5g.records:0);
+    Serial.printf("[RF STATS] wifi_raw=%u wifi_unique=%u duplicates=%u status=%s\n",
+      raw,(unsigned)s.wifi,raw>=s.wifi?raw-s.wifi:0,s.partial?"PARTIAL":"LIVE");
+    Serial.printf("[RF STATS] strongest_valid=%u strongest_ch=%u strongest_rssi=%d hud_ap=%u\n",
+      (unsigned)(s.wifi!=0),(unsigned)s.strongestChannel,(int)s.strongestRSSI,(unsigned)state.activeAPs);
+    const auto run=FGRunIntel::status();const auto db=FGAPDB::status();
+    Serial.printf("[RF STATS] session_wifi=%lu session_ble=%lu lifetime_wifi=%lu (existing stores)\n",
+      (unsigned long)run.wifi,(unsigned long)run.ble,(unsigned long)db.uniqueCommitted);
+    Serial.printf("[RF STATS] heap_free=%u internal_free=%u internal_largest=%u\n",
+      (unsigned)ESP.getFreeHeap(),(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
+      (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
     return;
   }
   if(!strcmp(cmd,"touch status")){Serial.printf("[TOUCH] calibration=%s\n",FGTouch::calibrated()?"VALID":"MISSING");return;}
@@ -1368,7 +1380,7 @@ static void uiTestCommand(const char* cmd){
     if(FGWardrive::status().logging){Serial.println("[TOUCH] End run before recalibrating");return;}
     touchCalibrationRequested=true;Serial.println("[TOUCH] Calibration requested; follow on-screen targets");return;
   }
-  if(!strcmp(cmd,"test help")){Serial.println("test moods | mood <name> | dialogue | incursion | incursions | molly | dixie | wintermute | neuromancer | ice | dissolve | blackice | storage | green | red | redraw | blue | gpio17 | all | stop");return;}
+  if(!strcmp(cmd,"test help")){Serial.println("rf stats | c5 survey (alias) | test moods | mood <name> | dialogue | incursion | incursions | molly | dixie | wintermute | neuromancer | ice | dissolve | blackice | storage | green | red | redraw | blue | gpio17 | all | stop");return;}
   if(!strcmp(cmd,"test stop")){redTestUntil=0;handshakeLedUntil=0;if(blueLedUntil){digitalWrite(CYD_LED_BLUE,HIGH);blueLedUntil=0;}stopUiTest();updateRedLED(millis());return;}
   if(strncmp(cmd,"test ",5))return;
   if(FGWardrive::status().logging || FGPlugins::inSettings() || FGKeyboard::active() || FGIntrusion::active() || testSteps){
