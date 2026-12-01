@@ -1,5 +1,5 @@
-// GRID_BRIDGE: phase 1, authenticated exclusive job allocation only.
-#include "job_protocol.h"
+// GRID_BRIDGE: phase 3, authenticated jobs and survey upload.
+#include "survey_upload.h"
 using namespace GridJobs;
 static Registry registry;
 static uint64_t bridgeId=0,session=0;
@@ -8,18 +8,33 @@ static bool running=false,guard=true;
 static NimBLECharacteristic *challengeChar=nullptr,*replyChar=nullptr;
 static uint16_t activeHandle=0xffff;
 static uint64_t challenge=0;
+static NimBLECharacteristic* ackChar=nullptr;
+static uint64_t authNode=0,authNonce=0;
+static uint8_t authRole=STANDBY;
+static uint32_t authUntil=0;
+struct SurveyState {
+ uint64_t owner=0,survey=0;
+ uint16_t total=0,next=0,filtered=0;
+ uint32_t scanMs=0;
+ uint8_t truncated=0;
+ bool complete=false;
+ uint8_t data[GRID_CAP][GRID_RECORD_BYTES]={};
+};
+// Accessed only by serialized GATT callbacks. Latest snapshot per job, volatile.
+static SurveyState surveys[3];
+static void clearAuth(){authNode=0;authNonce=0;authRole=STANDBY;authUntil=0;}
 static portMUX_TYPE registryMux=portMUX_INITIALIZER_UNLOCKED;
 class BridgeServer:public NimBLEServerCallbacks {
  void onConnect(NimBLEServer* s,NimBLEConnInfo& info) override {
   if(activeHandle!=0xffff){s->disconnect(info.getConnHandle());return;}
-  activeHandle=info.getConnHandle();challenge=jobRandom();
+  activeHandle=info.getConnHandle();challenge=jobRandom();clearAuth();
   JobChallenge c;c.session=session;c.challenge=challenge;
   challengeChar->setValue((const uint8_t*)&c,sizeof(c));
-  const uint8_t invalid=0;replyChar->setValue(&invalid,1);
+  const uint8_t invalid=0;replyChar->setValue(&invalid,1);ackChar->setValue(&invalid,1);
  }
  void onDisconnect(NimBLEServer*,NimBLEConnInfo& info,int) override {
   if(info.getConnHandle()!=activeHandle)return;
-  activeHandle=0xffff;challenge=0;
+  activeHandle=0xffff;challenge=0;clearAuth();
  }
 } serverCallbacks;
 class JobHandler:public NimBLECharacteristicCallbacks {
@@ -42,10 +57,52 @@ class JobHandler:public NimBLECharacteristicCallbacks {
   else {r.role=registry.request(req.node,now);r.status=r.role?1:0;r.leaseMs=r.role?NODE_LEASE_MS:0;}
   portEXIT_CRITICAL(&registryMux);
   if(!dualSurveySign(r))return;
+  if(r.status==1){authNode=req.node;authNonce=req.nonce;authRole=r.role;authUntil=now+NODE_LEASE_MS;}
   replyChar->setValue((const uint8_t*)&r,sizeof(r));
   Serial.printf("[BRIDGE] JOB node=%016llX role=%s status=%u lease_ms=%lu\n",(unsigned long long)req.node, name(r.role),r.status,(unsigned long)r.leaseMs);
  }
 } jobHandler;
+class SurveyHandler:public NimBLECharacteristicCallbacks {
+ void onWrite(NimBLECharacteristic* c,NimBLEConnInfo& info) override {
+  if(info.getConnHandle()!=activeHandle)return;
+  const uint8_t invalid=0;ackChar->setValue(&invalid,1);
+  SurveyUpload p;const auto bytes=c->getValue();
+  if(bytes.size()!=sizeof(p))return;
+  memcpy(&p,bytes.data(),sizeof(p));
+  if(p.magic!=0xd1||p.version!=1||!authNode||p.node!=authNode||p.session!=session||
+     p.jobNonce!=authNonce||p.role!=authRole||p.role<WIFI_2G||p.role>BLE_SCAN||
+     due(millis(),authUntil)||!p.survey||!p.nonce||p.total>GRID_CAP||p.offset>p.total||
+     p.count!=min((unsigned)GRID_PAGE,(unsigned)(p.total-p.offset))||p.truncated>1||
+     (p.role!=BLE_SCAN&&p.filtered)||!dualSurveyVerify(p))return;
+  for(unsigned i=0;i<p.count;++i)if(!gridRecordValid(p.role,p.data[i]))return;
+  auto& s=surveys[p.role-1];
+  if(s.owner!=p.node||s.survey!=p.survey){
+   if(p.offset==0){
+    s.owner=p.node;s.survey=p.survey;s.total=p.total;s.next=0;s.filtered=p.filtered;
+    s.scanMs=p.scanMs;s.truncated=p.truncated;s.complete=false;
+   }else{
+    // The bridge lost its partial state, e.g. after reboot. Ask for restart.
+    SurveyAck a;a.role=p.role;a.node=p.node;a.session=session;a.jobNonce=p.jobNonce;
+    a.survey=p.survey;a.nonce=p.nonce;a.total=p.total;
+    if(dualSurveySign(a))ackChar->setValue((const uint8_t*)&a,sizeof(a));
+    return;
+   }
+  }
+  if(s.total!=p.total||s.filtered!=p.filtered||s.scanMs!=p.scanMs||s.truncated!=p.truncated)return;
+  if(!s.complete&&p.offset==s.next){
+   for(unsigned i=0;i<p.count;++i)memcpy(s.data[s.next+i],p.data[i],GRID_RECORD_BYTES);
+   s.next+=p.count;
+   if(s.next==s.total){
+    s.complete=true;
+    Serial.printf("[BRIDGE] SURVEY COMPLETE node=%016llX role=%s survey=%016llX records=%u filtered=%u truncated=%u scan_ms=%lu\n",
+     (unsigned long long)p.node,name(p.role),(unsigned long long)p.survey,s.total,s.filtered,s.truncated,(unsigned long)s.scanMs);
+   }
+  }
+  SurveyAck a;a.role=p.role;a.node=p.node;a.session=session;a.jobNonce=p.jobNonce;
+  a.survey=p.survey;a.nonce=p.nonce;a.total=p.total;a.next=s.next;a.complete=s.complete;
+  if(dualSurveySign(a))ackChar->setValue((const uint8_t*)&a,sizeof(a));
+ }
+} surveyHandler;
 void setup(){
  Serial.begin(115200);bridgeId=ESP.getEfuseMac();
  if(!ARRAY_KEY_READY||!NimBLEDevice::init("GRID-BRIDGE")){Serial.println("[BRIDGE] INIT FAILED");return;}
@@ -56,14 +113,17 @@ void setup(){
  challengeChar=svc->createCharacteristic(JOB_CHALLENGE,NIMBLE_PROPERTY::READ,sizeof(JobChallenge));
  auto* request=svc->createCharacteristic(JOB_REQUEST,NIMBLE_PROPERTY::WRITE,sizeof(JobRequest));
  replyChar=svc->createCharacteristic(JOB_REPLY,NIMBLE_PROPERTY::READ,sizeof(JobReply));
- if(!challengeChar||!request||!replyChar)return;
+ auto* upload=svc->createCharacteristic(SURVEY_UPLOAD,NIMBLE_PROPERTY::WRITE,sizeof(SurveyUpload));
+ ackChar=svc->createCharacteristic(SURVEY_ACK,NIMBLE_PROPERTY::READ,sizeof(SurveyAck));
+ if(!challengeChar||!request||!replyChar||!upload||!ackChar)return;
+ upload->setCallbacks(&surveyHandler);
  request->setCallbacks(&jobHandler);svc->start();server->start();server->advertiseOnDisconnect(true);
  auto* adv=NimBLEDevice::getAdvertising();if(!adv)return;
  adv->setConnectableMode(BLE_GAP_CONN_MODE_UND);adv->setMinInterval(160);adv->setMaxInterval(240);
  ArrayMsg m;m.kind=JOB_BRIDGE_KIND;m.id=bridgeId;m.seq=1;
  bootMs=millis();
  running=sendMsg(adv,m);
- Serial.printf("[BRIDGE] JOB BENCH / %s / NODE=%016llX / BOOT GUARD=%lu\n",running?"ONLINE":"FAILED",(unsigned long long)bridgeId,(unsigned long)BRIDGE_HOLD_MS);
+ Serial.printf("[BRIDGE] SURVEY P3 / %s / NODE=%016llX / BOOT GUARD=%lu\n",running?"ONLINE":"FAILED",(unsigned long long)bridgeId,(unsigned long)BRIDGE_HOLD_MS);
 }
 void loop(){
  if(!running){delay(1000);return;}
