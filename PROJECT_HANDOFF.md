@@ -1,6 +1,11 @@
 # GRID RUNNER — current project handoff
 Updated 2026-12-01. Read the authoritative baseline first, then DEVELOPMENT_QUEUE.md and current source. Historical material below is retained for traceability, not deployment instructions.
 
+## P5.1B bounded batch refresh — 2026-12-01
+- P5.1A hardware passed: operator logs show CYD 18 + array 5G 3 = unique 21 = HUD 21; later CYD 14 + array 2G 2 = raw 16, duplicates 2, unique 14 = HUD 14. BLE cache 3; heap free 55056, internal 51964, largest 36852. Rotating stale sources observed (5G age 47750 ms, earlier 2G unavailable). Basic live Wi-Fi union and overlap verified; simultaneous source freshness not yet verified.
+- CYD transport now attempts up to three changed complete role snapshots on one authenticated connection, sequential staging only, round-robin across polls (not strict oldest-first). Existing per-role 4 s budget, shared 5 s application budget after reply, bridge authentication expires at 6 s; blocking BLE operations can exceed the application budget. Keep prior valid snapshot on incomplete transfer, retain all authentication/identity and memory checks. Poll interval changed from 15–17 s to 10–12 s, host status age anchored at reply receipt. New BATCH attempted/completed/elapsed and detailed low-heap diagnostics.
+- Compile and upload CYD only (COM37 currently); no bridge/node protocol or firmware changes. Verify repeated BATCH completions, all three sources fresh simultaneously via rf stats, raw=unique+duplicates, HUD=unique, heap and responsiveness. High-density performance, scan/upload contention, dynamic job profiles, recording and other screen migrations remain pending. No claim of guaranteed freshness.
+
 ## P5.1A hardware evidence and diagnostics — 2026-12-01
 - Operator compiled and flashed CYD on COM37 at P5.1 checkpoint 6659869. Verified authenticated bridge; boot guard cleared, all three roles assigned, 2G and 5G surveys reported. Operator observed channel 132 in LIVE APs (external 5 GHz import confirmed) and devices in GHOST SIGNAL.
 - One transient record-transfer low-heap deferral; displayed free heap 41120 then 48044 bytes, operator reported no further deferrals. No threshold changes or memory optimization; sustained high-density operation still untested.
