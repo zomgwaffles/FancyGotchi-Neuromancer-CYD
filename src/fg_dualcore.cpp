@@ -1,5 +1,6 @@
 #include "fg_dualcore.h"
 #include "fg_dual_protocol.h"
+#include "grid_host_status.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <cstring>
@@ -30,6 +31,45 @@ FGDualCore::SurveyStatus survey;
 uint32_t receivedAt=0,receivedAge=0,nextPull=0;
 struct PullTarget {ble_addr_t address;uint32_t epoch,seq;};
 PullTarget target{};
+struct HostTarget {ble_addr_t address{};uint64_t bridge=0;};
+HostTarget hostTarget{},hostPeer{};
+uint32_t hostSeen=0,hostAt=0,nextHostPull=0;
+uint64_t linkedBridge=0;
+static void hostTask(void*){
+ const HostTarget t=hostTarget;
+ bool ok=false;GridHostReply r;
+ NimBLEClient* client=NimBLEDevice::createClient();
+ do{
+  if(!client||pullCancel.load())break;
+  client->setConnectTimeout(3000);
+  if(!client->connect(NimBLEAddress(t.address),true,false,true))break;
+  auto* svc=client->getService(GRID_HOST_SERVICE);if(!svc)break;
+  auto* cc=svc->getCharacteristic(GRID_HOST_CHALLENGE);
+  auto* rq=svc->getCharacteristic(GRID_HOST_REQUEST);
+  auto* rp=svc->getCharacteristic(GRID_HOST_REPLY);
+  if(!cc||!rq||!rp||!cc->canRead()||!rq->canWrite()||!rp->canRead()||pullCancel.load())break;
+  GridHostChallenge c;const auto cv=cc->readValue();if(cv.size()!=sizeof(c))break;
+  memcpy(&c,cv.data(),sizeof(c));if(!c.session||!c.challenge)break;
+  GridHostRequest q;q.bridge=t.bridge;q.controller=ESP.getEfuseMac();q.session=c.session;q.challenge=c.challenge;
+  q.nonce=((uint64_t)esp_random()<<32)|esp_random();if(!q.nonce)q.nonce=1;
+  if(!gridHostSign(q,FG_DUAL_KEY_READY)||!rq->writeValue(reinterpret_cast<const uint8_t*>(&q),sizeof(q),true))break;
+  const auto rv=rp->readValue();if(rv.size()!=sizeof(r))break;memcpy(&r,rv.data(),sizeof(r));
+  ok=gridHostReplyValid(r,q,FG_DUAL_KEY_READY);
+ }while(false);
+ if(client){if(client->isConnected())client->disconnect();NimBLEDevice::deleteClient(client);}
+ portENTER_CRITICAL(&reportMux);
+ ok=ok&&!pullCancel.load()&&enabled.load();
+ if(ok){hostAt=millis();linkedBridge=t.bridge;lastSeen.store(hostAt);packets.fetch_add(1);}
+ portEXIT_CRITICAL(&reportMux);
+ if(ok){
+  Serial.printf("[ARRAY HOST] VERIFIED bridge=%016llX guard=%u\n",(unsigned long long)t.bridge,r.guard);
+  const char* names[]={"WIFI_2G","WIFI_5G","BLE_SCAN"};
+  for(unsigned i=0;i<3;++i){const auto& s=r.slots[i];
+   Serial.printf("[ARRAY HOST] role=%s owner=%016llX complete=%u records=%u age_ms=%lu truncated=%u\n",names[i],(unsigned long long)s.owner,s.complete,s.records,(unsigned long)s.ageMs,s.truncated);
+  }
+ }else if(!pullCancel.load())Serial.println("[ARRAY HOST] poll failed; retry scheduled");
+ pullBusy.store(false);vTaskDelete(nullptr);
+}
 static void pullTask(void*){
  const PullTarget t=target;
  bool ok=false,truncated=false;
@@ -103,6 +143,19 @@ class Receiver:public NimBLEScanCallbacks {
   if(!c5On.load())return;
   if(d->haveManufacturerData()){
     const auto data=d->getManufacturerData();
+    if(data.size()==sizeof(GridHostAdvert)){
+      GridHostAdvert a;memcpy(&a,data.data(),sizeof(a));
+      if(gridHostAdvertValid(a,FG_DUAL_KEY_READY)){
+        const uint32_t now=millis();
+        portENTER_CRITICAL(&reportMux);
+        if(!hostSeen||hostPeer.bridge==a.id||now-hostSeen>35000){
+          hostPeer.address=*d->getAddress().getBase();hostPeer.bridge=a.id;hostSeen=now;
+          linkRssi.store(d->getRSSI());
+        }
+        portEXIT_CRITICAL(&reportMux);
+        return;
+      }
+    }
     if(data.size()==sizeof(DualReport)){
       DualReport r;memcpy(&r,data.data(),sizeof(r));
       if(dualVerify(r)){
@@ -189,9 +242,9 @@ void start(){
   Serial.printf("[DUAL] after BLE init free=%u largest=%u\n",(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
  }
  if(pullBusy.load())return;
- packets.store(0);lastSeen.store(0);nextScan=0;nextPull=0;
+ packets.store(0);lastSeen.store(0);nextScan=0;nextPull=0;nextHostPull=0;
  portENTER_CRITICAL(&surveyMux);receivedAt=0;survey.epoch=survey.seq=0;survey.count=survey.ap24=survey.ap5=0;portEXIT_CRITICAL(&surveyMux);
- portENTER_CRITICAL(&reportMux);reportAt=0;portEXIT_CRITICAL(&reportMux);
+ portENTER_CRITICAL(&reportMux);reportAt=0;hostSeen=hostAt=0;hostPeer=HostTarget{};linkedBridge=0;portEXIT_CRITICAL(&reportMux);
  receiverIssue=ReceiverIssue::None;
  enabled.store(true);
  Serial.println("[DUAL] heartbeat monitor enabled");
@@ -205,9 +258,24 @@ void stop(){
 void tick(){
  if(!enabled.load()||!scanner||pullBusy.load())return;
  const uint32_t now=millis();
+ HostTarget ht{};bool hostEligible=false;
+ portENTER_CRITICAL(&reportMux);
+ if(autoOn&&FG_DUAL_KEY_READY&&hostSeen&&(uint32_t)(now-hostSeen)<20000){ht=hostPeer;hostEligible=true;}
+ portEXIT_CRITICAL(&reportMux);
+ if(hostEligible&&(int32_t)(now-nextHostPull)>=0){
+   nextHostPull=now+15000+esp_random()%2000;
+   if(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)>=24*1024&&heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)>=10*1024){
+     if(scanner->isScanning())scanner->stop();
+     if(!scanner->isScanning()){
+       hostTarget=ht;pullCancel.store(false);pullBusy.store(true);
+       if(xTaskCreate(hostTask,"array-host",6144,nullptr,1,nullptr)==pdPASS)return;
+       pullBusy.store(false);Serial.println("[ARRAY HOST] worker allocation failed");
+     }
+   }else Serial.println("[ARRAY HOST] low heap; poll deferred");
+ }
  PullTarget t{};bool eligible=false;
  portENTER_CRITICAL(&reportMux);
- if(autoOn&&FG_DUAL_KEY_READY&&reportAt&&now-reportAt<20000&&(latest.flags&1)){
+ if(!hostEligible&&autoOn&&FG_DUAL_KEY_READY&&reportAt&&now-reportAt<20000&&(latest.flags&1)){
    t={nodeAddress,latest.epoch,latest.seq};eligible=true;
  }
  portEXIT_CRITICAL(&reportMux);
@@ -251,14 +319,17 @@ bool surveyRecord(uint32_t epoch,uint32_t seq,uint16_t index,DualAP& out){
  portEXIT_CRITICAL(&surveyMux);
  return ok;
 }
-Status status(){Status s;s.enabled=enabled.load()&&autoOn;s.ready=ready;s.count=packets.load();s.lastSeen=lastSeen.load();s.rssi=linkRssi.load();s.keyReady=FG_DUAL_KEY_READY;portENTER_CRITICAL(&reportMux);s.reports=reports;s.reportAt=reportAt;s.verified=s.enabled&&reports&&reportAt&&(uint32_t)(millis()-reportAt)<35000;s.scanOk=s.verified&&(latest.flags&1);s.dualBand=s.verified&&(latest.flags&2);if(s.scanOk){s.ap24=latest.ap24;s.ap5=latest.ap5;}portEXIT_CRITICAL(&reportMux);
+Status status(){Status s;s.enabled=enabled.load()&&autoOn;s.ready=ready;s.count=packets.load();s.lastSeen=lastSeen.load();s.rssi=linkRssi.load();s.keyReady=FG_DUAL_KEY_READY;portENTER_CRITICAL(&reportMux);s.reports=reports;s.reportAt=reportAt;s.verified=s.enabled&&reports&&reportAt&&(uint32_t)(millis()-reportAt)<35000;s.scanOk=s.verified&&(latest.flags&1);s.dualBand=s.verified&&(latest.flags&2);if(s.scanOk){s.ap24=latest.ap24;s.ap5=latest.ap5;}
+ const bool hostLinked=s.enabled&&hostAt&&(uint32_t)(millis()-hostAt)<35000;
+ if(hostLinked){s.verified=true;s.scanOk=false;s.dualBand=false;s.ap24=s.ap5=0;s.reportAt=hostAt;}
+ portEXIT_CRITICAL(&reportMux);
  const uint32_t now=millis();
  if(!autoOn){s.link=LinkState::Off;s.reason="OFF";}
  else if(maintainSeen&&!lastAllowed){s.link=LinkState::Paused;s.reason="RADIO PAUSED";}
  else if(!s.keyReady){s.link=LinkState::Fault;s.reason="NO KEY";}
  else if(receiverIssue==ReceiverIssue::Quarantine||receiverIssue==ReceiverIssue::InitFailed){
    s.link=LinkState::Fault;s.reason=receiverIssue==ReceiverIssue::Quarantine?"POWER CYCLE":"BLE INIT FAILED";
- }else if(s.verified){s.link=LinkState::Linked;s.reason=s.scanOk?"LINKED":"C5 SCAN WAIT";}
+ }else if(s.verified){s.link=LinkState::Linked;s.reason=hostLinked?"ARRAY LINKED":s.scanOk?"LINKED":"C5 SCAN WAIT";}
  else if(receiverIssue==ReceiverIssue::LowHeap||receiverIssue==ReceiverIssue::NoScanner){
    s.link=LinkState::Retrying;s.reason=receiverIssue==ReceiverIssue::LowHeap?"LOW HEAP":"NO SCANNER";
    if((int32_t)(nextAttempt-now)>0)s.retryMs=nextAttempt-now;
