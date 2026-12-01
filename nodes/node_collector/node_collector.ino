@@ -5,6 +5,22 @@
 #include <Preferences.h>
 #include <NimBLEDevice.h>
 #include "array_gatt.h"
+
+// Collector configuration: 0=AUTO, 2=2.4GHz, 5=5GHz
+#define GRID_COLLECTOR_BAND 2
+
+#if GRID_COLLECTOR_BAND == 2
+static constexpr auto collectorBand=WIFI_BAND_MODE_2G_ONLY;
+static constexpr const char* bandName="2G";
+#elif GRID_COLLECTOR_BAND == 5
+static constexpr auto collectorBand=WIFI_BAND_MODE_5G_ONLY;
+static constexpr const char* bandName="5G";
+#elif GRID_COLLECTOR_BAND == 0
+static constexpr auto collectorBand=WIFI_BAND_MODE_AUTO;
+static constexpr const char* bandName="AUTO";
+#else
+#error Invalid collector band
+#endif
 static NimBLEAdvertising* adv=nullptr;
 static NimBLEServer* server=nullptr;
 static NimBLECharacteristic* reply=nullptr;
@@ -24,10 +40,10 @@ class RequestHandler:public NimBLECharacteristicCallbacks {
   DualPage page;
   const uint8_t invalid=0;
   reply->setValue(&invalid,1);
-  if(value.size()!=sizeof(req))return;
+  if(value.size()!=sizeof(req)){Serial.println("[COLLECTOR] REJECT request size");return;}
   memcpy(&req,value.data(),sizeof(req));
   if(req.magic!=0xa1||req.version!=1||(req.epoch!=0&&req.epoch!=epoch)||!req.nonce||
-      req.node!=nodeId||req.offset%DUAL_PAGE_AP||!dualSurveyVerify(req))return;
+      req.node!=nodeId||req.offset%DUAL_PAGE_AP||!dualSurveyVerify(req)){Serial.println("[COLLECTOR] REJECT request validation");return;}
   portENTER_CRITICAL(&surveyMux);
   const bool match=snapshotSeq && req.seq==snapshotSeq && req.offset<=snapshotCount;
   if(match){
@@ -38,7 +54,7 @@ class RequestHandler:public NimBLECharacteristicCallbacks {
     for(unsigned i=0;i<page.count;++i)page.ap[i]=snapshot[req.offset+i];
   }
   portEXIT_CRITICAL(&surveyMux);
-  if(match && dualSurveySign(page))reply->setValue(reinterpret_cast<const uint8_t*>(&page),sizeof(page));
+  if(!match)Serial.printf("[COLLECTOR] REJECT snapshot mismatch requested=%u\n",(unsigned)req.seq); else if(dualSurveySign(page))reply->setValue(reinterpret_cast<const uint8_t*>(&page),sizeof(page));
  }
 } requestHandler;
 class ServerHandler:public NimBLEServerCallbacks {
@@ -73,8 +89,8 @@ void setup(){
   prefs.end();report.seq=(uint16_t)(epoch*257u);
   WiFi.persistent(false);WiFi.mode(WIFI_STA);WiFi.setAutoReconnect(false);
   WiFi.disconnect(false,false);
-  bandOk=esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO)==ESP_OK;
-  if(!bandOk){Serial.println("[COLLECTOR] AUTO BAND FAILED");return;}
+  bandOk=esp_wifi_set_band_mode(collectorBand)==ESP_OK;
+  if(!bandOk){Serial.println("[COLLECTOR] BAND CONFIG FAILED");return;}
   if(!NimBLEDevice::init("GRID-GATT")){Serial.println("[C5] BLE init failed");return;}
   NimBLEDevice::setMTU(247);
   server=NimBLEDevice::createServer();
@@ -91,17 +107,19 @@ void setup(){
   adv=NimBLEDevice::getAdvertising();if(!adv)return;
   adv->setConnectableMode(BLE_GAP_CONN_MODE_UND);
   adv->setMinInterval(320);adv->setMaxInterval(480);
-  running=true;Serial.println("[COLLECTOR] GATT BENCH / AUTO");
+  running=true;Serial.printf("[COLLECTOR] GATT BENCH / BAND=%s / DWELL=150 / BLE PAUSE / NODE=%012llX\n",bandName,(unsigned long long)nodeId);
 }
 void loop(){
   if(!running){delay(1000);return;}
   const uint32_t now=millis();
   // Retain the last survey while a client is retrieving pages.
   if(!scanning && !server->getConnectedCount() && (int32_t)(now-nextScan)>=0){
+    adv->stop();
+    if(server->getConnectedCount()) return;
     scanStart=now;
-    const int n=WiFi.scanNetworks(true,true,true,350,0);
+    const int n=WiFi.scanNetworks(true,true,true,150,0);
     if(n==WIFI_SCAN_RUNNING)scanning=true;
-    else {WiFi.scanDelete();nextScan=now+3000;}
+    else {WiFi.scanDelete();if(snapshotSeq)adv->start();nextScan=now+3000;}
   }
   if(scanning){
     const int n=WiFi.scanComplete();
@@ -126,7 +144,7 @@ void loop(){
         }
         
       }
-      WiFi.scanDelete();if(n>=0)publish(count,truncated,duration);scanning=false;nextScan=millis()+3000;
+      WiFi.scanDelete();if(n>=0)publish(count,truncated,duration);else if(snapshotSeq)adv->start();scanning=false;nextScan=millis()+3000;
     }
   }
   delay(20);
