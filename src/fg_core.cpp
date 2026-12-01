@@ -1,5 +1,4 @@
 #include "fg_core.h"
-#include "fg_dualcore.h"
 #include "fg_runintel.h"
 #include <WiFi.h>
 #include <esp_wifi.h>
@@ -209,6 +208,17 @@ uint16_t countActive(Record* list, size_t count, uint32_t now) {
 } // namespace
 
 namespace FGCore {
+void visitActiveAccessPoints(void (*visitor)(const FGAccessPoint&,void*),void* context){
+  if(!visitor||!stats.running||radioOffline)return;
+  const uint32_t now=millis();
+  for(size_t i=0;i<apCount;++i){
+    const auto& a=aps[i];const uint32_t age=now-a.lastSeen;
+    if(age>ACTIVE_MS)continue;
+    FGAccessPoint ap{};memcpy(ap.bssid,a.mac,6);memcpy(ap.ssid,a.ssid,33);
+    ap.rssi=a.rssi;ap.channel=a.channel;ap.ageSeconds=age/1000;ap.active=true;
+    visitor(ap,context);
+  }
+}
 size_t copyAccessPoints(FGAccessPoint* out, size_t capacity, bool activeOnly, bool locationOnly) {
   if (!out || capacity == 0) return 0;
   // Insert candidates in descending signal strength; predictable work for <=128 APs.
@@ -354,21 +364,6 @@ void tick() {
   }
   if ((uint32_t)(now - lastWindow) >= 1000) {
     stats.activeAPs = countActive(aps, apCount, now);
-    // Union the local live cache with the current authenticated remote survey.
-    // Do not overwrite local observation timing or feed remote records into CSV.
-    const auto remote=FGDualCore::surveyStatus();
-    uint16_t extra=0;bool coherent=true;
-    if(remote.fresh && remote.ageMs<=ACTIVE_MS){
-      for(uint16_t i=0;i<remote.count;++i){
-        DualAP ap{};
-        if(!FGDualCore::surveyRecord(remote.epoch,remote.seq,i,ap)){coherent=false;break;}
-        bool local=false;
-        for(size_t j=0;j<apCount;++j)
-          if(uint32_t(now-aps[j].lastSeen)<=ACTIVE_MS&&!memcmp(aps[j].mac,ap.bssid,6)){local=true;break;}
-        if(!local)++extra;
-      }
-      if(coherent)stats.activeAPs+=extra;
-    }
     stats.uniqueAPs = apCount; // Current cache entries (max 128), NOT session-wide unique BSSIDs.
     stats.activeStations = countActive(stations, stationCount, now);
     stats.uniqueStations = stationCount;
