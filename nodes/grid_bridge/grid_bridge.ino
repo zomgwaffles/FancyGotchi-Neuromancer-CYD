@@ -1,6 +1,7 @@
 // GRID_BRIDGE: phase 3, authenticated jobs and survey upload.
 #include "survey_upload.h"
 #include "grid_host_status.h"
+#include "grid_host_records.h"
 using namespace GridJobs;
 static Registry registry;
 static uint64_t bridgeId=0,session=0;
@@ -11,6 +12,9 @@ static uint16_t activeHandle=0xffff;
 static uint64_t challenge=0;
 static NimBLECharacteristic* ackChar=nullptr;
 static NimBLECharacteristic* hostReplyChar=nullptr;
+static NimBLECharacteristic* recordReplyChar=nullptr;
+static GridHostRequest hostAuth;
+static uint32_t hostAuthAt=0;
 static uint64_t authNode=0,authNonce=0;
 static uint8_t authRole=STANDBY;
 static uint32_t authUntil=0;
@@ -29,14 +33,14 @@ static portMUX_TYPE registryMux=portMUX_INITIALIZER_UNLOCKED;
 class BridgeServer:public NimBLEServerCallbacks {
  void onConnect(NimBLEServer* s,NimBLEConnInfo& info) override {
   if(activeHandle!=0xffff){s->disconnect(info.getConnHandle());return;}
-  activeHandle=info.getConnHandle();challenge=jobRandom();clearAuth();
+  activeHandle=info.getConnHandle();challenge=jobRandom();clearAuth();hostAuth=GridHostRequest{};hostAuthAt=0;
   JobChallenge c;c.session=session;c.challenge=challenge;
   challengeChar->setValue((const uint8_t*)&c,sizeof(c));
-  const uint8_t invalid=0;replyChar->setValue(&invalid,1);ackChar->setValue(&invalid,1);hostReplyChar->setValue(&invalid,1);
+  const uint8_t invalid=0;replyChar->setValue(&invalid,1);ackChar->setValue(&invalid,1);hostReplyChar->setValue(&invalid,1);recordReplyChar->setValue(&invalid,1);
  }
  void onDisconnect(NimBLEServer*,NimBLEConnInfo& info,int) override {
   if(info.getConnHandle()!=activeHandle)return;
-  activeHandle=0xffff;challenge=0;clearAuth();
+  activeHandle=0xffff;challenge=0;clearAuth();hostAuth=GridHostRequest{};hostAuthAt=0;
  }
 } serverCallbacks;
 class JobHandler:public NimBLECharacteristicCallbacks {
@@ -127,10 +131,32 @@ class HostHandler:public NimBLECharacteristicCallbacks {
    }
   }
   if(!gridHostSign(r,ARRAY_KEY_READY))return;
+  hostAuth=q;hostAuthAt=millis();
   hostReplyChar->setValue((const uint8_t*)&r,sizeof(r));
   Serial.printf("[BRIDGE] HOST STATUS controller=%016llX guard=%u\n",(unsigned long long)q.controller,r.guard);
  }
 } hostHandler;
+class RecordHandler:public NimBLECharacteristicCallbacks {
+ void onWrite(NimBLECharacteristic* c,NimBLEConnInfo& info) override {
+  if(info.getConnHandle()!=activeHandle)return;
+  const uint8_t invalid=0;recordReplyChar->setValue(&invalid,1);
+  GridRecordRequest q;const auto bytes=c->getValue();
+  if(bytes.size()!=sizeof(q))return;
+  memcpy(&q,bytes.data(),sizeof(q));
+  if(!hostAuth.nonce||(uint32_t)(millis()-hostAuthAt)>6000||!gridRecordRequestValid(q,hostAuth,ARRAY_KEY_READY))return;
+  const uint32_t now=millis();uint64_t owner=0;bool locked;
+  portENTER_CRITICAL(&registryMux);
+  registry.expire(now);owner=registry.slots[q.role-1].owner;locked=guard;
+  portEXIT_CRITICAL(&registryMux);
+  const auto& s=surveys[q.role-1];
+  if(locked||owner!=q.owner||s.owner!=q.owner||s.survey!=q.survey||!s.complete||q.offset>s.total||(uint32_t)(now-s.completedAt)>60000)return;
+  GridRecordReply r;r.role=q.role;r.bridge=q.bridge;r.controller=q.controller;r.session=q.session;r.hostNonce=q.hostNonce;r.owner=q.owner;r.survey=q.survey;r.nonce=q.nonce;r.offset=q.offset;r.total=s.total;r.truncated=s.truncated;r.ageMs=now-s.completedAt;
+  r.count=min((unsigned)HOST_RECORD_PAGE,(unsigned)(s.total-q.offset));
+  for(unsigned i=0;i<r.count;++i)memcpy(r.data[i],s.data[q.offset+i],HOST_RECORD_BYTES);
+  if(!gridHostSign(r,ARRAY_KEY_READY))return;
+  recordReplyChar->setValue((const uint8_t*)&r,sizeof(r));
+ }
+} recordHandler;
 void setup(){
  Serial.begin(115200);bridgeId=ESP.getEfuseMac();
  if(!ARRAY_KEY_READY||!NimBLEDevice::init("GRID-BRIDGE")){Serial.println("[BRIDGE] INIT FAILED");return;}
@@ -145,7 +171,10 @@ void setup(){
  ackChar=svc->createCharacteristic(SURVEY_ACK,NIMBLE_PROPERTY::READ,sizeof(SurveyAck));
  auto* hostRequest=svc->createCharacteristic(GRID_HOST_REQUEST,NIMBLE_PROPERTY::WRITE,sizeof(GridHostRequest));
  hostReplyChar=svc->createCharacteristic(GRID_HOST_REPLY,NIMBLE_PROPERTY::READ,sizeof(GridHostReply));
- if(!challengeChar||!request||!replyChar||!upload||!ackChar||!hostRequest||!hostReplyChar)return;
+ auto* recordRequest=svc->createCharacteristic(GRID_RECORD_REQUEST,NIMBLE_PROPERTY::WRITE,sizeof(GridRecordRequest));
+ recordReplyChar=svc->createCharacteristic(GRID_RECORD_REPLY,NIMBLE_PROPERTY::READ,sizeof(GridRecordReply));
+ if(!challengeChar||!request||!replyChar||!upload||!ackChar||!hostRequest||!hostReplyChar||!recordRequest||!recordReplyChar)return;
+ recordRequest->setCallbacks(&recordHandler);
  hostRequest->setCallbacks(&hostHandler);
  upload->setCallbacks(&surveyHandler);
  request->setCallbacks(&jobHandler);svc->start();server->start();server->advertiseOnDisconnect(true);
@@ -154,7 +183,7 @@ void setup(){
  ArrayMsg m;m.kind=JOB_BRIDGE_KIND;m.id=bridgeId;m.seq=1;
  bootMs=millis();
  running=sendMsg(adv,m);
- Serial.printf("[BRIDGE] HOST P4A / %s / NODE=%016llX / BOOT GUARD=%lu\n",running?"ONLINE":"FAILED",(unsigned long long)bridgeId,(unsigned long)BRIDGE_HOLD_MS);
+ Serial.printf("[BRIDGE] HOST P4C.1 / %s / NODE=%016llX / BOOT GUARD=%lu\n",running?"ONLINE":"FAILED",(unsigned long long)bridgeId,(unsigned long)BRIDGE_HOLD_MS);
 }
 void loop(){
  if(!running){delay(1000);return;}

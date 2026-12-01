@@ -376,7 +376,7 @@ static void renderSettings() {
       tft.fillRoundRect(234,163,62,36,5,fill);
       tft.drawRoundRect(234,163,62,36,5,c5On?C_WHITE:C_DIM);
       tft.setTextColor(c5On?C_BG:C_WHITE,fill);
-      tft.drawCentreString(c5On?"C5 ON":"C5 OFF",265,173,2);
+      tft.drawCentreString(c5On?"ARR ON":"ARR OFF",265,173,2);
       previousC5=c5On;
     }
     previousMask=mask;previousHop=hop;
@@ -494,7 +494,7 @@ static void renderGridPanel(){
   if(!full&&millis()-lastGridPaint<1000)return;
   displayedGridPage=key;lastGridPaint=millis();
   tft.setTextDatum(TL_DATUM);tft.setTextSize(1);
-  const char* titles[]={"RUN DATA","OVERALL","HANDSHAKES","SAT LINK","SCANNER","STORAGE","SPECTRAL","DUAL CORE"};
+  const char* titles[]={"RUN DATA","OVERALL","HANDSHAKES","SAT LINK","SCANNER","STORAGE","SPECTRAL","ARRAY CONTROL"};
   if(full){
     tft.fillRect(120,34,196,170,C_BG);
     tft.drawFastHLine(124,56,188,C_MAGENTA);
@@ -507,7 +507,6 @@ static void renderGridPanel(){
   }
   const auto run=FGWardrive::status();const auto db=FGAPDB::status();
   const auto sd=FGStorage::snapshot();const auto c5=FGDualCore::status();
-  const auto survey=FGDualCore::surveyStatus();
   char b[48];
   if(gridConfig){
     if(configPage==0){
@@ -523,7 +522,7 @@ static void renderGridPanel(){
           const uint16_t fill=on?0x032A:0x0863;
           tft.fillRect(x,y,43,22,fill);tft.drawRect(x,y,43,22,on?C_FG:C_DIM);
           tft.setTextColor(on?(i==11?C_GREEN:C_FG):C_DIM,fill);
-          if(i==11)snprintf(b,sizeof(b),"C5");else snprintf(b,sizeof(b),"%u",i+1);
+          if(i==11)snprintf(b,sizeof(b),"ARRAY");else snprintf(b,sizeof(b),"%u",i+1);
           tft.drawCentreString(b,x+21,y+3,2);
         }
         previous=signature;
@@ -599,10 +598,17 @@ static void renderGridPanel(){
     case 7:{
       using L=FGDualCore::LinkState;
       const uint16_t linkColor=c5.link==L::Fault?C_RED:c5.link==L::Linked?C_GREEN:(c5.link==L::Off||c5.link==L::Paused)?C_DIM:C_AMBER;
-      panelRow(0,"C5",c5.link==L::Linked?(survey.busy?"RX":survey.fresh?"READY":c5.scanOk?"WAIT AP":c5.reason):c5.reason,linkColor);
-      if(survey.fresh){panelNum(1,"2.4 GHz",survey.ap24);panelNum(2,"5 GHz",survey.ap5,0xB39F);panelNum(3,"RECEIVED",survey.count);panelNum(4,"AGE (s)",survey.ageMs/1000);}
-      else{panelRow(1,"2.4 GHz","--");panelRow(2,"5 GHz","--",0xB39F);panelRow(3,"RECEIVED","--");if(c5.retryMs)panelNum(4,"RETRY (s)",(c5.retryMs+999)/1000,C_AMBER);else panelRow(4,"AGE (s)","--");}
-      panelNum(5,"TRANSFERS",survey.completed);panelNum(6,"ERRORS",survey.errors,C_AMBER);break;}
+      const auto a=FGDualCore::arrayStatus();
+      panelRow(0,"BRIDGE",a.verified?(a.guard?"BOOT GUARD":a.busy?"POLLING":"VERIFIED"):c5.reason,linkColor);
+      if(a.verified){snprintf(b,sizeof(b),"%u / 3",a.assigned);panelRow(1,"ASSIGNED",b,a.assigned==3?C_GREEN:C_AMBER);}
+      else panelRow(1,"ASSIGNED","--",C_DIM);
+      const char* labels[]={"2.4G REC","5G REC","BLE REC"};
+      for(unsigned i=0;i<3;++i){const auto& s=a.slots[i];
+        if(a.verified&&s.complete){snprintf(b,sizeof(b),"%u%s / %lus",s.records,s.truncated?"+":"",(unsigned long)(s.ageMs/1000));panelRow(i+2,labels[i],b,s.truncated?C_AMBER:i==2?0xB39F:C_GREEN);}
+        else panelRow(i+2,labels[i],!a.verified?"--":s.owner?"WAIT":"VACANT",C_DIM);
+      }
+      if(a.verified)panelNum(5,"POLL AGE (s)",a.ageMs/1000);else panelRow(5,"POLL AGE (s)","--");
+      panelRow(6,"DATA","SUMMARY ONLY",C_AMBER);break;}
   }
 }
 
@@ -1511,13 +1517,13 @@ static uint32_t reconStarted=0,reconFrames=0,reconBeacons=0,reconDrops=0,reconEl
 static bool reconRunning=false;
 static FGSnapshot reconEnd;
 static const uint8_t programs[4]={15,3,9,16};
-static uint8_t windowPage(uint8_t p){switch(p){case 5:case 11:return 3;case 13:return 9;case 4:return 15;default:return p;}}
-static uint8_t groupTabs(uint8_t p){switch(windowPage(p)){case 3:return 3;case 9:case 15:return 2;default:return 1;}}
-static uint8_t groupIndex(uint8_t p){switch(p){case 5:case 13:case 4:return 1;case 11:return 2;default:return 0;}}
+static uint8_t windowPage(uint8_t p){switch(p){case 5:case 11:return 3;case 13:case 8:return 9;case 4:return 15;default:return p;}}
+static uint8_t groupTabs(uint8_t p){switch(windowPage(p)){case 3:case 9:return 3;case 15:return 2;default:return 1;}}
+static uint8_t groupIndex(uint8_t p){switch(p){case 5:case 13:case 4:return 1;case 11:case 8:return 2;default:return 0;}}
 static uint8_t groupTabPage(uint8_t p,uint8_t index){
   switch(windowPage(p)){
     case 3:return index==0?3:index==1?5:11;
-    case 9:return index==0?9:13;
+    case 9:return index==0?9:index==1?13:8;
     case 15:return index==0?15:4;
     default:return p;
   }
@@ -1525,7 +1531,7 @@ static uint8_t groupTabPage(uint8_t p,uint8_t index){
 static const char* groupTabLabel(uint8_t p,uint8_t index){
   switch(windowPage(p)){
     case 3:return index==0?"SPECTRUM":index==1?"SIGNAL":"SURVEY";
-    case 9:return index==0?"LIVE APs":"LOCAL LINK";
+    case 9:return index==0?"LIVE APs":index==1?"LOCAL LINK":"ARRAY CONTROL";
     case 15:return index==0?"OVERWATCH":"ICE WATCH";
     default:return "";
   }
@@ -1557,7 +1563,7 @@ static void owTick(){
     if(present!=owSd)owPush(present?"SD storage available":"SD storage unavailable",present?C_GREEN:C_AMBER);
     if(fault!=owFault)owPush(fault?"Storage fault reported":"Storage fault cleared",fault?C_RED:C_GREEN);
     if(radio!=owRadio)owPush(radio?"RF monitor online":"RF monitor paused",radio?C_GREEN:C_AMBER);
-    if(linked!=owNode)owPush(linked?"C5 heartbeat detected":"C5 heartbeat unavailable",linked?C_GREEN:C_AMBER);
+    if(linked!=owNode)owPush(linked?"Array bridge verified":"Array bridge unavailable",linked?C_GREEN:C_AMBER);
     if(low!=owLow)owPush(low?"Low free heap":"Free heap recovered",low?C_AMBER:C_GREEN);
     if(state.dropped>owDrops && state.dropped-owDrops>=50){owPush("RF queue drops increased",C_AMBER);owDrops=state.dropped;}
     else if(state.dropped<owDrops)owDrops=state.dropped;
@@ -1572,7 +1578,7 @@ static uint32_t toolPaintAt=0;
 // Nonblocking terminal compositor. No sprite allocation or radio/SD changes.
 static uint8_t terminalShown=0, terminalTarget=0, terminalFrame=255;
 static uint32_t terminalStarted=0;
-static const char* const terminalNames[]={"GRID RUNNER","","SENSE/NET","RF INTEL","ICE WATCH","RF INTEL","GEO INTEL","NET INTEL","DUAL CORE","NET INTEL","DATA VAULT","RECON","DECK CONTROL","DECK CONTROL","NET INTEL","BLACK ICE // OVERWATCH","GHOST SIGNAL","DIXIE // ROM CONSTRUCT"};
+static const char* const terminalNames[]={"GRID RUNNER","","SENSE/NET","RF INTEL","ICE WATCH","RF INTEL","GEO INTEL","NET INTEL","ARRAY CONTROL","NET INTEL","DATA VAULT","RECON","DECK CONTROL","DECK CONTROL","NET INTEL","BLACK ICE // OVERWATCH","GHOST SIGNAL","DIXIE // ROM CONSTRUCT"};
 static bool terminalTransition(uint8_t target){
   if(terminalTarget!=target){
     terminalTarget=target;terminalStarted=millis();terminalFrame=255;
@@ -1632,7 +1638,7 @@ static void terminalCard(int x,int y,int w,int h,const char* code,const char* na
   toolCanvas.setTextColor(accent,panel);toolCanvas.drawString(desc,x+8,y+35,1);
 }
 // Sense/Net is a fictional local deck skin, never a remote connection.
-static bool senseNetTool(uint8_t p){return p==2||p==3||p==4||p==5||p==9||p==11||p==13||p==15||p==16;}
+static bool senseNetTool(uint8_t p){return p==2||p==3||p==4||p==5||p==8||p==9||p==11||p==13||p==15||p==16;}
 // Local fictional matrix navigation. Session state only, not a network topology.
 static bool matrixSession=false;
 static uint16_t matrixVisited=0;
@@ -1929,12 +1935,13 @@ static void detailRows(){
     toolLine(188,"DATABASE",db.fault?"FAULT":"NO FAULT REPORTED",db.fault?C_RED:C_FG);
   }else if(toolPage==8){
     const auto link=FGDualCore::status();
-    if(link.count)toolNumber(44,"HEARTBEAT AGE (ms)",millis()-link.lastSeen);else toolLine(44,"HEARTBEAT AGE","--");
-    toolLine(68,"BLE INIT",link.ready?"READY":"NOT READY");
-    toolNumber(92,"FREE HEAP (B)",ESP.getFreeHeap());toolNumber(116,"MIN FREE HEAP (B)",ESP.getMinFreeHeap());
-    toolLine(140,"REPORT AUTH",link.verified?"VERIFIED":link.keyReady?"WAITING":"NO KEY",link.verified?C_GREEN:C_AMBER);
-    toolNumber(164,"SIGNED REPORTS",link.reports);
-    toolLine(188,"LINK MODE","SIGNED BROADCAST");
+    const auto a=FGDualCore::arrayStatus();
+    if(a.verified){snprintf(b,sizeof(b),"%016llX",(unsigned long long)a.bridge);toolLine(44,"BRIDGE ID",b);}
+    else toolLine(44,"BRIDGE ID","--");
+    const char* names[]={"2.4G OWNER","5G OWNER","BLE OWNER"};
+    for(unsigned i=0;i<3;++i){if(a.verified&&a.slots[i].owner){snprintf(b,sizeof(b),"%016llX",(unsigned long long)a.slots[i].owner);toolLine(68+i*24,names[i],b);}else toolLine(68+i*24,names[i],a.verified?"VACANT":"--");}
+    toolNumber(140,"SIGNED POLLS",link.reports);toolNumber(164,"FREE HEAP (B)",ESP.getFreeHeap());
+    toolLine(188,"LINK MODE","AUTH GATT POLL");
   }
 }
 static void closeToolShell(){
@@ -2096,7 +2103,7 @@ static bool standaloneUI(FGTouch::Action action){
       tft.drawString(title,12,4,2);
     }else tft.drawString(terminalNames[windowPage(toolPage)],12,4,2);
     tft.setTextColor(C_WHITE,panel);
-    const char* tags[]={"","","ONO-SENDAI // LOCAL SIM / PASSIVE","RF // CHANNEL TELEMETRY","RF // ANOMALY MONITOR","RF // SIGNAL TELEMETRY","GPS // RECEIVER STATUS","INTEL // LOCAL DATABASE","BLE // REMOTE NODE","RF // VOLATILE SURVEY","SD // CSV MANAGEMENT","RF // SESSION COUNTERS","DECK // CONFIGURATION","NETWORK // LOCAL STATUS","AUDIT // PASSIVE REVIEW","AUTONOMOUS // PASSIVE MONITOR","BLE // PASSIVE ACTIVITY","LOCAL ROM // DIAGNOSTIC CONSTRUCT"};
+    const char* tags[]={"","","ONO-SENDAI // LOCAL SIM / PASSIVE","RF // CHANNEL TELEMETRY","RF // ANOMALY MONITOR","RF // SIGNAL TELEMETRY","GPS // RECEIVER STATUS","INTEL // LOCAL DATABASE","BLE // ARRAY STATUS","RF // VOLATILE SURVEY","SD // CSV MANAGEMENT","RF // SESSION COUNTERS","DECK // CONFIGURATION","NETWORK // LOCAL STATUS","AUDIT // PASSIVE REVIEW","AUTONOMOUS // PASSIVE MONITOR","BLE // PASSIVE ACTIVITY","LOCAL ROM // DIAGNOSTIC CONSTRUCT"};
     if(groupTabs(toolPage)>1){
       char view[40];snprintf(view,sizeof(view),"%s  v",groupTabLabel(toolPage,groupIndex(toolPage)));
       tft.setTextColor(accent,panel);tft.drawString(view,12,24,1);
@@ -2109,6 +2116,7 @@ static bool standaloneUI(FGTouch::Action action){
   if(toolPage==15&&owOffset>=owCount)owOffset=0;
   const auto ghostFrame=FGDualCore::ghostStatus();
   const auto nodeFrame=FGDualCore::status();
+  const auto arrayFrame=FGDualCore::arrayStatus();
   auto drawBody=[&](){
   if(toolPage==2){
     for(uint8_t i=0;i<4;++i){
@@ -2161,15 +2169,21 @@ static bool standaloneUI(FGTouch::Action action){
     toolLine(133,"DEVICE CLASSIFIER","PENDING",C_AMBER);
     toolLine(188,"LOGGING","DISABLED",C_AMBER);
   }else if(toolPage==8){
-    const auto link=FGDualCore::status();
-    const bool recent=link.verified||(!link.keyReady&&link.enabled&&link.count&&millis()-link.lastSeen<15000);
-    toolLine(49,"BLE RECEIVER",link.enabled?"SCANNING":link.ready?"STOPPED":"NOT STARTED",link.enabled?C_GREEN:C_AMBER);
-    toolLine(77,"NODE STATUS",!FGDualCore::autoEnabled()?"OFF":!link.enabled?"WAITING":link.verified?"VERIFIED":recent?"LEGACY":link.count?"SIGNAL LOST":"SEARCHING",recent?C_GREEN:C_AMBER);
-    char b[24];snprintf(b,sizeof(b),"%u",link.ap24);toolLine(105,"C5 2.4 GHz APs",link.scanOk?b:"--");
-    snprintf(b,sizeof(b),"%u",link.ap5);toolLine(129,"C5 5 GHz APs",link.scanOk&&link.dualBand?b:"--");
-    toolLine(153,"SURVEY",link.scanOk?"VALID":link.keyReady?"WAITING / FAILED":"KEY REQUIRED",link.scanOk?C_GREEN:C_AMBER);
-    toolCanvas.drawFastHLine(12,176,296,C_DIM);
-    toolButton(12,180,296,25,FGDualCore::autoEnabled()?"C5 : ON":"C5 : OFF",FGDualCore::autoEnabled()?C_GREEN:C_DIM);
+    const auto& a=arrayFrame;const auto& link=nodeFrame;char b[44];
+    toolCanvas.drawRect(12,42,296,30,C_FG);
+    toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString("GRID_BRIDGE",18,46,1);
+    toolCanvas.setTextColor(a.verified?C_GREEN:C_AMBER,C_BG);toolCanvas.drawString(a.verified?(a.guard?"BOOT GUARD":"VERIFIED"):link.reason,18,57,1);
+    if(a.verified){snprintf(b,sizeof(b),"%u/3 ASSIGNED",a.assigned);toolCanvas.drawRightString(b,301,46,1);snprintf(b,sizeof(b),"POLL %lus AGO",(unsigned long)(a.ageMs/1000));toolCanvas.drawRightString(b,301,57,1);}
+    const char* names[]={"WIFI // 2.4G","WIFI // 5G","BLE // SCAN"};
+    for(unsigned i=0;i<3;++i){const auto& s=a.slots[i];const int y=77+i*31;const uint16_t col=i==2?0xB39F:C_FG;
+      toolCanvas.drawRect(12,y,296,28,col);toolCanvas.setTextColor(col,C_BG);toolCanvas.drawString(names[i],18,y+4,1);
+      if(a.verified&&s.owner){snprintf(b,sizeof(b),"ID %08lX",(unsigned long)(s.owner&0xffffffffULL));toolCanvas.drawString(b,18,y+16,1);}
+      toolCanvas.setTextColor(s.complete&&!s.truncated?C_GREEN:C_AMBER,C_BG);
+      if(a.verified&&s.complete){snprintf(b,sizeof(b),"%u%s REC / %lus",s.records,s.truncated?"+":"",(unsigned long)(s.ageMs/1000));toolCanvas.drawRightString(b,301,y+10,1);}
+      else toolCanvas.drawRightString(!a.verified?"NO LINK":s.owner?"WAIT / STALE":"VACANT",301,y+10,1);
+    }
+    toolCanvas.setTextColor(C_AMBER,C_BG);toolCanvas.drawCentreString("SUMMARY ONLY / NO REMOTE LOGGING",160,171,1);
+    toolButton(12,180,296,25,FGDualCore::autoEnabled()?"STOP LINK":"START LINK",FGDualCore::autoEnabled()?C_GREEN:C_DIM);
   }
   else if(toolPage==9){
     for(unsigned i=detailPage*4;i<surveyCount && i<detailPage*4+4;++i){
@@ -2270,7 +2284,7 @@ static bool standaloneUI(FGTouch::Action action){
       toolLine(61,"GPS",owGps?"LOCKED":"NO FIX");toolLine(79,"SD",sd.fault?"FAULT":sd.present?"PRESENT":"NOT READY");
       toolNumber(97,"FREE HEAP (B)",ESP.getFreeHeap());toolNumber(115,"RF QUEUE DROPS",state.dropped);
       toolLine(133,"LOGGING","DISABLED",C_AMBER);toolLine(151,"C5 DATA",node.scanOk?"VALID":node.enabled?"WAITING":"OFF",node.scanOk?C_GREEN:C_AMBER);
-      toolCanvas.setTextColor(C_DIM,C_BG);toolCanvas.drawCentreString("C5 controls: SYS / RADIO",160,185,1);
+      toolCanvas.setTextColor(C_DIM,C_BG);toolCanvas.drawCentreString("Array controls: SYS / RADIO",160,185,1);
     }
     // Stable destinations, not toggle labels. Highlight the selected tab.
     toolCanvas.fillRect(8,207,304,28,C_BG);

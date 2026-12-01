@@ -4,6 +4,10 @@
 namespace FGDualCore {
 enum class LinkState:uint8_t { Off, Paused, Connecting, Retrying, Linked, Fault };
 struct Status { bool enabled=false, ready=false; uint32_t count=0, lastSeen=0; int rssi=0; bool keyReady=false, verified=false, scanOk=false, dualBand=false; uint16_t ap24=0, ap5=0; uint32_t reports=0, reportAt=0; LinkState link=LinkState::Off; const char* reason="OFF"; uint32_t retryMs=0; };
+// Verified summary only: not imported RF records.
+struct ArraySlot {uint64_t owner=0;uint32_t ageMs=0;uint16_t records=0;bool complete=false,truncated=false;};
+struct ArrayStatus {bool verified=false,busy=false,guard=false;uint64_t bridge=0;uint32_t ageMs=0;uint8_t assigned=0;ArraySlot slots[3];};
+ArrayStatus arrayStatus();
 struct SurveyStatus {
  bool busy=false, fresh=false, truncated=false;
  uint16_t count=0, ap24=0, ap5=0;

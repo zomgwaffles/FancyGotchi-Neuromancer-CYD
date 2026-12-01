@@ -1,6 +1,9 @@
 #include "fg_dualcore.h"
 #include "fg_dual_protocol.h"
 #include "grid_host_status.h"
+#include "grid_host_records.h"
+#include "fg_array_records.h"
+#include <cstdlib>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <cstring>
@@ -24,6 +27,75 @@ std::atomic<bool> pullBusy{false},pullCancel{false};
 struct HostTarget {ble_addr_t address{};uint64_t bridge=0;};
 HostTarget hostTarget{},hostPeer{};
 uint32_t hostSeen=0,hostAt=0,nextHostPull=0;
+static GridHostReply hostSnapshot;
+struct CachedRecords {FGArrayRecords::Snapshot info;uint32_t at=0;uint8_t* data=nullptr;};
+static CachedRecords cached[3];
+static uint8_t nextRole=0;
+static uint64_t currentBridge=0,currentSession=0;
+static bool recordValid(uint8_t role,const uint8_t* data){
+ if(role==3){
+  bool nz=false;for(unsigned i=0;i<6;++i)nz|=data[i]!=0;
+  const int8_t rssi=(int8_t)data[7];
+  return nz&&data[6]<=3&&rssi<=0&&rssi>=-127&&!(data[8]&~3u)&&!data[35];
+ }
+ DualAP a;memcpy(&a,data,sizeof(a));return dualAPValid(a)&&(role==1?a.channel<=14:a.channel>14);
+}
+static void acceptSession(const GridHostReply& r){
+ uint8_t* retired[3]={};
+ portENTER_CRITICAL(&reportMux);
+ const bool reset=currentBridge!=r.bridge||currentSession!=r.session;
+ for(unsigned i=0;i<3;++i){auto& c=cached[i];if(reset||!c.info.valid||c.info.owner!=r.slots[i].owner||c.info.ageMs+(uint32_t)(millis()-c.at)>60000){retired[i]=c.data;c=CachedRecords{};}}
+ currentBridge=r.bridge;currentSession=r.session;
+ portEXIT_CRITICAL(&reportMux);
+ for(auto p:retired)free(p);
+}
+static void pullRecords(NimBLERemoteService* svc,const GridHostRequest& h,const GridHostReply& status){
+ if(status.guard||pullCancel.load())return;
+ auto* req=svc->getCharacteristic(GRID_RECORD_REQUEST);
+ auto* rep=svc->getCharacteristic(GRID_RECORD_REPLY);
+ if(!req||!rep||!req->canWrite()||!rep->canRead()){Serial.println("[ARRAY RECORD] bridge upgrade required");return;}
+ unsigned chosen=3;
+ portENTER_CRITICAL(&reportMux);
+ for(unsigned n=0;n<3;++n){
+  const unsigned i=(nextRole+n)%3;const auto& s=status.slots[i];
+  if(s.complete&&(!cached[i].info.valid||cached[i].info.owner!=s.owner||cached[i].info.survey!=s.survey)){chosen=i;break;}
+ }
+ portEXIT_CRITICAL(&reportMux);
+ if(chosen==3)return;
+ nextRole=(chosen+1)%3;const auto& slot=status.slots[chosen];const uint8_t role=chosen+1;
+ const size_t bytes=(size_t)slot.records*HOST_RECORD_BYTES;
+ if(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<bytes+32768||heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<bytes+2048){Serial.printf("[ARRAY RECORD] role=%u low heap; deferred\n",role);return;}
+ uint8_t* stage=bytes?(uint8_t*)heap_caps_malloc(bytes,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT):nullptr;
+ if(bytes&&!stage)return;
+ const uint32_t start=millis();uint32_t lastAge=slot.ageMs;bool complete=false;unsigned offset=0;
+ do {
+  if(pullCancel.load()||(uint32_t)(millis()-start)>4000)break;
+  GridRecordRequest q;q.role=role;q.bridge=h.bridge;q.controller=h.controller;q.session=h.session;q.hostNonce=h.nonce;q.owner=slot.owner;q.survey=slot.survey;q.offset=offset;
+  q.nonce=((uint64_t)esp_random()<<32)|esp_random();if(!q.nonce)q.nonce=1;
+  if(!gridHostSign(q,FG_DUAL_KEY_READY)||!req->writeValue((const uint8_t*)&q,sizeof(q),true))break;
+  const auto value=rep->readValue();GridRecordReply page;
+  if(value.size()!=sizeof(page))break;
+  memcpy(&page,value.data(),sizeof(page));
+  if(!gridRecordReplyValid(page,q,slot,FG_DUAL_KEY_READY)||page.ageMs<lastAge)break;
+  bool valid=true;
+  for(unsigned i=0;i<page.count&&valid;++i){
+   const auto* data=page.data[i];if(!recordValid(role,data)){valid=false;break;}
+   for(unsigned j=0;j<offset+i;++j){const auto* old=stage+j*HOST_RECORD_BYTES;if(!memcmp(old,data,role==3?7:6)){valid=false;break;}}
+   if(valid)memcpy(stage+(offset+i)*HOST_RECORD_BYTES,data,HOST_RECORD_BYTES);
+  }
+  if(!valid)break;
+  lastAge=page.ageMs;offset+=page.count;
+  if(offset==slot.records){complete=true;break;}
+ }while(true);
+ uint8_t* old=nullptr;
+ portENTER_CRITICAL(&reportMux);
+ complete=complete&&!pullCancel.load()&&enabled.load();
+ if(complete){auto& c=cached[chosen];old=c.data;c.data=stage;stage=nullptr;c.at=millis();c.info.bridge=h.bridge;c.info.session=h.session;c.info.owner=slot.owner;c.info.survey=slot.survey;c.info.count=slot.records;c.info.ageMs=lastAge;c.info.truncated=slot.truncated;c.info.valid=true;}
+ portEXIT_CRITICAL(&reportMux);
+ free(stage);free(old);
+ if(complete)Serial.printf("[ARRAY RECORD] COMPLETE role=%u records=%u truncated=%u elapsed_ms=%lu free=%u\n",role,slot.records,slot.truncated,(unsigned long)(millis()-start),(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
+ else if(!pullCancel.load())Serial.printf("[ARRAY RECORD] INCOMPLETE role=%u received=%u/%u; retained previous snapshot\n",role,offset,slot.records);
+}
 static void hostTask(void*){
  const HostTarget t=hostTarget;
  bool ok=false;GridHostReply r;
@@ -44,11 +116,12 @@ static void hostTask(void*){
   if(!gridHostSign(q,FG_DUAL_KEY_READY)||!rq->writeValue(reinterpret_cast<const uint8_t*>(&q),sizeof(q),true))break;
   const auto rv=rp->readValue();if(rv.size()!=sizeof(r))break;memcpy(&r,rv.data(),sizeof(r));
   ok=gridHostReplyValid(r,q,FG_DUAL_KEY_READY);
+  if(ok&&!pullCancel.load()&&enabled.load()){acceptSession(r);pullRecords(svc,q,r);}
  }while(false);
  if(client){if(client->isConnected())client->disconnect();NimBLEDevice::deleteClient(client);}
  portENTER_CRITICAL(&reportMux);
  ok=ok&&!pullCancel.load()&&enabled.load();
- if(ok){hostAt=millis();lastSeen.store(hostAt);packets.fetch_add(1);}
+ if(ok){hostSnapshot=r;hostAt=millis();lastSeen.store(hostAt);packets.fetch_add(1);}
  portEXIT_CRITICAL(&reportMux);
  if(ok){
   Serial.printf("[ARRAY HOST] VERIFIED bridge=%016llX guard=%u\n",(unsigned long long)t.bridge,r.guard);
@@ -96,6 +169,24 @@ enum class ReceiverIssue:uint8_t { None, LowHeap, Quarantine, InitFailed, NoScan
 ReceiverIssue receiverIssue=ReceiverIssue::None;
 bool maintainSeen=false;
 }
+namespace FGArrayRecords {
+Snapshot status(uint8_t role){
+ Snapshot s;if(role<1||role>3)return s;
+ portENTER_CRITICAL(&reportMux);
+ const auto& c=cached[role-1];s=c.info;s.ageMs+=(uint32_t)(millis()-c.at);
+ s.valid=s.valid&&enabled.load()&&c5On.load()&&s.ageMs<=60000&&s.bridge==currentBridge&&s.session==currentSession;
+ if(!s.valid)s.count=0;
+ portEXIT_CRITICAL(&reportMux);return s;
+}
+bool record(uint8_t role,const Snapshot& expected,uint16_t index,uint8_t (&out)[RecordBytes]){
+ if(role<1||role>3||!expected.valid)return false;
+ portENTER_CRITICAL(&reportMux);
+ const auto& c=cached[role-1];const auto& s=c.info;
+ const bool ok=s.valid&&enabled.load()&&c5On.load()&&s.ageMs+(uint32_t)(millis()-c.at)<=60000&&s.bridge==currentBridge&&s.session==currentSession&&s.bridge==expected.bridge&&s.session==expected.session&&s.owner==expected.owner&&s.survey==expected.survey&&index<s.count&&c.data;
+ if(ok)memcpy(out,c.data+index*RecordBytes,RecordBytes);
+ portEXIT_CRITICAL(&reportMux);return ok;
+}
+}
 namespace FGDualCore {
 void setGhostEnabled(bool on){const bool previous=ghostOn.exchange(on);if(on&&!previous)resetGhost();}
 void resetGhost(){portENTER_CRITICAL(&ghostMux);ghost={};portEXIT_CRITICAL(&ghostMux);}
@@ -107,7 +198,7 @@ void begin(){
  Preferences p;
  if(p.begin("fg-dual",true)){autoOn=p.getBool("auto",true);p.end();}
  c5On.store(autoOn);
- Serial.printf("[DUAL] auto monitor=%s / BRIDGE ONLY P4A.2\n",autoOn?"ON":"OFF");
+ Serial.printf("[DUAL] auto monitor=%s / BRIDGE ONLY P4B\n",autoOn?"ON":"OFF");
 }
 bool autoEnabled(){return autoOn;}
 bool setAutoEnabled(bool on){
@@ -148,14 +239,15 @@ void start(){
  }
  if(pullBusy.load())return;
  packets.store(0);lastSeen.store(0);nextScan=0;nextHostPull=0;
- portENTER_CRITICAL(&reportMux);hostSeen=hostAt=0;hostPeer=HostTarget{};portEXIT_CRITICAL(&reportMux);
+ portENTER_CRITICAL(&reportMux);hostSeen=hostAt=0;hostPeer=HostTarget{};hostSnapshot=GridHostReply{};portEXIT_CRITICAL(&reportMux);
  receiverIssue=ReceiverIssue::None;enabled.store(true);
  Serial.println("[DUAL] heartbeat monitor enabled");
 }
 void stop(){
  enabled.store(false);pullCancel.store(true);
+ portENTER_CRITICAL(&reportMux);for(auto& item:cached)item.info.valid=false;portEXIT_CRITICAL(&reportMux);
  if(scanner&&!pullBusy.load()&&scanner->isScanning())scanner->stop();
- portENTER_CRITICAL(&reportMux);hostAt=0;portEXIT_CRITICAL(&reportMux);
+ portENTER_CRITICAL(&reportMux);hostAt=0;hostSnapshot=GridHostReply{};portEXIT_CRITICAL(&reportMux);
  Serial.println("[DUAL] heartbeat monitor stopped");
 }
 void tick(){
@@ -178,6 +270,21 @@ void tick(){
  }
  if(!scanner->isScanning()&&(int32_t)(now-nextScan)>=0){nextScan=now+1000;if(!scanner->start(0,false,true)){receiverIssue=ReceiverIssue::ScanFailed;Serial.println("[DUAL] scan start failed");}else receiverIssue=ReceiverIssue::None;}
  else if(scanner->isScanning()&&receiverIssue==ReceiverIssue::ScanFailed)receiverIssue=ReceiverIssue::None;
+}
+ArrayStatus arrayStatus(){
+ ArrayStatus a; a.busy=pullBusy.load();
+ portENTER_CRITICAL(&reportMux);
+ const uint32_t age=millis()-hostAt;
+ if(c5On.load()&&enabled.load()&&hostAt&&age<35000){
+   a.verified=true;a.bridge=hostSnapshot.bridge;a.guard=hostSnapshot.guard;a.ageMs=age;
+   for(unsigned i=0;i<3;++i){
+     const auto& s=hostSnapshot.slots[i];auto& d=a.slots[i];d.owner=s.owner;
+     if(d.owner)++a.assigned;
+     if(s.complete){d.ageMs=s.ageMs+age;d.complete=d.ageMs<=60000;}
+     if(d.complete){d.records=s.records;d.truncated=s.truncated;}
+   }
+ }
+ portEXIT_CRITICAL(&reportMux);return a;
 }
 // Compatibility API for existing UI/logging callers. No remote record import until P4C.
 // Never advertise summary counts as actual records or write synthetic observations.
