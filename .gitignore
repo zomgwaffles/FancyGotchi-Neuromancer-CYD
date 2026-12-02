@@ -16,3 +16,7 @@ credentials.h
 
 # Device-local shared telemetry key (never commit)
 dualcore_key.local.h
+
+# Build-time generated headers (tools/layout-lab/generate_layout.py) and local build logs
+include/*_generated.h
+*-build.log
