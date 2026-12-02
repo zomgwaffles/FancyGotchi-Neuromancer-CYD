@@ -2766,7 +2766,9 @@ void loop() {
   FGGps::tick();
   FGWardrive::checkGps();
   pollCore();
-  FGStorage::tick();
+  // The host worker is launched only from this main loop; do not mount SD
+  // for background work while it owns BLE transfer resources.
+  if(!FGDualCore::transferBusy())FGStorage::tick();
   // Only persisted, complete passive four-message exchanges can trigger ICE.
   if (!FGIntrusion::active()
 #ifdef FG_UI_TEST
@@ -2782,9 +2784,11 @@ void loop() {
       notifyCompletedCapture(false,name);
     }
   }
-  FGAPDB::tick();
-  FGRunIntel::tick();
-  FGFiles::tick(toolPage==10);
+  if(!FGDualCore::transferBusy()){
+    FGAPDB::tick();
+    FGRunIntel::tick();
+    FGFiles::tick(toolPage==10);
+  }
   FGWardrive::tick(state);
   FGWeb::tick();
   owTick();
