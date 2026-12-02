@@ -10,6 +10,7 @@
 #include <SPI.h>
 #include <cstring>
 #include <cstdio>
+#include <esp_heap_caps.h>
 #if __has_include("fg_intel_local.h")
 #include "fg_intel_local.h"
 #endif
@@ -301,7 +302,9 @@ void tick(){
   if(initialized && !FGCore::peekDiscoveredAP(pending) && !intelDue&&!remoteDue)return;
   if(!initialized && (uint32_t)(now-lastRetry)<BACKOFF_MS)return;
   lastRetry=now;
+  const unsigned beforeMount=remoteDue?(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT):0;
   if(!openCard()){++st.ioErrors;st.fault=true;initialized=false;st.intelReady=false;return;}
+  const unsigned mounted=remoteDue?(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT):0;
   File db=SD.open(DATA,"r+");
   if(!db)db=SD.open(DATA,"w+");
   File idx=SD.open(INDEX,"r+");
@@ -328,7 +331,10 @@ void tick(){
     }
   }
   if(good && ((!st.intelReady && intelDue) || (intelCount && intelDue)))serviceIntel(db,idx,now);
+  const unsigned filesOpen=remoteDue?(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT):0;
   if(db)db.close();if(idx)idx.close();closeCard();
+  if(remoteDue)Serial.printf("[ARRAY APDB HEAP] before=%u mounted=%u files_open=%u released=%u transfer_busy=%u\n",
+    beforeMount,mounted,filesOpen,(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)FGDualCore::transferBusy());
   st.fault=!good;
   if(!good){++st.ioErrors;initialized=false;st.intelReady=false;
     Serial.printf("[APDB] I/O error %lu; will retry\n",(unsigned long)st.ioErrors);
