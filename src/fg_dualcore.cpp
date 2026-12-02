@@ -95,21 +95,29 @@ static void pullRecords(NimBLERemoteService* svc,const GridHostRequest& h,const 
  if(!req||!rep||!req->canWrite()||!rep->canRead()){Serial.println("[ARRAY RECORD] bridge upgrade required");return;}
  unsigned attempted=0,completed=0;
  uint8_t tried=0;
- // Round-robin across connections; within one authenticated connection,
- // attempt each changed complete role at most once. A slow or failed role
- // cannot monopolize the next poll. Only one staging allocation at a time.
+ // Missing and oldest cached roles first; rotate equal-priority ties.
+ // Each changed role gets at most one attempt per authenticated connection.
  while(attempted<3&&!pullCancel.load()&&(uint32_t)(millis()-authAt)<5000){
-   unsigned chosen=3;
+   unsigned chosen=3;uint32_t oldest=0;bool missing=false;
+   const uint32_t now=millis();
    portENTER_CRITICAL(&reportMux);
    for(unsigned n=0;n<3;++n){
-     const unsigned i=(nextRole+n)%3;const auto& slot=status.slots[i];
-     if(!(tried&(1U<<i))&&slot.complete&&(!cached[i].info.valid||cached[i].info.owner!=slot.owner||cached[i].info.survey!=slot.survey)){
-       chosen=i;break;
+     const unsigned i=(nextRole+n)%3;const auto& slot=status.slots[i];const auto& cache=cached[i];
+     if((tried&(1U<<i))||!slot.complete)continue;
+     const bool absent=!cache.info.valid||cache.info.owner!=slot.owner;
+     if(!absent&&cache.info.survey==slot.survey)continue;
+     const uint32_t age=absent?0:cache.info.ageMs+uint32_t(now-cache.at);
+     if(chosen==3||(absent&&!missing)||(absent==missing&&age>oldest)){
+       chosen=i;oldest=age;missing=absent;
      }
    }
    portEXIT_CRITICAL(&reportMux);
    if(chosen==3)break;
    tried|=1U<<chosen;nextRole=(chosen+1)%3;++attempted;
+   Serial.printf("[ARRAY RECORD] BEGIN role=%u priority=%s cache_age_ms=%lu free=%u largest=%u\n",
+     (unsigned)(chosen+1),missing?"MISSING":"OLDEST",(unsigned long)oldest,
+     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
+     (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
    if(pullRole(req,rep,h,status,chosen,authAt))++completed;
  }
  Serial.printf("[ARRAY RECORD] BATCH attempted=%u completed=%u elapsed_ms=%lu next_role=%u\n",
@@ -290,6 +298,7 @@ void tick(){
  if(!scanner->isScanning()&&(int32_t)(now-nextScan)>=0){nextScan=now+1000;if(!scanner->start(0,false,true)){receiverIssue=ReceiverIssue::ScanFailed;Serial.println("[DUAL] scan start failed");}else receiverIssue=ReceiverIssue::None;}
  else if(scanner->isScanning()&&receiverIssue==ReceiverIssue::ScanFailed)receiverIssue=ReceiverIssue::None;
 }
+bool transferBusy(){return pullBusy.load();}
 ArrayStatus arrayStatus(){
  ArrayStatus a; a.busy=pullBusy.load();
  portENTER_CRITICAL(&reportMux);
