@@ -6,7 +6,7 @@ Read this section and the authoritative roadmap in [DEVELOPMENT_QUEUE.md](DEVELO
 ## 1. Resume point and source of truth
 
 - Last accepted hardware firmware: P5.1C, code through `2f370c2`, deployment checkpoint `d8fc03d`; acceptance docs `ff95276`. User supplied working CYD diagnostics and repeated successful bridge batches on December 2. Exact local HEAD and flashed binary hash have not been independently read.
-- Current development: P5.2A scheduler foundation at `2bf4b43` (model), `b61aa7c` (fixture), docs `e7df150`. Model exists but is not wired into deployed firmware; fixture has not been executed. Next action is validate the host fixture, then P5.2B versioned protocol/lease design and implementation. No board needs reflashing for docs or model-only work.
+- Current development: P5.2A scheduler foundation at `2bf4b43` (model), `b61aa7c` (fixture), docs `e7df150`. Model exists but is not wired into deployed firmware. Host fixture executed and PASS 2026-12-02 (extended with three-worker profile/transition/loss/rejoin cases). Next action is P5.2B versioned protocol/lease design. No board needs reflashing for docs or model-only work.
 - Accepted scope: **one CYD host + one manager/bridge + three XIAO collectors** (five boards total). Six-worker planner capacity is only an implementation/test ceiling, NOT the project inventory or a requirement to expand hardware.
 - Use a single normalized RF engine and distinct acquisition, logical windows, counting and recording layers. Preserve working P5.1C and accepted UI. Keep all new work incremental and testable.
 
@@ -57,7 +57,9 @@ Transport: 10–12 s poll interval, up to three changed complete roles per authe
 
 ## 6. Outstanding issues and exact next action
 
-- P5.2A fixture execution pending; validate with native C++ compiler (example `g++ -std=c++11 -Wall -Wextra tools/grid_scheduler_test.cpp -o grid_scheduler_test`, then run executable). Inspect actual toolchain availability first; do not report PASS without execution. Continue with P5.2B only after reviewing fixture results.
+- P5.2A fixture: executed PASS (see log entry below). Re-run after any `grid_scheduler.h` change: `g++ -std=c++11 -Wall -Wextra -Werror tools/grid_scheduler_test.cpp -o <scratch>/grid_scheduler_test.exe`, then run it; asserts are live (no `-DNDEBUG`). Do not report PASS without execution.
+- Open policy question for P5.2B/D: with GRID RUN (BLE on) and one Wi-Fi collector lost, the model keeps the surviving BLE job (coverage ties, retention wins) and reports the missing Wi-Fi band as unmet, rather than moving BLE to Wi-Fi. Decide whether Wi-Fi coverage should outrank BLE during a run before integration.
+- Next action: P5.2B authenticated versioned profile/capability negotiation and lease fencing design.
 - P5.2B/C/D/E/F detailed gates in DEVELOPMENT_QUEUE. No piecemeal incompatible deployment; prepare versioned coordinated migration and recovery instructions before touching external boards. Do not inadvertently flash legacy nodes.
 - P5.3 known persistence bug: lifetime Wi-Fi grew outside GRID RUN; local AP queue and remote snapshots currently persisted unconditionally. Do not erase existing data. Remote session GPS gating differs from intended policy; correct centrally with run/window identity and no backlog leakage.
 - Residual P5.1 risks: intermittent host poll failures and lease loss with recovery, occasional cache age >30 s, high-density/paging throughput untested, local packet drops (not APDB persistence drops), active-run storage latency and explicit/manual SD operation overlap unverified. Preserve guard diagnostics.
@@ -88,6 +90,11 @@ Start-Process powershell.exe -ArgumentList '-NoExit', '-Command', '& "$env:USERP
 Serial diagnostics: `rf stats` (old `c5 survey` alias), `test help`, ARRAY HOST, ARRAY RECORD BEGIN/COMPLETE/BATCH, ARRAY APDB HEAP, CORE, GPS TEST. Check raw = unique + duplicates, HUD = unique, source freshness, full/empty/partial status, actual memory/queue behavior. Report build/upload and real hardware acceptance separately. Docs-only change requires no upload.
 
 ## Historical milestone log — superseded by sections above
+
+## P5.2A host fixture validation — 2026-12-02
+- Checkout verified dev/v0.28 = origin at `18765ae` before work. Toolchain: WinLibs MinGW-w64 g++ 16.2.0 (UCRT). `tools/grid_scheduler_test.cpp` compiled warning-free under `-std=c++11 -O0`, `-std=c++11 -O2` and `-std=gnu++17 -O2` with `-Wall -Wextra -Werror`; all runs printed `grid_scheduler: PASS`, exit 0.
+- Fixture extended for the actual three-collector inventory: IDLE/GRID RUN 1/1/1; GRID RUN BLE-off, RF INTEL and NET INTEL 1/2/0 or 2/1/0; GHOST 0/0/3; transitions from running 1/1/1 move only the BLE worker; GHOST -> GRID RUN retains exactly one worker; BLE or Wi-Fi collector loss keeps survivors and flags the single unmet role; rejoin restores 1/1/1 without churn; replanning a settled set is a fixed point. `include/grid_scheduler.h` unchanged.
+- Host model test only: no firmware build, no upload, no hardware evidence. No integration into production firmware.
 
 ## P5.2A capability-aware scheduler foundation — 2026-12-02
 - Added include/grid_scheduler.h and tools/grid_scheduler_test.cpp. Pure bounded planning model, up to six eligible workers, explicit capability masks, multiple workers per role, no dynamic allocation. Exhaustive 4^6 maximum combinations; prioritizes requested minimum coverage, eligible worker utilization, weighted diminishing-return balance, then assignment retention. Stable ID-based tie break; duplicate/invalid identities rejected; unmet minima explicitly reported.
