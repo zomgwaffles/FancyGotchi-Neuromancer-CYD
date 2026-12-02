@@ -62,9 +62,24 @@ During a reassignment the old and new holder may both scan the same band until t
 
 Layouts and validators (binding, v1 bytes rejected, status/role/lease consistency, capability limits, sorted unique workers, complete/empty slot rules, record binding); challenge single use; three-collector lifecycle (guard → GRID RUN 1/1/1 → RF INTEL with only the BLE worker moving and its old generation fenced → GHOST 0/0/3 → GRID RUN BLE off/on); acked/settled including epoch-only changes; Wi-Fi collector loss with BLE moving to Wi-Fi, then rejoin; stale-controller IDLE fallback; counter and `millis()` wraparound; capacity, incompatible and capability change; bridge reboot; node snapshot rules. Mutation check: 16 deliberate model/validator faults were each caught (the remove-capacity-limit fault shows up as an out-of-bounds hang, not an assertion).
 
-## Not in P5.2B (next stages)
+## P5.2C bridge survey storage — `include/grid_survey_store.h`
 
-- **C:** bridge per-worker survey storage keyed by worker + generation; fill `WorkerSlot` survey fields; paged records; memory budget measured for 3 workers.
+Model + host fixture only (`tools/grid_survey_test.cpp`). Per worker: a **done** snapshot the host reads and a **staging** buffer for the upload in progress; uploads span several node connections, so staging persists between them. Publish swaps buffer ownership, so the previous done snapshot stays readable until the new one is complete (v1 lost it for the whole upload).
+
+| Upload case | Store result | Ack |
+|---|---|---|
+| offset == next | append; Published when next == total | next / complete |
+| offset < next (resend) or > next (gap) | nothing copied | bridge's next |
+| unknown survey or generation, offset > 0 | Restart | next = 0 |
+| header differs from staged (role, total, filtered, scanMs, truncated, epoch) | Rejected | none |
+| already-published survey | Duplicate (age unchanged) | complete |
+
+Bridge call order: MAC verify → `uploadValid` → `Bridge::uploadAllowed` → per-record validity → `upload()` → sign ack from `Store::ack()`. Host poll: `Bridge::fill()` then `Store::fill()`. Record read: `recordRequestValid` → `Store::page()`. Call `Store::sync()` after every registry change. Snapshots are served only for the worker's current generation, role and survey, within 60 s of bridge receipt.
+
+Memory (host `sizeof`): survey buffer 6,656 B; `BridgeStore` = 6 slots / 9 buffers = 60,456 B (three collectors never evict staging); 2 × workers buffers never evicts; smaller pools evict the least recently active other staging, never a done snapshot.
+
+## Not in P5.2B/C (next stages)
+
 - **D:** CYD chooses the desired profile from mode/tool/run state; logical windows keyed by epoch; settled/unmet shown in UI.
 - **E:** CYD ingestion of per-worker snapshots into the shared model.
 - **F:** sketch changes, version matrix, recovery steps, coordinated flash of bridge + 3 nodes + CYD, hardware validation.
