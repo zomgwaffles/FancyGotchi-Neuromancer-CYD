@@ -1,5 +1,93 @@
-# GRID RUNNER — current project handoff
-Updated 2026-12-01. Read the authoritative baseline first, then DEVELOPMENT_QUEUE.md and current source. Historical material below is retained for traceability, not deployment instructions.
+# GRID RUNNER / SENSE/NET — authoritative project handoff
+
+**Updated: 2026-12-02. Branch: `dev/v0.28`.** Repository: `zomgwaffles/FancyGotchi-Neuromancer-CYD`.
+Read this section and the authoritative roadmap in [DEVELOPMENT_QUEUE.md](DEVELOPMENT_QUEUE.md) before changing code. Historical notes remain below for traceability; they are NOT current deployment instructions. Do not restart completed milestones merely because an older entry says pending.
+
+## 1. Resume point and source of truth
+
+- Last accepted hardware firmware: P5.1C, code through `2f370c2`, deployment checkpoint `d8fc03d`; acceptance docs `ff95276`. User supplied working CYD diagnostics and repeated successful bridge batches on December 2. Exact local HEAD and flashed binary hash have not been independently read.
+- Current development: P5.2A scheduler foundation at `2bf4b43` (model), `b61aa7c` (fixture), docs `e7df150`. Model exists but is not wired into deployed firmware; fixture has not been executed. Next action is validate the host fixture, then P5.2B versioned protocol/lease design and implementation. No board needs reflashing for docs or model-only work.
+- Accepted scope: **one CYD host + one manager/bridge + three XIAO collectors** (five boards total). Six-worker planner capacity is only an implementation/test ceiling, NOT the project inventory or a requirement to expand hardware.
+- Use a single normalized RF engine and distinct acquisition, logical windows, counting and recording layers. Preserve working P5.1C and accepted UI. Keep all new work incremental and testable.
+
+## 2. Actual hardware and deployed software
+
+| Device | Quantity | Firmware / responsibility |
+|---|---:|---|
+| AITRIP ESP32-2432S028R CYD, ILI9341_2, 320x240 landscape, original ESP32 without PSRAM | 1 | PlatformIO `cyd_ili9341`; UI, local 2.4 GHz, GPS, SD, RF union, coordinator client |
+| Waveshare ESP32-C5 WiFi6 Kit N32R8-U | 1 | `nodes/grid_bridge/grid_bridge.ino`; communications-only manager, signed job leases, survey receive/cache and host delivery |
+| Seeed XIAO ESP32-C5 | 3 | Identical `nodes/grid_node/grid_node.ino`; passive 2.4 GHz, 5 GHz or BLE job assigned by manager |
+| GPS and microSD | host peripherals | GPS UART RX GPIO35, 9600 baud; SD FAT32 CS5, shared storage bus coordination |
+
+CYD <-> bridge via BLE; bridge <-> collectors via authenticated BLE job/survey exchanges. No direct CYD-to-each-node requirement, no GPS/SD on collectors, no manager-as-fourth-collector assumption. Current v1 registry holds one owner per role, lease 15 s, bridge hold 25 s, latest survey per role. All external boards restored and tested December 1. CYD updated through P5.1C December 2. Do not use obsolete sketches `nodes/node_manager`, `nodes/node_collector`, `nodes/node_ble_collector`, or `nodes/dual_core_c5`. Their history is not a deployment recipe.
+
+## 3. Accepted UI and behavior to preserve
+
+- GRID RUNNER: cyan monochrome Case with goggles down, genuine left/right faces, grit at run start, cigarette continuity (absent asleep), breathing/smoke/mood animation; accepted V0.26 mood tests. Cyan frames, magenta dividers, green values, operator // deck identity and GPS/array status. UPLINK // ONLINE portrait heading; GRID // RUNNER boot. Preserve RUN/END RUN/HOLD, current touch and popup controls.
+- Main HUD: eight data pages RUN DATA, OVERALL, HANDSHAKES, SAT LINK, SCANNER, STORAGE, SPECTRAL, ARRAY CONTROL; RADIO/SYSTEM/DECK config. Gear/arrows, automatic array connection, editable channel grid and scan modes BREACH 750, DAEMON 500, NOMINAL 250, SURGE 150, OVERCLOCK 100 ms. No resurrected AP INTEL HUD page or duplicate launcher tiles.
+- Header hold switches GRID RUNNER <-> SENSE/NET; stop active run first. Four launcher programs only: BLACK ICE // OVERWATCH, RF INTEL, NET INTEL, GHOST SIGNAL. Keep current grouped tabs, close/back/freeze behavior where implemented, contextual Dixie portrait and dialogue footer across relevant screens. Use original ROM-inspired dialogue and configured operator name, not Case as the operator's name.
+- GHOST SIGNAL P4C.5B2: LIVE/WATCHLIST/EVENTS; explicit enrollment of owned/authorized stable identities, remove enrollment, 16-entry owned list with safe SD temp/backup, temporary events. No persistent catalog of unrelated devices. Do not remove classification or existing enroll/remove behavior.
+- Preserve character incursions, ICEBREAKER, GPS loss/recovery, existing alerts, DATA VAULT and web tools, blue GPIO17 and green GPIO16 LED behaviors. Red GPIO4 hardware unconfirmed. Existing save/discard is for current CSV; no lifetime reset. Do not change these while implementing scheduler. Live-run validation remains distinct from prior UI acceptance.
+
+## 4. Current data path and validated behavior
+
+| Code | Current responsibility / caveat |
+|---|---|
+| `src/fg_core.cpp` | Local passive acquisition/cache; packet/frame/station/dwell metrics local only |
+| `src/fg_dualcore.cpp`, `include/fg_array_records.h` | Authenticated host status and complete record caches, currently indexed by role 1/2/3; older compatibility survey APIs empty |
+| `src/fg_rfintel.cpp`, `include/fg_rfintel_model.h` | Shared live Wi-Fi exact BSSID union, strongest sample/list, 30 s freshness, source availability/partial flags; BLE metadata only, not full BLE union |
+| `src/main.cpp`, web | HUD AP count, strongest AP and live AP inventory consume shared model; other screens still need migration |
+| `src/fg_apdb.cpp` | Existing SD inventory/dedup; currently writes even outside runs (known bug) |
+| `src/fg_runintel.cpp` | Session registry, owned BLE accounting; remote consumption currently gated by GPS logging, needs correction |
+| `src/fg_wardrive.cpp` | GPS-local CSV path; no remote CSV yet |
+| `include/grid_scheduler.h` | P5.2A pure capability-aware planner; not production-integrated |
+
+P5.1C bench evidence: CYD 22 + 2G 4 + 5G 5 = raw 31, duplicate 4, unique/HUD 27, LIVE; BLE 3 fresh. Internal free 51,748 B, largest 36,852 B. Subsequent operator log showed repeated complete three-role batches with internal heap around 43 KB, SD operation 52,012 -> 21,916 -> 12,608 -> 52,012 B with transfer_busy=0. Earlier ~4 KB transfer dip absent in submitted samples. P5.1 accepted at tested small survey volumes; not a guarantee of continuous freshness or full capacity. Detailed prior evidence below.
+
+Transport: 10–12 s poll interval, up to three changed complete roles per authenticated connection, missing then oldest cache priority, rotating ties, 4 s per-role/5 s batch application budget (bridge 6 s auth). One staging allocation at a time, atomic validated replacement, retain previous on failure. Cache retention 60 s; live model 30 s. Background SD writes/listing defer during host transfer. Never weaken memory guards to force a transfer. Empty fresh survey is valid, not unavailable. Stale/unassigned/truncated records must be represented explicitly.
+
+## 5. Accepted target architecture and policy
+
+- GRID RUN and SENSE/NET share physical acquisition. CYD requests a profile, bridge schedules eligible collectors; no user power-cycle or reflash just to change mode. Scheduler may allocate multiple nodes to one role and later split non-overlapping channels where supported; role is not permanent physical identity. Actual three-worker examples (not fixed policy): idle/GRID RUN with BLE = 1/1/1; GRID RUN BLE off or RF/NET = 1/2/0 or 2/1/0 according to coverage/balance; GHOST SIGNAL = 0/0/3. CYD local 2.4 GHz remains a separate source. Bridge remains communications-only. Planner defaults are provisional until hardware/profile tests.
+- Versioned authenticated profile and capability negotiation, per-worker survey ownership, assignment generation and lease fencing are required before enabling multi-owner roles. Existing three-role v1 status and cache cannot represent this safely. Old survey/job messages must not survive reassignment as new observations. Bound inventory, paging, staging and heap; avoid rebuilding per-screen buffers.
+- GRID RUN: exact deduplicated session TOTAL, NEW committed inventory additions, CAP and BLE with clear semantics. Persist eligible in-run inventory; coordinate-dependent CSV pauses immediately when GPS invalid, never use stale/fabricated coordinates. Non-location counts continue through GPS loss. Existing start GPS requirement stays until explicitly changed. Remote CSV requires actual observation timing and valid GPS association, not survey completion timestamp alone. Keep existing SD data and CSV save/discard semantics.
+- SENSE/NET: fresh logical window on RF/NET/GHOST tool opening, ACQUIRING until relevant new observation then LIVE/partial/stale as appropriate. Subpages keep same window; FREEZE holds coherent sample; CLOSE releases view and requested profile as appropriate, not the whole array. BLACK ICE ongoing monitoring; RECON explicit start/stop if reachable. GPS not required. Temporary by default, optional explicit recording/export only with defined retention and authorization. No silent lifetime AP growth or later wardrive backfill from idle/tool observations.
+- All statistics from shared normalized data or explicitly labeled local-only measurements. Wi-Fi BSSID and BLE address+type dedup, source/freshness/truncation preserved. No synthetic counts. Avoid treating AP survey counts as packet metrics.
+- PURE-WARDRIVER reference was supplied for comparison only; no imported implementation or roadmap replacement.
+
+## 6. Outstanding issues and exact next action
+
+- P5.2A fixture execution pending; validate with native C++ compiler (example `g++ -std=c++11 -Wall -Wextra tools/grid_scheduler_test.cpp -o grid_scheduler_test`, then run executable). Inspect actual toolchain availability first; do not report PASS without execution. Continue with P5.2B only after reviewing fixture results.
+- P5.2B/C/D/E/F detailed gates in DEVELOPMENT_QUEUE. No piecemeal incompatible deployment; prepare versioned coordinated migration and recovery instructions before touching external boards. Do not inadvertently flash legacy nodes.
+- P5.3 known persistence bug: lifetime Wi-Fi grew outside GRID RUN; local AP queue and remote snapshots currently persisted unconditionally. Do not erase existing data. Remote session GPS gating differs from intended policy; correct centrally with run/window identity and no backlog leakage.
+- Residual P5.1 risks: intermittent host poll failures and lease loss with recovery, occasional cache age >30 s, high-density/paging throughput untested, local packet drops (not APDB persistence drops), active-run storage latency and explicit/manual SD operation overlap unverified. Preserve guard diagnostics.
+- Remaining screen migration, channel distribution, BLE union, exact run/record lifecycle, active-run GPS/SD and field validation tracked in queue. Do not claim complete project or all-screen parity.
+
+## 7. Development and deployment workflow
+
+Windows checkout: `$env:USERPROFILE\Documents\GitHub\FancyGotchi-Neuromancer-CYD`. CYD current COM37 (verify before upload; historical COM38 obsolete). PlatformIO full path, environment cyd_ili9341, ESP32 Arduino, NimBLE-Arduino 2.6.0. External boards Arduino ESP32 core 3.3.12, NimBLE-Arduino 2.6.0, manager ESP32C5 Dev Module, node XIAO ESP32C5, USB CDC on boot, serial 115200. Preserve existing ignored matching local key files; never publish/regenerate keys or erase SD/NVS as ordinary deployment.
+
+Before editing run `git status --short`, `git branch --show-current`, `git log -5 --oneline`; compare with remote. Local historical sketch edits and generated/untracked files were reported previously; inspect current status, leave unrelated changes untouched. No blanket git add, stash, reset, clean or branch rollback. Keep code commits scoped and update both handoff and queue each milestone. User prefers compact progress and build+upload only on successful build.
+
+Close monitor before upload. For a CYD firmware milestone only:
+```powershell
+Set-Location "$env:USERPROFILE\Documents\GitHub\FancyGotchi-Neuromancer-CYD"
+$pio = "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe"
+git pull --ff-only origin dev/v0.28
+if ($LASTEXITCODE -eq 0) {
+    & $pio run
+    if ($LASTEXITCODE -eq 0) {
+        & $pio run -t upload --upload-port COM37
+    }
+}
+```
+Run from verified dev/v0.28 checkout; stop on conflicts or build errors. In debugger shell, open independent interactive monitor:
+```powershell
+Start-Process powershell.exe -ArgumentList '-NoExit', '-Command', '& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" device monitor --port COM37 --baud 115200'
+```
+Serial diagnostics: `rf stats` (old `c5 survey` alias), `test help`, ARRAY HOST, ARRAY RECORD BEGIN/COMPLETE/BATCH, ARRAY APDB HEAP, CORE, GPS TEST. Check raw = unique + duplicates, HUD = unique, source freshness, full/empty/partial status, actual memory/queue behavior. Report build/upload and real hardware acceptance separately. Docs-only change requires no upload.
+
+## Historical milestone log — superseded by sections above
 
 ## P5.2A capability-aware scheduler foundation — 2026-12-02
 - Added include/grid_scheduler.h and tools/grid_scheduler_test.cpp. Pure bounded planning model, up to six eligible workers, explicit capability masks, multiple workers per role, no dynamic allocation. Exhaustive 4^6 maximum combinations; prioritizes requested minimum coverage, eligible worker utilization, weighted diminishing-return balance, then assignment retention. Stable ID-based tie break; duplicate/invalid identities rejected; unmet minima explicitly reported.
@@ -37,7 +125,7 @@ Updated 2026-12-01. Read the authoritative baseline first, then DEVELOPMENT_QUEU
 - Revised accepted architecture: same acquisition pipeline for GRID RUN and SENSE/NET; grid runs record GPS-associated observations for export, live tools omit coordinates and default to temporary storage. Future bridge scheduler allocates multiple nodes to the same job, or divides channels by demand. Profile commands, multi-owner aggregation, session/lifetime integration, channel distributions, tool acquisition boundaries and recording policy remain pending. PURE-WARDRIVER is a reference only; no code imported.
 - P5.1 initial live Wi-Fi subset implemented, not validated; host fixture supplied, firmware compile, heap and hardware tests pending. Do not flash external boards for this step. Previous stage definitions below retained for traceability; revised architecture takes precedence.
 
-## AUTHORITATIVE BASELINE — 2026-12-01 (supersedes historical instructions below)
+## Historical baseline — 2026-12-01 (superseded)
 - Active branch: dev/v0.28. Last accepted UI checkpoint: P4C series; exact locally flashed CYD commit not independently verified. Preserve current CYD UI, Case/Dixie behavior and all accepted features.
 - Hardware: Waveshare ESP32-C5 manager runs nodes/grid_bridge/grid_bridge.ino; all three XIAO ESP32-C5 collectors run identical nodes/grid_node/grid_node.ino. No per-node band edits. Manager assigns WIFI_2G, WIFI_5G, BLE_SCAN with 15000 ms leases. CYD is host.
 - Restoration verified by operator on 2026-12-01: all four external boards reflashed with unified sketches, CYD untouched, bridge registry guard=0, all three roles delivering surveys (2G 1 record/1826 ms, 5G 3 records/4236 ms, BLE 3 records/3001 ms, filtered=1, no truncation), HOST STATUS received, operator confirmed live data visible on CYD. This is a bench result, not high-density or failover validation.
@@ -46,7 +134,7 @@ Updated 2026-12-01. Read the authoritative baseline first, then DEVELOPMENT_QUEU
 - Next milestone P5: unified RF data engine on CYD. One authoritative read interface for every screen, not parallel per-screen aggregation. Existing GRID_BRIDGE/GRID_NODE firmware unchanged initially. See DEVELOPMENT_QUEUE.md P5 plan. All new implementation and validation pending.
 - Source audit: src/fg_dualcore.cpp FGArrayRecords is current role-based record path (1=2G, 2=5G, 3=BLE); obsolete surveyStatus/copySurvey/surveyRecord compatibility methods return empty. src/fg_core.cpp AP IN RANGE still uses obsolete path. src/fg_runintel.cpp consumes new role snapshots for run accumulation; src/main.cpp GHOST SIGNAL uses role 3. SCANNER/SPECTRAL/RF INTEL and AP inventory still expose local measurements; persistent NEW/WIFI and CSV ingestion need verification. Do not claim all screens unified yet.
 
-## P5 collection lifecycle and retention — accepted 2026-12-01
+## Historical P5 collection lifecycle and retention — revised above
 - One RF data engine for all screens and all capable sources. Separate physical acquisition, logical observation windows, accumulation and persistence. GPS must never disable live RF discovery.
 - GRID RUNNER is wardriving: continuous collection across CYD and assigned array nodes during a run, deduplicated session statistics, persistent inventory and eligible GPS-tagged exports. Loss of GPS pauses coordinate-dependent output only; local and remote session counts follow the same run boundary policy. Preserve existing start eligibility and save/discard behavior until deliberately revised. No fabricated coordinates or timestamps; remote survey completion age alone does not establish individual observation location.
 - SENSE/NET is live intelligence: opening a tool creates a fresh logical observation window, waits for relevant post-open observations, then updates from the shared model. A switch between detail views of the same tool does not restart it. Physical collectors continue their normal jobs; do not reboot or reflash them to open tools. Use explicit acquisition/partial/unavailable indicators, and freeze where appropriate. Closing releases the temporary view, not the entire array.
@@ -84,7 +172,7 @@ $pio = "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe"
 & $pio device monitor --port COM38 --baud 115200
 ```
 
-## Current interface (verified against src/main.cpp)
+## Historical interface inventory
 - GRID RUNNER: cyan monochrome Case on left, boxed cyan/magenta HUD, neon-green values, dynamic operator // deck identity, GPS and C5 icons before right-aligned uptime. Main portrait title UPLINK // ONLINE; boot title GRID // RUNNER. RUN/END RUN/HOLD control and elapsed time.
 - Tall right data/config panel. Gear toggles SYS // CONFIG; arrows cycle pages. Data pages in order: RUN DATA, OVERALL, HANDSHAKES, SAT LINK, SCANNER, STORAGE, SPECTRAL, DUAL CORE. Tap data body to advance. DUAL CORE here is a status page, not a SENSE/NET launcher tool.
 - Config pages: RADIO (hop mode, channels 1–11, C5 tile in twelfth position), SYSTEM (PCAP, BRIGHT, LED, WEB), DECK (deck, user, DATA VAULT, WEB FILES). C5 tile green when enabled, dim when off. No separate C5 start-link workflow.
@@ -118,7 +206,7 @@ CYD reported insufficient internal heap; boot internal_free=59944 largest=59380 
 ## C5 collector persistence pass 1
 Authenticated fresh C5 snapshots now feed the existing NEURO.APS/NEURO.IDX SD inventory using exact BSSID deduplication and up to four remote records per database tick, without another snapshot buffer. Current GPS gate must be open for the entire reported scan interval. No coordinates are written by this inventory path; no remote CSV or run-total integration yet. Latest-snapshot delivery is best effort; replacement/expiry can omit unprocessed records. Validate [C5 STORE] and OVERALL WIFI after a valid fix; no C5 firmware change. Compile and hardware tests pending.
 
-## Current requirements — supersede earlier notes
+## Historical V0.27 requirements
 - AP INTEL HUD page removed; eight data pages and three config pages. Preserve canonical AP database and existing authorized assessment safeguards.
 - GPS controls location-dependent logging only. Local and C5 AP inventory persists without GPS; live cache survives fix transitions; current GPS epoch filters local CSV observations. Active run registry continues during GPS loss. User confirmed upload and C5 authenticated transfer/storage (survey 219, 5 processed, cumulative 17); no-fix storage test remains unconfirmed. Remote CSV and unified run statistics pending.
 - Future NODE ARRAY: one C5 manager connects to CYD, other identical collector firmware nodes report to manager. Exclusive non-overlapping channel assignments across active collectors and CYD; manager dynamically redistributes on join/loss, with optional manual override. Manager initially communications-only; regional supported channel set, throughput, buffering, authentication, and failover require validation. CYD retains GPS and persistent storage. Finish single-node collection first. No multi-node firmware implemented yet.
