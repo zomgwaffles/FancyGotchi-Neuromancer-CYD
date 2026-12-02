@@ -102,5 +102,5 @@ Model + host fixture only (`tools/grid_ingest_test.cpp`). The CYD keeps a bounde
 
 ## Not in P5.2B/C/D/E (next stages)
 
-- **F:** sketch changes, version matrix, recovery steps, coordinated flash of bridge + 3 nodes + CYD, hardware validation.
+- **F:** sketch changes, version matrix, recovery steps, coordinated flash of bridge + 3 nodes + CYD, hardware validation. Plan: [P52F_MIGRATION_PLAN.md](P52F_MIGRATION_PLAN.md) (for review; nothing built or flashed).
 - Not designed yet: channel partitioning within a band, per-worker dwell/cadence, manual override.
