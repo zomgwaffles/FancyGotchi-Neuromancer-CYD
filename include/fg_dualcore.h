@@ -8,6 +8,8 @@ struct Status { bool enabled=false, ready=false; uint32_t count=0, lastSeen=0; i
 struct ArraySlot {uint64_t owner=0;uint32_t ageMs=0;uint16_t records=0;bool complete=false,truncated=false;};
 struct ArrayStatus {bool verified=false,busy=false,guard=false;uint64_t bridge=0;uint32_t ageMs=0;uint8_t assigned=0;ArraySlot slots[3];};
 ArrayStatus arrayStatus();
+// Main-loop storage scheduling: true until the host worker releases its BLE resources.
+bool transferBusy();
 struct SurveyStatus {
  bool busy=false, fresh=false, truncated=false;
  uint16_t count=0, ap24=0, ap5=0;
