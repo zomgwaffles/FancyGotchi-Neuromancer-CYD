@@ -137,7 +137,7 @@ static void lifecycle(){
  Node* bleNode=n1.role==Ble?&n1:n2.role==Ble?&n2:&n3;
  const uint32_t bleGen=bleNode->generation;
  s.hostPoll(RFIntel,true,t+100);
- assert(s.bridge.epoch()!=e1&&s.bridge.effective()==RFIntel&&split(s.bridge,1,2,0)+split(s.bridge,2,1,0)==1);
+ assert(s.bridge.epoch()!=e1&&s.bridge.effective()==RFIntel&&split(s.bridge,1,2,0));
  assert(!s.bridge.settled());
  t+=3000;
  bool dropped[3]={s.renew(11,All,n1,t),s.renew(12,All,n2,t),s.renew(13,All,n3,t)};
@@ -155,10 +155,10 @@ static void lifecycle(){
  s.hostPoll(GhostSignal,true,t+10);t+=3000;
  s.renew(11,All,n1,t);s.renew(12,All,n2,t);s.renew(13,All,n3,t);
  assert(split(s.bridge,0,0,3)&&n1.role==Ble&&n2.role==Ble&&n3.role==Ble);
- // Back to GRID RUN with BLE off: 1/2/0 or 2/1/0.
+ // Back to GRID RUN with BLE off: 1/2/0 (surplus to 5 GHz).
  s.hostPoll(GridRun,false,t+10);t+=3000;
  s.renew(11,All,n1,t);s.renew(12,All,n2,t);s.renew(13,All,n3,t);
- assert(split(s.bridge,1,2,0)+split(s.bridge,2,1,0)==1&&s.bridge.effectiveGridBle()==false);
+ assert(split(s.bridge,1,2,0)&&s.bridge.effectiveGridBle()==false);
  // GRID RUN with BLE on.
  s.hostPoll(GridRun,true,t+10);t+=3000;
  s.renew(11,All,n1,t);s.renew(12,All,n2,t);s.renew(13,All,n3,t);

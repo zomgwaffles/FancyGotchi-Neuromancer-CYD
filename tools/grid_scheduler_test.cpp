@@ -4,7 +4,8 @@
 using namespace GridScheduler;
 static Worker w(uint64_t id,uint8_t caps=All,Role current=Standby){Worker x;x.id=id;x.capabilities=caps;x.current=current;return x;}
 static bool counts(const Plan& p,unsigned a,unsigned b,unsigned c){return p.valid&&p.counts[0]==a&&p.counts[1]==b&&p.counts[2]==c;}
-static bool wifiSplit(const Plan& p){return p.valid&&!p.counts[2]&&p.counts[0]+p.counts[1]==3&&p.counts[0]&&p.counts[1];}
+// Three-worker Wi-Fi profiles: surplus collector goes to 5 GHz (CYD covers 2.4 GHz locally).
+static bool wifiSplit(const Plan& p){return counts(p,1,2,0);}
 static unsigned retained(const Plan& p,const Worker* x,unsigned n){unsigned r=0;for(unsigned i=0;i<n;++i)r+=p.roles[i]==x[i].current;return r;}
 int main(){
  Worker nodes[6]={w(1),w(2),w(3),w(4),w(5),w(6)};
@@ -40,7 +41,7 @@ int main(){
  // Transitions from a running 1/1/1 baseline move only the worker that must move.
  Worker run[]={w(11,All,Wifi2G),w(12,All,Wifi5G),w(13,All,Ble)};
  p=allocate(run,3,demand(RFIntel));
- assert(wifiSplit(p)&&p.roles[0]==Wifi2G&&p.roles[1]==Wifi5G&&p.roles[2]!=Ble&&p.roles[2]!=Standby);
+ assert(wifiSplit(p)&&p.roles[0]==Wifi2G&&p.roles[1]==Wifi5G&&p.roles[2]==Wifi5G);
  p=allocate(run,3,demand(GridRun,false));assert(wifiSplit(p)&&p.roles[0]==Wifi2G&&p.roles[1]==Wifi5G);
  p=allocate(run,3,demand(GhostSignal));assert(counts(p,0,0,3)&&p.roles[2]==Ble);
  for(unsigned i=0;i<3;++i)run[i].current=p.roles[i];
@@ -65,7 +66,14 @@ int main(){
  p=allocate(lostWifi,2,demand(Idle));assert(retained(p,lostWifi,2)==2&&p.unmetMask==bit(Wifi5G));
  Demand bad=demand(GridRun);bad.primary=8;assert(!allocate(three,3,bad).valid);
  // Repeated planning on an unchanged worker set is a fixed point (no churn).
- Worker settled[]={w(11,All,Wifi2G),w(12,All,Wifi5G),w(13,All,Wifi2G)};
+ Worker settled[]={w(11,All,Wifi2G),w(12,All,Wifi5G),w(13,All,Wifi5G)};
  p=allocate(settled,3,demand(RFIntel));assert(retained(p,settled,3)==3);
+ // A legacy 2/1/0 layout converges to 1/2/0 with a single move, then holds.
+ Worker legacy[]={w(11,All,Wifi2G),w(12,All,Wifi5G),w(13,All,Wifi2G)};
+ p=allocate(legacy,3,demand(RFIntel));assert(counts(p,1,2,0)&&retained(p,legacy,3)==2);
+ for(unsigned i=0;i<3;++i)legacy[i].current=p.roles[i];
+ p=allocate(legacy,3,demand(RFIntel));assert(retained(p,legacy,3)==3);
+ // Six-worker capacity check: larger Wi-Fi surplus still splits evenly.
+ p=allocate(nodes,6,demand(NetIntel));assert(counts(p,3,3,0));
  puts("grid_scheduler: PASS");
 }

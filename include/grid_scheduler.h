@@ -16,10 +16,14 @@ struct Demand {
  uint8_t weight[3];
  uint8_t primary;
 };
+// Wi-Fi profiles weight 5 GHz slightly above 2.4 GHz (6 vs 5): the CYD already
+// scans 2.4 GHz locally and 5 GHz has far more channels, so a single surplus
+// collector goes to 5 GHz (three workers: 1/2/0); larger surpluses still split
+// evenly (six workers: 3/3/0).
 inline Demand demand(Profile profile,bool gridBle=true){
  switch(profile){
- case GridRun:return Demand{{1,1,uint8_t(gridBle?1:0)},{2,2,uint8_t(gridBle?1:0)},uint8_t(bit(Wifi2G)|bit(Wifi5G))};
- case RFIntel:case NetIntel:return Demand{{1,1,0},{1,1,0},0};
+ case GridRun:return Demand{{1,1,uint8_t(gridBle?1:0)},{5,6,uint8_t(gridBle?3:0)},uint8_t(bit(Wifi2G)|bit(Wifi5G))};
+ case RFIntel:case NetIntel:return Demand{{1,1,0},{5,6,0},0};
  case GhostSignal:return Demand{{0,0,1},{0,0,1},0};
  default:return Demand{{1,1,1},{1,1,1},0};
  }
