@@ -6,7 +6,7 @@ Read this section and the authoritative roadmap in [DEVELOPMENT_QUEUE.md](DEVELO
 ## 1. Resume point and source of truth
 
 - Last accepted hardware firmware: P5.1C, code through `2f370c2`, deployment checkpoint `d8fc03d`; acceptance docs `ff95276`. User supplied working CYD diagnostics and repeated successful bridge batches on December 2. Exact local HEAD and flashed binary hash have not been independently read.
-- Current development: P5.2A scheduler foundation at `2bf4b43` (model), `b61aa7c` (fixture), docs `e7df150`. Model exists but is not wired into deployed firmware. Host fixture executed and PASS 2026-12-02 (extended with three-worker profile/transition/loss/rejoin cases). Next action is P5.2B versioned protocol/lease design. No board needs reflashing for docs or model-only work.
+- Current development: P5.2A scheduler foundation at `2bf4b43` (model), `b61aa7c` (fixture), docs `e7df150`. Model exists but is not wired into deployed firmware. Host fixture executed and PASS 2026-12-02 (extended with three-worker profile/transition/loss/rejoin cases). P5.2B protocol v2 designed with pure model and host fixture PASS: [nodes/PROTOCOL_V2.md](nodes/PROTOCOL_V2.md), `include/grid_protocol_v2.h`, `include/grid_lease.h`, `tools/grid_lease_test.cpp`; no firmware uses it. Next action is P5.2C bridge per-worker survey storage. No board needs reflashing for docs or model-only work.
 - Accepted scope: **one CYD host + one manager/bridge + three XIAO collectors** (five boards total). Six-worker planner capacity is only an implementation/test ceiling, NOT the project inventory or a requirement to expand hardware.
 - Use a single normalized RF engine and distinct acquisition, logical windows, counting and recording layers. Preserve working P5.1C and accepted UI. Keep all new work incremental and testable.
 
@@ -41,6 +41,7 @@ CYD <-> bridge via BLE; bridge <-> collectors via authenticated BLE job/survey e
 | `src/fg_runintel.cpp` | Session registry, owned BLE accounting; remote consumption currently gated by GPS logging, needs correction |
 | `src/fg_wardrive.cpp` | GPS-local CSV path; no remote CSV yet |
 | `include/grid_scheduler.h` | P5.2A pure capability-aware planner; not production-integrated |
+| `include/grid_protocol_v2.h`, `include/grid_lease.h` | P5.2B v2 wire format and lease/generation model; not production-integrated |
 
 P5.1C bench evidence: CYD 22 + 2G 4 + 5G 5 = raw 31, duplicate 4, unique/HUD 27, LIVE; BLE 3 fresh. Internal free 51,748 B, largest 36,852 B. Subsequent operator log showed repeated complete three-role batches with internal heap around 43 KB, SD operation 52,012 -> 21,916 -> 12,608 -> 52,012 B with transfer_busy=0. Earlier ~4 KB transfer dip absent in submitted samples. P5.1 accepted at tested small survey volumes; not a guarantee of continuous freshness or full capacity. Detailed prior evidence below.
 
@@ -59,7 +60,8 @@ Transport: 10–12 s poll interval, up to three changed complete roles per authe
 
 - P5.2A fixture: executed PASS (see log entry below). Re-run after any `grid_scheduler.h` change: `g++ -std=c++11 -Wall -Wextra -Werror tools/grid_scheduler_test.cpp -o <scratch>/grid_scheduler_test.exe`, then run it; asserts are live (no `-DNDEBUG`). Do not report PASS without execution.
 - Decided 2026-12-02 (operator): during GRID RUN, Wi-Fi coverage takes priority over BLE. If collectors are short, a Wi-Fi-capable BLE worker moves to the missing Wi-Fi band and BLE is reported unmet; BLE-only hardware stays on BLE. Implemented in the model as `Demand::primary` (GRID RUN = 2G|5G); IDLE, RF/NET and GHOST unchanged.
-- Next action: P5.2B authenticated versioned profile/capability negotiation and lease fencing design.
+- P5.2B: v2 wire format, generation/epoch fencing, ack/settled, boot guard, 45 s stale-controller IDLE fallback, worker expiry/replan and v1 isolation defined in [nodes/PROTOCOL_V2.md](nodes/PROTOCOL_V2.md). Fixture `tools/grid_lease_test.cpp` PASS; re-run with the same g++ command as the scheduler fixture. Host model only.
+- Next action: P5.2C bridge per-worker survey storage keyed by worker + generation, filling v2 `WorkerSlot` survey fields, measured memory for three workers. Still no sketch changes until the P5.2F coordinated migration plan.
 - P5.2B/C/D/E/F detailed gates in DEVELOPMENT_QUEUE. No piecemeal incompatible deployment; prepare versioned coordinated migration and recovery instructions before touching external boards. Do not inadvertently flash legacy nodes.
 - P5.3 known persistence bug: lifetime Wi-Fi grew outside GRID RUN; local AP queue and remote snapshots currently persisted unconditionally. Do not erase existing data. Remote session GPS gating differs from intended policy; correct centrally with run/window identity and no backlog leakage.
 - Residual P5.1 risks: intermittent host poll failures and lease loss with recovery, occasional cache age >30 s, high-density/paging throughput untested, local packet drops (not APDB persistence drops), active-run storage latency and explicit/manual SD operation overlap unverified. Preserve guard diagnostics.
@@ -90,6 +92,12 @@ Start-Process powershell.exe -ArgumentList '-NoExit', '-Command', '& "$env:USERP
 Serial diagnostics: `rf stats` (old `c5 survey` alias), `test help`, ARRAY HOST, ARRAY RECORD BEGIN/COMPLETE/BATCH, ARRAY APDB HEAP, CORE, GPS TEST. Check raw = unique + duplicates, HUD = unique, source freshness, full/empty/partial status, actual memory/queue behavior. Report build/upload and real hardware acceptance separately. Docs-only change requires no upload.
 
 ## Historical milestone log — superseded by sections above
+
+## P5.2B protocol v2 design and lease model — 2026-12-02
+- Reviewed deployed v1: job request has no capabilities/profile/state; registry, bridge surveys and host reply are fixed one-per-role; uploads fenced only per connection; no CYD profile request. Confirmed bridge/node protocol header copies identical and CYD host headers identical to bridge copies.
+- Added `include/grid_protocol_v2.h`: new magics, version 2, new characteristic UUIDs 7a3c2a11–18, advert kind 21; structural validators (MAC verified separately by caller, same key and scheme). Added `include/grid_lease.h`: bridge registry over the P5.2A scheduler with per-worker generation, profile epoch, ack/settled, 25 s boot guard, 15 s lease expiry with replan, 45 s stale-controller IDLE fallback, 6-worker Full, Incompatible capabilities; node lease tracker; single-use challenge. Design in `nodes/PROTOCOL_V2.md`.
+- `tools/grid_lease_test.cpp` PASS with g++ 16.2.0 (C++11 -O0/-O2, gnu++17 -O2, -Wall -Wextra -Werror); scheduler fixture still PASS. 16 deliberate mutations of the model/validators all caught (capacity-limit removal manifests as out-of-bounds hang).
+- Host model only. No firmware, sketch, key or flash change; production remains v1. v1 and v2 boards are deliberately mutually invisible; migrate all five boards together in P5.2F.
 
 ## P5.2A host fixture validation — 2026-12-02
 - Checkout verified dev/v0.28 = origin at `18765ae` before work. Toolchain: WinLibs MinGW-w64 g++ 16.2.0 (UCRT). `tools/grid_scheduler_test.cpp` compiled warning-free under `-std=c++11 -O0`, `-std=c++11 -O2` and `-std=gnu++17 -O2` with `-Wall -Wextra -Werror`; all runs printed `grid_scheduler: PASS`, exit 0.
