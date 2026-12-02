@@ -50,8 +50,20 @@ int main(){
  p=allocate(lost,2,demand(GridRun));assert(p.valid&&p.unmetMask==bit(Ble)&&retained(p,lost,2)==2);
  Worker rejoin[]={w(11,All,Wifi2G),w(12,All,Wifi5G),w(13)};
  p=allocate(rejoin,3,demand(GridRun));assert(counts(p,1,1,1)&&!p.unmetMask&&p.roles[2]==Ble&&retained(p,rejoin,3)==2);
+ // GRID RUN policy: Wi-Fi coverage outranks BLE when collectors are short.
  Worker lostWifi[]={w(11,All,Wifi2G),w(13,All,Ble)};
- p=allocate(lostWifi,2,demand(GridRun));assert(p.valid&&p.unmetMask==bit(Wifi5G)&&retained(p,lostWifi,2)==2);
+ p=allocate(lostWifi,2,demand(GridRun));
+ assert(counts(p,1,1,0)&&p.unmetMask==bit(Ble)&&p.roles[0]==Wifi2G&&p.roles[1]==Wifi5G);
+ Worker bleOnlySurvivor[]={w(11,All,Wifi2G),w(13,bit(Ble),Ble)};
+ p=allocate(bleOnlySurvivor,2,demand(GridRun));
+ assert(counts(p,1,0,1)&&p.unmetMask==bit(Wifi5G)&&retained(p,bleOnlySurvivor,2)==2);
+ Worker lastOne[]={w(13,All,Ble)};
+ p=allocate(lastOne,1,demand(GridRun));assert(p.valid&&p.roles[0]!=Ble&&p.roles[0]!=Standby&&p.counts[2]==0);
+ Worker rejoinBle[]={w(11,All,Wifi2G),w(13,All,Wifi5G),w(12)};
+ p=allocate(rejoinBle,3,demand(GridRun));assert(counts(p,1,1,1)&&retained(p,rejoinBle,3)==2&&p.roles[2]==Ble);
+ // IDLE stays balanced: no Wi-Fi preference, survivors keep their jobs.
+ p=allocate(lostWifi,2,demand(Idle));assert(retained(p,lostWifi,2)==2&&p.unmetMask==bit(Wifi5G));
+ Demand bad=demand(GridRun);bad.primary=8;assert(!allocate(three,3,bad).valid);
  // Repeated planning on an unchanged worker set is a fixed point (no churn).
  Worker settled[]={w(11,All,Wifi2G),w(12,All,Wifi5G),w(13,All,Wifi2G)};
  p=allocate(settled,3,demand(RFIntel));assert(retained(p,settled,3)==3);
