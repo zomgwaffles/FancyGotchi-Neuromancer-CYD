@@ -1,4 +1,5 @@
 #include "fg_wardrive.h"
+#include "fg_dualcore.h"
 #include "fg_gps.h"
 #include "fg_touch.h"
 #include "fg_apdb.h"
@@ -280,6 +281,7 @@ void tick(const FGSnapshot& radio){
     st.latitude=39.25+0.001*sin((double)elapsed/18000.0);
     st.longitude=-76.50+0.001*cos((double)elapsed/18000.0);
     if(lastSimWrite && (uint32_t)(now-lastSimWrite)<LOG_INTERVAL_MS)return;
+    if(FGDualCore::transferBusy())return;
     lastSimWrite=now;
     if(fresh && st.gpsLoggingAllowed && simRow(radio,elapsed))++st.observations;
     return;
@@ -292,6 +294,7 @@ void tick(const FGSnapshot& radio){
   if(!fresh)return; // Logging pauses on loss of fix: NEVER write stale GPS.
   uint32_t now=millis();
   if(lastRealWrite && (uint32_t)(now-lastRealWrite)<LOG_INTERVAL_MS)return;
+  if(FGDualCore::transferBusy())return;
   lastRealWrite=now;
   realRows(gps);
 }
