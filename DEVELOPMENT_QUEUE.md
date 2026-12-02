@@ -1,8 +1,59 @@
-# GRID RUNNER / SENSE/NET — ordered development queue
+# GRID RUNNER / SENSE/NET — authoritative development roadmap
 
-**Current baseline:** [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md), dev/v0.28 restored P4C array. P5 below supersedes older priorities; historical items retained.
+**Updated 2026-12-02 | Branch dev/v0.28 | Hardware: one CYD + one bridge + three collectors.** Read [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) first. This roadmap supersedes all historical P5 numbering/statuses below; retain older items for traceability and carry forward outstanding requirements, not obsolete deployment instructions.
 
-New feedback is appended here. Do not drop or silently replace a pending item. Finish the current implementation milestone, then continue in order; compile/hardware checks remain separately marked until verified. User ideas do not imply hardware test success.
+## Current milestone tracker
+
+| Stage | Scope | State / gate |
+|---|---|---|
+| P5.0 | Statistics and lifecycle source audit | Initial audit done; final screen inventory remains P5.4 |
+| P5.1 | Shared live Wi-Fi engine | Hardware accepted at tested volumes |
+| P5.1A | Per-source diagnostics and cross-source dedup | Hardware accepted |
+| P5.1B | Multi-role authenticated batch retrieval | Hardware accepted |
+| P5.1C | Storage/transfer coordination and missing/oldest priority | Hardware accepted at tested volumes; residual risks below |
+| P5.2A | Pure capability-aware scheduler | Implemented; native fixture execution NEXT |
+| P5.2B | Authenticated versioned profiles, capabilities, assignment leases | Pending after fixture validation |
+| P5.2C | Bridge per-worker survey storage and bounded host transport | Pending |
+| P5.2D | CYD profile selection and worker lease transitions | Pending |
+| P5.2E | Unified multi-worker Wi-Fi/BLE ingestion | Pending |
+| P5.2F | Coordinated migration and hardware validation | Pending |
+| P5.3 | Central session/lifetime/recording policy and GPS eligibility | Pending; known persistence bug |
+| P5.4 | All remaining screen statistics and tool window lifecycle | Pending |
+| P5.5 | Regression, integration, capacity and field validation | Pending |
+| P5.6 | Final deployment/release validation and handoff | Pending; release only after acceptance |
+
+P5.1 functional checkpoint ff95276; P5.2A code 2bf4b43 / b61aa7c, docs e7df150. No scheduler protocol is deployed. No need to reflash for documentation. Six-worker model capacity is not the installed inventory.
+
+## P5.2 detailed plan — dynamic scheduling (current)
+
+- **A / test:** execute tools/grid_scheduler_test.cpp against include/grid_scheduler.h. Validate actual three-worker scenarios first, constrained capability masks, duplicates, invalid input, deterministic allocation, coverage deficit, retained jobs, zero workers and loss/rejoin. Six-worker tests are optional model-capacity checks only.
+- **B / protocol:** review signed v1 job and host messages, challenge, nonce, session, role lease, maximum sizes/MTU. Add authenticated versioned capability and desired profile negotiation, explicit acknowledgement/desired vs effective profile and assignment generation. Define stale controller and worker expiry, safe default/fallback and incompatible message rejection; no unauthenticated downgrade or old assignment reuse. Verify lease wraparound, profile transitions, replay/invalid requests and reconnect. Retain production v1 until coordinated migration is ready.
+- **C / storage:** replace role-only survey ownership with per-worker identity and job generation, separate complete and partial survey handling, bounded worker cache and paged host manifest/records. Three actual collectors; measure capacity instead of blindly increasing buffers. Snapshot identity, authentication, offsets, completeness, truncation, age and atomic publish enforced. Multiple same-role collectors must not overwrite each other. Test empty/full/incomplete, reassignment during upload and worker loss.
+- **D / control:** CYD chooses profile from actual mode/tool/run state; manager decides jobs from available worker capabilities. Proposed defaults idle balanced, GRID RUN Wi-Fi + optional BLE, RF/NET Wi-Fi-focused, GHOST BLE-focused; return to idle/previous context on close. Three-node examples 1/1/1, 1/2/0 or 2/1/0, 0/0/3. Keep local 2.4 GHz and manager communications-only. No power-cycle/reflash for normal mode changes; no unnecessary reassignments on subpage navigation. Include non-overlapping supported channel groups, dwell/cadence and optional manual override as follow-on scheduling work; do not claim these are implemented.
+- **E / shared ingestion:** CYD consumes bounded per-worker snapshots, exact Wi-Fi BSSID and BLE address+type union, preserves age, completeness, source, generation and profile-specific requested coverage. Handle profile-disabled roles differently from missing required roles. Strongest AP/list and existing Ghost behavior preserved. No per-screen RF databases. Do not merge remote survey counts into local-only frame/dwell metrics.
+- **F / migration:** prepare explicit compatible version matrix, recovery steps and builds before flashing. Validate manager + three identical nodes + CYD; verify dynamic change GRID RUN / RF / NET / GHOST / idle, node loss/rejoin, no duplicate owner identities, no stale data crossing profile generation, host reconnect, memory and responsiveness. Test all three BLE, both Wi-Fi bands and mixed profiles, low and high record volumes. No accidental legacy flash or key change.
+
+## P5.3 detailed plan — recording and counts
+
+Correct currently observed lifetime inventory growth outside GRID RUN. Define central run/record permission and identity, queue filtering at ingress and commit, no backfill of idle/tool backlog into later run. Preserve existing inventory, owned BLE history and CSV save/discard scope; don't delete data or expand discard semantics without explicit agreement. Session TOTAL/NEW/CAP/BLE and lifetime counts use coherent dedup and committed semantics; GPS loss pauses only coordinate output, non-location session counts continue. Existing GPS start requirement retained. Remote CSV only once per-observation acquisition timing and GPS association can be proven; no survey-age proxy for location. Test start/stop, no fix, recovery, SD failure/retry, run boundary during transfer, exact duplicates, empty run, explicit recording and discard.
+
+## P5.4 detailed plan — screen migration and tool lifecycle
+
+Audit current source and visible navigation, not historical hidden tool IDs. RUN DATA, OVERALL, HANDSHAKES, SAT LINK, SCANNER, STORAGE, SPECTRAL, ARRAY CONTROL; RF INTEL signal/survey/spectrum, NET INTEL LIVE APs/local link/array, GHOST LIVE/WATCHLIST/EVENTS, BLACK ICE/OVERWATCH/ICE WATCH, reachable RECON/GEO/DATA VAULT/DECK and web/Dixie context. Migrate equivalent AP counts, channel distributions, strongest signal and BLE data to shared model. Clearly label local-only metrics and unsupported measurements; no fabricated zero. Preserve accepted Case/Dixie art, dialogue footer, four launcher programs, touch/navigation and authorized watchlist. Fresh logical tool windows, ACQUIRING then LIVE, partial/stale/offline, freeze coherent view, close releases window. Explicit optional recording only after defining retention and consent. BLACK ICE ongoing; RECON explicit start/stop if reachable. No tool GPS prerequisite.
+
+## P5.5/P5.6 detailed plan — validation and release
+
+Cross-screen fixture and hardware: same BSSID across CYD/multiple nodes counts once; repeated survey not double-counted; distinct 5G included; BLE address types distinguished; empty vs unavailable vs stale vs truncated, generation invalidation and capability deficits. Verify GPS loss/recovery and CSV integrity, SD mount/transfer coordination (including manual actions), queue drops, peak/min heap, high-density 128-record paging and capacity limits, latency, failed poll recovery and lease churn, UI responsiveness and active driving collection. Reconcile existing open UI/LED/web/file tests from historical queue (do not silently mark passed); regression test accepted moods, alerts, header hold, file delete guard, authorized tools and saved settings. Build CYD and external firmware, report each build/flash/test separately. Final versioned handoff, deployment instructions, known limitations and recovery procedure. No release claim before real results.
+
+## Known remaining risks / operating rules
+
+- P5.1C accepted only at tested small survey counts. Occasional failed polls, stale ages and recovered lease loss remain. SD mount/file processing consumes roughly 39 KB; preserve background transfer coordination and all heap guards. Explicit SD actions/active-run latency still need validation. Distinguish local frame drops from persistence queue drops.
+- Existing APDB writes outside GRID RUN and remote session GPS gating remain P5.3; no stored data deletion.
+- Keep historical requests that are still relevant: exclusive channel groups and manual override, authorized local network diagnostics, RF comparisons, DATA-to-browser shortcut, animation/alert and GPS/LED/web field validation. Review source before repeating a historical item; no duplicate launcher or obsolete single-node bench work.
+- Use passive/authorized observation and explicitly scoped diagnostics. No credential-cracking or unrelated-device tracking database. No unrelated changes.
+- After every milestone update both documents with exact commits, code vs build vs hardware evidence, remaining blockers and next action. Local checkout state and actual flash revisions must be verified, not assumed. Docs-only updates do not require upload.
+
+## Historical development log — earlier status tables are superseded
 
 ## P5.2A capability-aware scheduler foundation — 2026-12-02
 - Added include/grid_scheduler.h and tools/grid_scheduler_test.cpp. Pure bounded planning model, up to six eligible workers, explicit capability masks, multiple workers per role, no dynamic allocation. Exhaustive 4^6 maximum combinations; prioritizes requested minimum coverage, eligible worker utilization, weighted diminishing-return balance, then assignment retention. Stable ID-based tie break; duplicate/invalid identities rejected; unmet minima explicitly reported.
@@ -40,7 +91,7 @@ New feedback is appended here. Do not drop or silently replace a pending item. F
 - Revised accepted architecture: same acquisition pipeline for GRID RUN and SENSE/NET; grid runs record GPS-associated observations for export, live tools omit coordinates and default to temporary storage. Future bridge scheduler allocates multiple nodes to the same job, or divides channels by demand. Profile commands, multi-owner aggregation, session/lifetime integration, channel distributions, tool acquisition boundaries and recording policy remain pending. PURE-WARDRIVER is a reference only; no code imported.
 - P5.1 initial live Wi-Fi subset implemented, not validated; host fixture supplied, firmware compile, heap and hardware tests pending. Do not flash external boards for this step. Previous stage definitions below retained for traceability; revised architecture takes precedence.
 
-## Current priority: P5 — Unified RF Data Engine (accepted 2026-12-01)
+## Historical initial P5 plan — superseded by current roadmap
 P4C restored hardware baseline: GRID_BRIDGE + three identical GRID_NODEs + existing CYD; operator confirmed all three jobs and live CYD data. Do not resume obsolete bench stages. Preserve prior queue entries as history; superseded states are not blockers for P5.
 
 | Stage | Scope / acceptance criteria | State |
