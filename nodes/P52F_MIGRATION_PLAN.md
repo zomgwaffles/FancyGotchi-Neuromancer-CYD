@@ -38,7 +38,10 @@ That lets the flash go one board at a time with a serial check after each (§5),
 
 Each sub-stage ends with a build-only check and a commit. Nothing is flashed until F6.
 
-### F1 Shared headers and CYD record facade (pure, host-tested)
+### F1 Shared headers and CYD record facade (pure, host-tested) — DONE 2026-12-02
+
+Result: `tools/sync_node_headers.py` and `include/grid_cyd_records.h` (`GridCydRecords::entries/record/Cursors`) with `tools/grid_cyd_records_test.cpp` PASS (22/22 mutations). The facade is a pure header next to the unchanged `FGArrayRecords` API; `fg_dualcore.cpp` adopts it in F4. The v1-only header retirement and `grid_records.h` move happen with the sketch changes in F2/F3. CYD v1 baseline build: RAM 102,864 B, flash 2,096,777 B.
+
 
 - **Header copies.** Arduino sketches compile only their own folder. Copy `grid_scheduler.h`, `grid_protocol_v2.h`, `grid_lease.h` and `grid_survey_store.h` into `nodes/grid_bridge/`. Copy all of them except `grid_survey_store.h` into `nodes/grid_node/`. This follows the existing practice (identical copies confirmed in P5.2B).
 - **`tools/sync_node_headers.py`.** Default mode copies from `include/`. `--check` fails on any drift. Run `--check` before every build.
