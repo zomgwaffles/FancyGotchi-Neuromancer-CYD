@@ -78,9 +78,17 @@ Bridge call order: MAC verify → `uploadValid` → `Bridge::uploadAllowed` → 
 
 Memory (host `sizeof`): survey buffer 6,656 B; `BridgeStore` = 6 slots / 9 buffers = 60,456 B (three collectors never evict staging); 2 × workers buffers never evicts; smaller pools evict the least recently active other staging, never a done snapshot.
 
-## Not in P5.2B/C (next stages)
+## P5.2D CYD profile control — `include/grid_profile.h`
 
-- **D:** CYD chooses the desired profile from mode/tool/run state; logical windows keyed by epoch; settled/unmet shown in UI.
+Model + host fixture only (`tools/grid_profile_test.cpp`).
+
+- **Selection:** active GRID RUN → GRID RUN (BLE flag from the CYD); RF INTEL group → RF INTEL; NET INTEL group → NET INTEL; GHOST SIGNAL → GHOST; launcher, BLACK ICE // OVERWATCH, DATA VAULT and anything else → IDLE. Subpages inside a program map to the same profile, so navigation never reassigns collectors.
+- **Polling:** a selection change polls 500 ms later (coalescing navigation), never within 2 s of the previous poll; otherwise every 10–12 s, well inside the bridge's 45 s controller hold.
+- **Window:** opened on each selection change. *Switching* until a reply (outside guard) shows the requested profile effective; then it binds to that session + epoch. A worker survey counts only if complete, of a role the profile requires, tagged with the bound epoch, and received by the bridge after the window opened (bound: request write time − `ageMs`). States: Offline (no reply 30 s), Switching, Acquiring, Partial (some roles, or unmet/truncated), Live (every required role fresh ≤ 30 s), Stale. A new session or epoch (bridge reboot, stale-controller fallback) rebinds and restarts acquisition.
+- **Limitation:** with no epoch change (tool closed and reopened between polls), a scan that began just before the reopen but reached the bridge after it is accepted; `WorkerSlot` has no scan start time.
+
+## Not in P5.2B/C/D (next stages)
+
 - **E:** CYD ingestion of per-worker snapshots into the shared model.
 - **F:** sketch changes, version matrix, recovery steps, coordinated flash of bridge + 3 nodes + CYD, hardware validation.
 - Not designed yet: channel partitioning within a band, per-worker dwell/cadence, manual override.
