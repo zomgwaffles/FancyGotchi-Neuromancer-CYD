@@ -114,9 +114,14 @@ public:
  }
  // True when a worker slot's survey belongs to this window (for ingestion).
  bool accepts(const GridV2::WorkerSlot& w,uint64_t replySession,uint32_t sentAt) const {
-  if(!bound||replySession!=session||!(w.flags&GridV2::SlotComplete)||w.surveyEpoch!=epoch)return false;
-  if(w.role<GridScheduler::Wifi2G||w.role>GridScheduler::Ble||!(required&GridScheduler::bit(Role(w.role))))return false;
-  return !before(sentAt-w.ageMs,openedAt);
+  return (w.flags&GridV2::SlotComplete)&&admits(replySession,w.surveyEpoch,w.role,sentAt-w.ageMs);
+ }
+ // Same test for a survey already cached on the CYD (P5.2E): bridge session,
+ // survey epoch, role and receipt bound (CYD clock) recorded when it was pulled.
+ bool admits(uint64_t surveySession,uint32_t surveyEpoch,uint8_t role,uint32_t receivedAt) const {
+  if(!bound||surveySession!=session||surveyEpoch!=epoch)return false;
+  if(role<GridScheduler::Wifi2G||role>GridScheduler::Ble||!(required&GridScheduler::bit(Role(role))))return false;
+  return !before(receivedAt,openedAt);
  }
  State state(uint32_t now) const {
   if(!replied||due(now,replyAt+LINK_MS+1))return Offline;

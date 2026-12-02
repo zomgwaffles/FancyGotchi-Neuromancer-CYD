@@ -87,8 +87,20 @@ Model + host fixture only (`tools/grid_profile_test.cpp`).
 - **Window:** opened on each selection change. *Switching* until a reply (outside guard) shows the requested profile effective; then it binds to that session + epoch. A worker survey counts only if complete, of a role the profile requires, tagged with the bound epoch, and received by the bridge after the window opened (bound: request write time − `ageMs`). States: Offline (no reply 30 s), Switching, Acquiring, Partial (some roles, or unmet/truncated), Live (every required role fresh ≤ 30 s), Stale. A new session or epoch (bridge reboot, stale-controller fallback) rebinds and restarts acquisition.
 - **Limitation:** with no epoch change (tool closed and reopened between polls), a scan that began just before the reopen but reached the bridge after it is accepted; `WorkerSlot` has no scan start time.
 
-## Not in P5.2B/C/D (next stages)
+## P5.2E CYD ingestion — `include/grid_ingest.h`
 
-- **E:** CYD ingestion of per-worker snapshots into the shared model.
+Model + host fixture only (`tools/grid_ingest_test.cpp`). The CYD keeps a bounded cache of per-worker snapshots instead of one slot per role.
+
+- **Identity:** bridge, session, worker, generation, survey. Reads (`record()`) are identity-checked, so a cursor over an old snapshot fails cleanly once it is replaced.
+- **Admission:** a survey is pulled only if `Window::accepts` it; a cached snapshot is kept only while `Window::admits` it (same session and epoch, a role the profile requires, received after the window opened) and while it is at most 60 s old.
+- **Retirement on each reply (`sync`):** worker left, new generation or role, other bridge or session; an in-flight pull is abandoned when its worker offers a newer survey.
+- **Pull order (`plan`):** a role with no fresh snapshot first, then a worker with no snapshot, then the oldest snapshot; ties rotate. A held survey is never pulled again. With fewer cache slots than workers, a fresh snapshot of a covered role is never evicted to hold another worker; otherwise the oldest snapshot of the same role (or of a role held twice) is evicted.
+- **Pull (`begin`/`page`/`finish`):** exact offset, identity and non-decreasing bridge age per page; every record checked (Wi-Fi BSSID/SSID/RSSI/channel and band, BLE address/type/flags/name); duplicate keys rejected. Any fault discards the pull; the previous snapshot stays readable. Publish swaps buffers.
+- **Coverage per role:** Disabled (profile does not ask for it), Unmet (bridge has no capable worker), Missing, Stale, Partial (fresh but truncated), Fresh.
+- **Unions:** exact Wi-Fi BSSID and BLE address + type over fresh snapshots; strongest Wi-Fi record across workers.
+- **Memory:** `CydCache` = 3 snapshots + 1 staging = 26,896 B (the v1 heap path peaks at the same today).
+
+## Not in P5.2B/C/D/E (next stages)
+
 - **F:** sketch changes, version matrix, recovery steps, coordinated flash of bridge + 3 nodes + CYD, hardware validation.
 - Not designed yet: channel partitioning within a band, per-worker dwell/cadence, manual override.
