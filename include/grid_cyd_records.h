@@ -2,7 +2,7 @@
 #include "grid_ingest.h"
 // P5.2F F1: pure per-entry read facade over GridIngest::Cache for the CYD
 // record consumers (RF INTEL, APDB, run intel, GHOST, array status). Replaces
-// the per-role FGArrayRecords::status/record(role) reads in F4/F5. No radio,
+// the per-role FGArrayRecords::status/record(role) reads (removed in F5). No radio,
 // lock or heap here: fg_dualcore.cpp wraps every call in its own lock, and
 // consumers copy one record at a time (no long scans under the lock).
 //

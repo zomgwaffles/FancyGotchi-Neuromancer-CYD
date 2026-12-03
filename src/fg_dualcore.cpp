@@ -181,18 +181,6 @@ static void hostTask(void*){
  if(!enabled.load())releaseCache();
  pullBusy.store(false);vTaskDelete(nullptr);
 }
-// Newest cached snapshot of a role (compatibility view; caller holds reportMux).
-static int newestOfRole(uint8_t role,uint32_t now){
- if(!cache)return -1;
- int best=-1;uint32_t bestAge=0;
- for(unsigned i=0;i<GridIngest::CydCache::Buffers-1;++i){
-  const auto* m=cache->meta(i);if(!m||m->role!=role)continue;
-  const uint32_t a=GridIngest::age(*m,now);
-  if(a>GridIngest::RETAIN_MS)continue;
-  if(best<0||a<bestAge){best=int(i);bestAge=a;}
- }
- return best;
-}
 NimBLEScan* scanner=nullptr;
 RTC_NOINIT_ATTR uint32_t initGuard;
 class Receiver:public NimBLEScanCallbacks {
@@ -231,28 +219,6 @@ ReceiverIssue receiverIssue=ReceiverIssue::None;
 bool maintainSeen=false;
 }
 namespace FGArrayRecords {
-Snapshot status(uint8_t role){
- Snapshot s;if(role<1||role>3)return s;
- const uint32_t now=millis();
- portENTER_CRITICAL(&reportMux);
- const int i=enabled.load()&&c5On.load()?newestOfRole(role,now):-1;
- if(i>=0){const auto* m=cache->meta(unsigned(i));
-  s.bridge=m->bridge;s.session=m->session;s.owner=m->worker;s.survey=m->survey;s.ageMs=GridIngest::age(*m,now);
-  s.count=m->records;s.truncated=m->truncated;s.valid=true;}
- portEXIT_CRITICAL(&reportMux);return s;
-}
-bool record(uint8_t role,const Snapshot& expected,uint16_t index,uint8_t (&out)[RecordBytes]){
- if(role<1||role>3||!expected.valid)return false;
- const uint32_t now=millis();bool ok=false;
- portENTER_CRITICAL(&reportMux);
- if(cache&&enabled.load()&&c5On.load())for(unsigned i=0;i<GridIngest::CydCache::Buffers-1&&!ok;++i){
-  const auto* m=cache->meta(i);
-  if(!m||m->role!=role||m->bridge!=expected.bridge||m->session!=expected.session||m->worker!=expected.owner||m->survey!=expected.survey)continue;
-  if(GridIngest::age(*m,now)>GridIngest::RETAIN_MS)break;
-  ok=cache->record(i,*m,index,out);break;
- }
- portEXIT_CRITICAL(&reportMux);return ok;
-}
 unsigned entries(uint8_t roleMask,GridCydRecords::Snapshot* out,unsigned cap){
  unsigned n=0;
  portENTER_CRITICAL(&reportMux);
@@ -393,12 +359,13 @@ ArrayStatus arrayStatus(){
    const auto& r=hostSnapshot;
    a.verified=true;a.bridge=r.bridge;a.guard=r.guard;a.ageMs=age;a.settled=(r.flags&HostSettled)!=0;
    a.workers=r.workerCount;a.desired=r.desiredProfile;a.effective=r.effectiveProfile;a.unmet=r.unmetMask;a.epoch=r.epoch;
-   // Workers are sorted by id: the first of each role fills its slot.
+   // Workers are sorted by id: one row per worker, the first 3 shown.
    for(unsigned i=0;i<r.workerCount&&i<MAX_WORKERS;++i){
-     const auto& s=r.workers[i];if(s.role<1||s.role>3)continue;
-     auto& d=a.slots[s.role-1];if(d.owner)continue;
-     d.owner=s.worker;++a.assigned;
-     if(s.flags&SlotComplete){d.ageMs=s.ageMs+age;d.complete=d.ageMs<=RETAIN_MS;}
+     const auto& s=r.workers[i];const bool roled=s.role>=1&&s.role<=3;
+     if(roled)++a.assigned;
+     if(a.shown>=3){++a.extra;continue;}
+     auto& d=a.slots[a.shown++];d.owner=s.worker;d.role=roled?s.role:0;
+     if(roled&&(s.flags&SlotComplete)){d.ageMs=s.ageMs+age;d.complete=d.ageMs<=RETAIN_MS;}
      if(d.complete){d.records=s.records;d.truncated=(s.flags&SlotTruncated)!=0;}
    }
  }

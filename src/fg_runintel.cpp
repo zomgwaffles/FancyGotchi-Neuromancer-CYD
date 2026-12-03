@@ -30,7 +30,9 @@ std::atomic<bool> active{false};
 bool suspended=false;
 std::atomic<uint32_t> drops{0};
 uint32_t lastTick=0,runEpoch=0;
-FGArrayCount::Cursor remote[3];
+// One cursor per array worker (P5.2F): each survey is counted once.
+GridCydRecords::Cursors<3> remote;
+using RemoteCursor=GridCydRecords::Cursors<3>::Cursor;
 uint32_t remoteWindowStart=0;
 bool remoteWindow=false;
 constexpr size_t BLE_CAP=512, OWN_CAP=16;
@@ -78,7 +80,7 @@ void loadOwned(){
  Serial.printf("[ARRAY BLE] enrolled=%u\n",(unsigned)ownedCount);
 }
 void clearRunBLE(){delete[] runBLE;runBLE=nullptr;runBLECount=0;}
-void resetRemote(){for(unsigned i=0;i<3;++i)remote[i]=FGArrayCount::Cursor{};remoteWindow=false;}
+void resetRemote(){remote.clear();remoteWindow=false;}
 uint32_t hash(const uint8_t* key){uint32_t h=2166136261UL;for(int i=0;i<7;++i){h^=key[i];h*=16777619UL;}return h%N;}
 bool readAt(File& f,uint32_t off,void* p,size_t n){return f.seek(off)&&f.read((uint8_t*)p,n)==n;}
 bool writeAt(File& f,uint32_t off,const void* p,size_t n){return f.seek(off)&&f.write((const uint8_t*)p,n)==n;}
@@ -232,34 +234,39 @@ void tick(){
   const bool allowed=run.logging&&!run.suspended&&run.gpsLoggingAllowed;
   if(!allowed)remoteWindow=false;
   else if(!remoteWindow){remoteWindow=true;remoteWindowStart=now;}
-  FGArrayRecords::Snapshot snapshots[3];bool due[3]={};bool any=false;
-  for(unsigned i=0;i<3;++i){
-    auto& s=snapshots[i];s=FGArrayRecords::status(i+1);remote[i].sync(s);
+  GridCydRecords::Snapshot snapshots[3];RemoteCursor* cursors[3]={};bool due[3]={};bool any=false;
+  const unsigned remoteCount=FGArrayRecords::entries(7,snapshots,3);
+  for(unsigned i=0;i<remoteCount;++i){
+    const auto& s=snapshots[i];RemoteCursor* cursor=cursors[i]=remote.at(s,snapshots,remoteCount);
+    if(!cursor)continue;
     // Age is bridge completion age, NOT the time individual packets were heard.
-    if(!allowed||!s.valid||s.ageMs>=(uint32_t)(now-remoteWindowStart)){remote[i].skip(s);continue;}
-    due[i]=remote[i].pending(s)&&(i!=2||runBLE);
-    if(i==2&&runBLE&&!s.count)st.bleReady=true;
+    if(!allowed||s.ageMs>=(uint32_t)(now-remoteWindowStart)){cursor->offset=s.count;continue;}
+    const bool isBle=s.role==3;
+    due[i]=remote.pending(cursor,s)&&(!isBle||runBLE);
+    if(isBle&&runBLE&&!s.count)st.bleReady=true;
     any|=due[i];
   }
   if(!any&&!uxQueueMessagesWaiting(wq))return;
   if(!mount())return;
   const bool localOK=drain(wq,wifi,false,24);
   if(localOK){
-    for(unsigned i=0;i<3;++i){
-      if(!due[i])continue;auto& s=snapshots[i];auto& cursor=remote[i];
-      for(unsigned budget=0;budget<8&&cursor.pending(s);++budget){
-        uint8_t raw[FGArrayRecords::RecordBytes];if(!FGArrayRecords::record(i+1,s,cursor.offset,raw))break;
-        Key k{};memcpy(k.bytes,raw,i==2?7:6);
-        if(i<2){if(!add(wifi,k)){++st.errors;break;}}
+    for(unsigned i=0;i<remoteCount;++i){
+      if(!due[i])continue;
+      const auto& s=snapshots[i];RemoteCursor* cursor=cursors[i];const bool isBle=s.role==3;
+      for(unsigned budget=0;budget<8&&remote.pending(cursor,s);++budget){
+        uint8_t raw[FGArrayRecords::RecordBytes];if(!FGArrayRecords::entryRecord(s,cursor->offset,raw))break;
+        Key k{};memcpy(k.bytes,raw,isBle?7:6);
+        if(!isBle){if(!add(wifi,k)){++st.errors;break;}}
         else{
           st.bleReady=true;
           const int result=FGArrayCount::insert(runBLE,BLE_CAP,runBLECount,k);
           if(!result&&!st.bleLimited){st.bleLimited=true;Serial.println("[ARRAY BLE] count limit reached; lower bound only");}
           if(FGArrayCount::contains(owned,ownedCount,k)&&!add(allBLE,k)){++st.errors;break;}
         }
-        ++cursor.offset;
+        ++cursor->offset;
       }
-      if(cursor.offset==s.count)Serial.printf("[ARRAY RUN] role=%u processed=%u WIFI=%lu BLE=%u limited=%u\n",i+1,cursor.offset,(unsigned long)wifi.count,(unsigned)runBLECount,st.bleLimited);
+      if(cursor->offset==s.count)Serial.printf("[ARRAY RUN] worker=%08lX role=%u processed=%u WIFI=%lu BLE=%u limited=%u\n",
+        (unsigned long)(s.worker&0xffffffffULL),(unsigned)s.role,cursor->offset,(unsigned long)wifi.count,(unsigned)runBLECount,st.bleLimited);
     }
   }
   unmount();st.wifi=wifi.count;st.ble=runBLECount;

@@ -111,7 +111,10 @@ Result: as below. GRID RUN has no BLE option in the UI, so `setSelection` passes
 - **Memory.** See decision D2.
 - **Unchanged:** local CYD 2.4 GHz scanning stays a separate source; the GHOST local advert counters stay as they are; `stop()` invalidates the cache.
 
-### F5 Consumers (role slots → per-entry reads)
+### F5 Consumers (role slots → per-entry reads) — DONE (build only) 2026-12-03
+
+Result: as below, with the merged-round design note that follows. The F4 compatibility shim (`FGArrayRecords::status/record`, per-role `FGArrayCount::Cursor`) was removed. The RF INTEL window state is shown in the AP range label (SWITCH / ACQ / STALE / PART). CYD build: RAM 104,592 B, flash 2,120,081 B (F4 102,904 / 2,111,521). 15 host fixtures PASS. Not flashed.
+
 
 | Consumer | Today | Change |
 |---|---|---|
@@ -121,6 +124,22 @@ Result: as below. GRID RUN has no BLE option in the UI, so `setSelection` passes
 | GHOST SIGNAL (`main.cpp`, `fg_ghost_session.h`) | single `status(3)` source; `Session::last_` single snapshot; history ingests per owner/survey | In GHOST, 0/0/3 gives **up to 3 BLE sources**. LIVE list = deduplicated union (address + type, strongest RSSI) over fresh BLE entries. History must ingest **one merged round** of all fresh BLE sources, so a device seen by one collector is not marked absent by another. Needs a design note plus its own host test (extend the ghost history fixture) before code |
 | Array status UI (`main.cpp` ~607, ~2028, ~2514) | 3 fixed rows by role, owner id | Per-worker rows (role, generation age, records, truncated), plus profile/window line. Keep the current layout when there are ≤3 workers; show "+N" beyond 3. No other UI change |
 | `rf stats` / serial | per-role lines | per-worker lines + window state; keep `raw = unique + duplicates` checks |
+
+#### F5 design note: GHOST merged round (D4)
+
+Written before code; tested by `tools/ghost_session_test.cpp` (merged cases) and `tools/ghost_live_test.cpp`.
+
+- **Sources.** Fresh BLE entries from `FGArrayRecords::entries(BLE)`: role 3, age ≤ 30 s, ≤ 128 records, non-zero bridge/session/worker/survey. At most 3, ordered by worker id. Entries from a different bridge session than the first are ignored.
+- **Round.** The signature is bridge + session + each source's (worker, generation, survey). A round is pending when that signature has at least one source identity that the last committed round did not have. A round covers **all** current sources, including ones already used in an earlier round while they are still fresh.
+- **Merge.** A watched device counts as seen in the round if any source has it. The record kept is the one with the strongest RSSI across sources. Rounds are ingested into `FGGhostHistory::History` under one synthetic owner with an increasing round id, so collector changes never reset history.
+- **Absence.** It is counted only when every fresh source misses the device. A device seen by collector A stays SEEN while A's survey is fresh, even if B's newer survey misses it. If any source in the round is truncated, the round gives no negative evidence (same rule as before).
+- **Atomicity.** All records of all sources are read before anything is committed, then each source is re-verified.
+  - A read or verify failure (a source was replaced mid-read) commits nothing and is retried on the next 500 ms poll with the then-current set. It is not a gap: the next round includes the newer survey.
+  - A record that fails to decode, or no fresh source at all, marks the view unavailable as before. A gap clears history at the next round.
+- **Resets.** History clears on a bridge or session change, or after a gap. A worker or role reassignment inside one session does not clear it.
+- **Baseline.** `configure` records the current signature, so data cached before enrollment is never backfilled (unchanged rule).
+- **Counts.** "SURVEYS" now counts merged rounds in which the device was seen.
+- **LIVE list.** A deduplicated union of the same fresh BLE sources (address + type, strongest RSSI), capped at 128 rows. Above the cap it shows as PARTIAL. It is rebuilt only when the source signature changes; each row is re-read by (source, index) and identity-checked.
 
 ## 3. Build-only checks (each of F1–F5, and the gate for F6)
 

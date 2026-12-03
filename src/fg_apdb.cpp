@@ -46,7 +46,10 @@ size_t intelCount=0;
 uint32_t lastIntelTry=0;
 uint8_t scopeMac[6]={};
 bool gpsAllowed=false;
-FGArrayCount::Cursor remote[2];
+// One cursor per array worker: each Wi-Fi survey is committed once, even when
+// two workers share a band (P5.2F).
+GridCydRecords::Cursors<3> remote;
+using RemoteCursor=GridCydRecords::Cursors<3>::Cursor;
 uint32_t remoteProcessed=0;
 
 uint32_t bucket(const uint8_t mac[6]) {
@@ -296,8 +299,9 @@ void tick(){
   FGAccessPoint pending{};
   const uint32_t now=millis();
   const bool intelDue=(!st.intelReady || intelCount) && uint32_t(now-lastIntelTry)>=INTEL_RETRY_MS;
-  FGArrayRecords::Snapshot snapshots[2];bool remoteDue=false;
-  for(unsigned i=0;i<2;++i){snapshots[i]=FGArrayRecords::status(i+1);remote[i].sync(snapshots[i]);remoteDue|=remote[i].pending(snapshots[i]);}
+  GridCydRecords::Snapshot snapshots[3];RemoteCursor* cursors[3]={};bool remoteDue=false;
+  const unsigned remoteCount=FGArrayRecords::entries(3,snapshots,3);
+  for(unsigned i=0;i<remoteCount;++i){cursors[i]=remote.at(snapshots[i],snapshots,remoteCount);remoteDue|=remote.pending(cursors[i],snapshots[i]);}
   // The canonical AP inventory stores no coordinates.
   if(initialized && !FGCore::peekDiscoveredAP(pending) && !intelDue&&!remoteDue)return;
   if(!initialized && (uint32_t)(now-lastRetry)<BACKOFF_MS)return;
@@ -317,17 +321,18 @@ void tick(){
     if(good){FGCore::consumeDiscoveredAP();++processed;}
   }
   if(remoteDue){
-    for(unsigned i=0;i<2&&good;++i){
-      const auto& s=snapshots[i];auto& cursor=remote[i];
-      if(!cursor.pending(s))continue;
-      for(unsigned budget=0;good&&budget<4&&cursor.pending(s);++budget){
-        uint8_t raw[FGArrayRecords::RecordBytes];if(!FGArrayRecords::record(i+1,s,cursor.offset,raw))break;
+    for(unsigned i=0;i<remoteCount&&good;++i){
+      const auto& s=snapshots[i];RemoteCursor* cursor=cursors[i];
+      if(!remote.pending(cursor,s))continue;
+      for(unsigned budget=0;good&&budget<4&&remote.pending(cursor,s);++budget){
+        uint8_t raw[FGArrayRecords::RecordBytes];if(!FGArrayRecords::entryRecord(s,cursor->offset,raw))break;
         DualAP ap{};memcpy(&ap,raw,sizeof(ap));
         FGAccessPoint seen{};memcpy(seen.bssid,ap.bssid,6);memcpy(seen.ssid,ap.ssid,33);
         seen.rssi=ap.rssi;seen.channel=ap.channel;
-        good=commit(db,idx,seen);if(good){++cursor.offset;++remoteProcessed;}
+        good=commit(db,idx,seen);if(good){++cursor->offset;++remoteProcessed;}
       }
-      if(good&&cursor.offset==s.count)Serial.printf("[ARRAY APDB] role=%u processed=%u cumulative=%lu (BSSID deduplicated)\n",i+1,cursor.offset,(unsigned long)remoteProcessed);
+      if(good&&cursor->offset==s.count)Serial.printf("[ARRAY APDB] worker=%08lX role=%u processed=%u cumulative=%lu (BSSID deduplicated)\n",
+        (unsigned long)(s.worker&0xffffffffULL),(unsigned)s.role,cursor->offset,(unsigned long)remoteProcessed);
     }
   }
   if(good && ((!st.intelReady && intelDue) || (intelCount && intelDue)))serviceIntel(db,idx,now);

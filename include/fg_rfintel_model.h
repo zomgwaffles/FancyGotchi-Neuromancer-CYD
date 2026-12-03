@@ -6,7 +6,7 @@
 // Pure, bounded read-model primitives. No allocation, storage or radio control.
 namespace FGRFIntel {
 constexpr uint32_t FreshMs=30000;
-constexpr size_t WifiCapacity=384; // current local + two authenticated 128-record slots
+constexpr size_t WifiCapacity=384; // local + array Wi-Fi union; overflow marks the sample partial
 struct Identity {uint8_t bytes[6];};
 template<size_t N> struct WifiUnion {
  Identity keys[N];
@@ -26,7 +26,9 @@ template<class S> inline bool sameSurvey(const S& a,const S& b){
 struct Source {
  uint32_t ageMs=0;
  uint16_t records=0;
+ uint8_t sources=0; // array: fresh snapshots included (one per worker)
  bool available=false,fresh=false,partial=false;
+ bool off=false;    // array: the current profile does not ask for this role
 };
 struct Summary {
  Source local,wifi2g,wifi5g,ble;
@@ -35,5 +37,6 @@ struct Summary {
  uint8_t strongestChannel=0;
  char strongestSSID[33]={};
  bool partial=false;
+ uint8_t window=0; // GridProfile::State of the array window (0 offline)
 };
 }

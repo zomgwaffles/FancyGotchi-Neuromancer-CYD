@@ -5,11 +5,12 @@ namespace FGDualCore {
 enum class LinkState:uint8_t { Off, Paused, Connecting, Retrying, Linked, Fault };
 struct Status { bool enabled=false, ready=false; uint32_t count=0, lastSeen=0; int rssi=0; bool keyReady=false, verified=false, scanOk=false, dualBand=false; uint16_t ap24=0, ap5=0; uint32_t reports=0, reportAt=0; LinkState link=LinkState::Off; const char* reason="OFF"; uint32_t retryMs=0; };
 // Verified summary only: not imported RF records.
-struct ArraySlot {uint64_t owner=0;uint32_t ageMs=0;uint16_t records=0;bool complete=false,truncated=false;};
-// slots[]: first worker per role (lowest id) from the last v2 host reply.
-// assigned: roles with a worker. v2 fields: whole-array view for F5.
+// One worker row from the last v2 host reply. role 0 idle, 1 2.4 GHz, 2 5 GHz, 3 BLE.
+struct ArraySlot {uint64_t owner=0;uint32_t ageMs=0;uint16_t records=0;uint8_t role=0;bool complete=false,truncated=false;};
+// slots[]: the first 3 workers by id (shown); extra: workers beyond those.
+// assigned: workers holding a role. window: GridProfile::State.
 struct ArrayStatus {bool verified=false,busy=false,guard=false,settled=false;uint64_t bridge=0;uint32_t ageMs=0;uint8_t assigned=0;ArraySlot slots[3];
- uint8_t workers=0,desired=0,effective=0,unmet=0,window=0;uint32_t epoch=0;};
+ uint8_t shown=0,extra=0,workers=0,desired=0,effective=0,unmet=0,window=0;uint32_t epoch=0;};
 ArrayStatus arrayStatus();
 // Main-loop storage scheduling: true until the host worker releases its BLE resources.
 bool transferBusy();

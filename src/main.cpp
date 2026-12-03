@@ -32,6 +32,7 @@ static constexpr uint16_t C_DIM = 0x31AB; // muted purple-gray outlines on black
 #include "fg_ghost_view.h"
 #include "fg_ghost_labels.h"
 #include "fg_ghost_session.h"
+#include "fg_ghost_live.h"
 #include "fg_touch.h"
 #include "fg_plugins.h"
 #include "fg_storage.h"
@@ -494,6 +495,21 @@ static void panelAction(uint8_t row,const char* key,const char* value,uint16_t c
   while(v[0]&&tft.textWidth(v,font)>limit)v[strlen(v)-1]=0;
   tft.setTextColor(c==C_FG?C_GREEN:c,C_BG);tft.drawRightString(v,306,y+6,font);
 }
+// AP range label: array window state first (P5.2F), then the partial flag.
+static const char* rfRangeLabel(){
+  const auto s=FGRFIntel::status();
+  switch(s.window){
+    case GridProfile::Switching:return "AP RANGE (SWITCH)";
+    case GridProfile::Acquiring:return "AP RANGE (ACQ)";
+    case GridProfile::Stale:return "AP RANGE (STALE)";
+    default:break;
+  }
+  return s.partial?"AP RANGE (PART)":"AP IN RANGE";
+}
+// Array worker rows (P5.2F): labels by role (0 idle, 1 2.4 GHz, 2 5 GHz, 3 BLE).
+static const char* arrayProfileName(uint8_t p){
+  static const char* n[]={"IDLE","GRID RUN","RF INTEL","NET INTEL","GHOST"};return p<5?n[p]:"?";
+}
 static void renderGridPanel(){
   const uint8_t key=gridConfig?100+configPage:gridPage;
   const bool full=displayedGridPage!=key;
@@ -548,7 +564,7 @@ static void renderGridPanel(){
   const auto intel=FGRunIntel::status();const auto hs=FGHandshake::status();const auto gps=FGGps::snapshot();
   switch(gridPage){
     case 0:
-      panelNum(0,FGRFIntel::status().partial?"AP RANGE (PART)":"AP IN RANGE",state.activeAPs);panelNum(1,"NEW",run.newAPs);
+      panelNum(0,rfRangeLabel(),state.activeAPs);panelNum(1,"NEW",run.newAPs);
       panelNum(2,"TOTAL",intel.wifi);panelNum(3,"CAP",run.fourWayCaptures,C_AMBER);
       if(intel.bleReady)panelNum(4,intel.bleLimited?"BLE MIN":"BLE",intel.ble,0xB39F);else panelRow(4,"BLE","--",0xB39F);
       panelNum(5,"CSV ROWS",run.realObservations);
@@ -606,15 +622,19 @@ static void renderGridPanel(){
       const uint16_t linkColor=c5.link==L::Fault?C_RED:c5.link==L::Linked?C_GREEN:(c5.link==L::Off||c5.link==L::Paused)?C_DIM:C_AMBER;
       const auto a=FGDualCore::arrayStatus();
       panelRow(0,"BRIDGE",a.verified?(a.guard?"BOOT GUARD":a.busy?"POLLING":"VERIFIED"):c5.reason,linkColor);
-      if(a.verified){snprintf(b,sizeof(b),"%u / 3",a.assigned);panelRow(1,"ASSIGNED",b,a.assigned==3?C_GREEN:C_AMBER);}
-      else panelRow(1,"ASSIGNED","--",C_DIM);
-      const char* labels[]={"2.4G REC","5G REC","BLE REC"};
-      for(unsigned i=0;i<3;++i){const auto& s=a.slots[i];
-        if(a.verified&&s.complete){snprintf(b,sizeof(b),"%u%s / %lus",s.records,s.truncated?"+":"",(unsigned long)(s.ageMs/1000));panelRow(i+2,labels[i],b,s.truncated?C_AMBER:i==2?0xB39F:C_GREEN);}
-        else panelRow(i+2,labels[i],!a.verified?"--":s.owner?"WAIT":"VACANT",C_DIM);
+      if(a.verified){
+        if(a.extra)snprintf(b,sizeof(b),"%u / %u +%u",a.assigned,a.workers,a.extra);else snprintf(b,sizeof(b),"%u / %u",a.assigned,a.workers);
+        panelRow(1,"ASSIGNED",b,a.workers&&a.assigned==a.workers?C_GREEN:C_AMBER);
+      }else panelRow(1,"ASSIGNED","--",C_DIM);
+      // One row per worker (first 3 by id), labelled by its current role.
+      const char* labels[]={"IDLE WKR","2.4G REC","5G REC","BLE REC"};
+      for(unsigned i=0;i<3;++i){const auto& s=a.slots[i];const bool row=a.verified&&i<a.shown;
+        if(row&&s.complete){snprintf(b,sizeof(b),"%u%s / %lus",s.records,s.truncated?"+":"",(unsigned long)(s.ageMs/1000));panelRow(i+2,labels[s.role&3],b,s.truncated?C_AMBER:s.role==3?0xB39F:C_GREEN);}
+        else panelRow(i+2,row?labels[s.role&3]:"WORKER",!a.verified?"--":!row?"VACANT":s.role?"WAIT":"IDLE",C_DIM);
       }
       if(a.verified)panelNum(5,"POLL AGE (s)",a.ageMs/1000);else panelRow(5,"POLL AGE (s)","--");
-      panelRow(6,"DATA","SUMMARY ONLY",C_AMBER);break;}
+      const auto win=(GridProfile::State)a.window;
+      panelRow(6,"WINDOW",a.verified?GridCydRecords::stateName(win):"--",!a.verified?C_DIM:win==GridProfile::Live?C_GREEN:C_AMBER);break;}
   }
 }
 
@@ -1352,15 +1372,24 @@ static void uiTestCommand(const char* cmd){
     // One published sample: no extra acquisition, allocations, or SD writes.
     const auto s=FGRFIntel::status();
     const auto printSource=[](const char* name,const FGRFIntel::Source& v){
-      const char* status=!v.available?"UNAVAILABLE":!v.fresh?"STALE/REJECTED":v.partial?"PARTIAL":"FRESH";
-      Serial.printf("[RF STATS] %-10s records=%u included=%u age_ms=%lu state=%s partial=%u\n",
-        name,(unsigned)v.records,(unsigned)(v.fresh?v.records:0),(unsigned long)v.ageMs,status,(unsigned)v.partial);
+      const char* status=v.off?"OFF":!v.available?"UNAVAILABLE":!v.fresh?"STALE/REJECTED":v.partial?"PARTIAL":"FRESH";
+      Serial.printf("[RF STATS] %-10s records=%u included=%u sources=%u age_ms=%lu state=%s partial=%u\n",
+        name,(unsigned)v.records,(unsigned)(v.fresh?v.records:0),(unsigned)v.sources,(unsigned long)v.ageMs,status,(unsigned)v.partial);
     };
     printSource("CYD",s.local);
     printSource("ARRAY_2G",s.wifi2g);
     printSource("ARRAY_5G",s.wifi5g);
-    // BLE is currently metadata for the single authenticated BLE slot, not a Wi-Fi contribution.
+    // BLE is coverage metadata (all fresh BLE workers), not a Wi-Fi contribution.
     printSource("ARRAY_BLE",s.ble);
+    // Per-worker cached snapshots and the profile window (P5.2F).
+    const auto a=FGDualCore::arrayStatus();
+    Serial.printf("[RF STATS] window=%s profile=%s/%s workers=%u assigned=%u\n",GridCydRecords::stateName((GridProfile::State)s.window),
+      arrayProfileName(a.desired),arrayProfileName(a.effective),(unsigned)a.workers,(unsigned)a.assigned);
+    GridCydRecords::Snapshot w[GridIngest::CydCache::Buffers];
+    const unsigned wn=FGArrayRecords::entries(7,w,GridIngest::CydCache::Buffers);
+    for(unsigned i=0;i<wn;++i)Serial.printf("[RF STATS] worker=%08lX role=%u gen=%lu survey=%lu records=%u age_ms=%lu fresh=%u truncated=%u\n",
+      (unsigned long)(w[i].worker&0xffffffffULL),(unsigned)w[i].role,(unsigned long)w[i].generation,(unsigned long)w[i].survey,
+      (unsigned)w[i].count,(unsigned long)w[i].ageMs,(unsigned)w[i].fresh,(unsigned)w[i].truncated);
     const unsigned raw=(s.local.fresh?s.local.records:0)+(s.wifi2g.fresh?s.wifi2g.records:0)+(s.wifi5g.fresh?s.wifi5g.records:0);
     Serial.printf("[RF STATS] wifi_raw=%u wifi_unique=%u duplicates=%u status=%s\n",
       raw,(unsigned)s.wifi,raw>=s.wifi?raw-s.wifi:0,s.partial?"PARTIAL":"LIVE");
@@ -2028,14 +2057,17 @@ static void detailRows(){
     const auto a=FGDualCore::arrayStatus();
     if(a.verified){snprintf(b,sizeof(b),"%016llX",(unsigned long long)a.bridge);toolLine(43,"BRIDGE ID",b);}
     else toolLine(43,"BRIDGE ID","--");
-    const char* names[]={"2.4G OWNER","5G OWNER","BLE OWNER"};
-    for(unsigned i=0;i<3;++i){if(a.verified&&a.slots[i].owner){snprintf(b,sizeof(b),"%016llX",(unsigned long long)a.slots[i].owner);toolLine(62+i*19,names[i],b);}else toolLine(62+i*19,names[i],a.verified?"VACANT":"--");}
+    const char* names[]={"IDLE WORKER","2.4G WORKER","5G WORKER","BLE WORKER"};
+    for(unsigned i=0;i<3;++i){const auto& s=a.slots[i];if(a.verified&&i<a.shown){snprintf(b,sizeof(b),"%016llX",(unsigned long long)s.owner);toolLine(62+i*19,names[s.role&3],b);}else toolLine(62+i*19,"WORKER",a.verified?"VACANT":"--");}
     toolNumber(119,"SIGNED POLLS",link.reports);toolNumber(138,"FREE HEAP (B)",ESP.getFreeHeap());
     toolLine(157,"LINK MODE","AUTH GATT POLL");
   }
 }
 // P4C.2: short-lived view of authenticated BLE snapshots, never a tracking log.
-static FGArrayRecords::Snapshot ghostSample;
+// P5.2F: LIVE is the deduplicated union of every fresh BLE worker snapshot.
+static FGGhostLive::Union ghostLive;
+static uint32_t ghostLiveAt=0;            // when ghostLive was built
+static uint64_t ghostPageBridge=0,ghostPageSession=0;
 static FGGhostView::Record ghostRows[4],ghostSelected;
 static uint8_t ghostRowCount=0;
 static uint16_t ghostOffset=0;
@@ -2053,9 +2085,25 @@ static bool ghostHistoryActive=false,ghostWatchDetail=false;
 static FGGhostEnroll::Key ghostWatchKey{};
 static size_t ghostEventOffset=0;
 static uint32_t ghostHistoryPoll=0,ghostSpokeAt=0;
+// Cached BLE snapshots (any age) into all[]; fresh usable ones of one bridge
+// session into use[]. Returns the usable count.
+static unsigned ghostSources(FGGhostSession::Snapshot (&use)[FGGhostSession::Sources],unsigned* cached=nullptr){
+  GridCydRecords::Snapshot all[GridIngest::CydCache::Buffers];
+  const unsigned n=FGArrayRecords::entries(4,all,GridIngest::CydCache::Buffers);
+  if(cached)*cached=n;
+  return FGGhostSession::select(all,n,use);
+}
+static bool ghostRead(const GridCydRecords::Snapshot& s,uint16_t i,uint8_t (&raw)[FGArrayRecords::RecordBytes]){return FGArrayRecords::entryRecord(s,i,raw);}
+static bool ghostCurrent(const GridCydRecords::Snapshot& s){
+  GridCydRecords::Snapshot all[GridIngest::CydCache::Buffers];
+  const unsigned n=FGArrayRecords::entries(4,all,GridIngest::CydCache::Buffers);
+  for(unsigned i=0;i<n;++i)if(GridCydRecords::same(all[i],s))return true;
+  return false;
+}
 static void ghostSyncOwned(){
   if(!ghostOwnedOK){ghostHistory.reset();ghostEventOffset=0;return;}
-  if(ghostHistory.configure(ghostOwned,ghostOwnedCount,FGArrayRecords::status(3)))ghostEventOffset=0;
+  FGGhostSession::Snapshot use[FGGhostSession::Sources];const unsigned n=ghostSources(use);
+  if(ghostHistory.configure(ghostOwned,ghostOwnedCount,use,n))ghostEventOffset=0;
 }
 static void ghostLoadOwned(){ghostOwnedOK=FGRunIntel::readOwned(ghostOwned,ghostOwnedCount);ghostWatchOffset=0;ghostNotice=nullptr;ghostSyncOwned();ghostHistoryActive=true;}
 static void ghostHistoryTick(){
@@ -2065,12 +2113,11 @@ static void ghostHistoryTick(){
   }
   if(!ghostHistoryActive||!ghostOwnedOK||!ghostHistory.count())return;
   const uint32_t now=millis();if(now-ghostHistoryPoll<500)return;ghostHistoryPoll=now;
-  const auto s=FGArrayRecords::status(3);
-  if(!s.valid){ghostHistory.unavailable();return;}
-  if(!ghostHistory.pending(s))return;
-  const auto event=ghostHistory.ingest(s,now,
-    [&](uint16_t i,uint8_t (&raw)[FGArrayRecords::RecordBytes]){return FGArrayRecords::record(3,s,i,raw);},
-    [&](){const auto latest=FGArrayRecords::status(3);return latest.valid&&FGArrayCount::same(s,latest);});
+  // One merged round over every fresh BLE worker (design note D4).
+  FGGhostSession::Snapshot use[FGGhostSession::Sources];unsigned cached=0;const unsigned n=ghostSources(use,&cached);
+  if(!cached){ghostHistory.unavailable();return;}
+  if(!ghostHistory.pending(use,n))return;
+  const auto event=ghostHistory.ingest(use,n,now,ghostRead,ghostCurrent);
   if(ghostEventOffset>=ghostHistory.eventCount())ghostEventOffset=0;
   if(event){
     Serial.printf("[GHOST HISTORY] event=%u enrolled=%u events=%u\n",(unsigned)event,(unsigned)ghostHistory.count(),(unsigned)ghostHistory.eventCount());
@@ -2080,29 +2127,36 @@ static void ghostHistoryTick(){
 static const char* ghostEventLabel(uint8_t kind){return kind==FGGhostSession::First?"FIRST SEEN":kind==FGGhostSession::Returned?"REAPPEARED":"NOT SEEN";}
 static uint16_t ghostPresenceColor(const char* p){return !strcmp(p,"SEEN")?C_GREEN:!strcmp(p,"NOT SEEN")?C_AMBER:C_DIM;}
 static void ghostAge(uint32_t now,uint32_t then,char* out,size_t n){const uint32_t sec=(now-then)/1000;if(sec<60)snprintf(out,n,"%lus ago",(unsigned long)sec);else if(sec<3600)snprintf(out,n,"%lum ago",(unsigned long)(sec/60));else snprintf(out,n,"%luh ago",(unsigned long)(sec/3600));}
-static bool ghostSameSource(const FGArrayRecords::Snapshot& a,const FGArrayRecords::Snapshot& b){
-  return a.valid&&b.valid&&a.bridge==b.bridge&&a.session==b.session&&a.owner==b.owner;
-}
 static void ghostClearView(){
   ghostConfirm=0;ghostNotice=nullptr;ghostWatchDetail=false;ghostEventOffset=0;
-  ghostSample=FGArrayRecords::Snapshot{};ghostRowCount=0;ghostOffset=0;ghostDetail=false;ghostSelected=FGGhostView::Record{};
+  ghostLive.clear();ghostRowCount=0;ghostOffset=0;ghostDetail=false;ghostSelected=FGGhostView::Record{};
   for(auto& r:ghostRows)r=FGGhostView::Record{};
 }
+static bool ghostDetailCurrent(const FGGhostSession::Snapshot* use,unsigned n,uint32_t now){
+  return ghostLive.sameSession(use,n)&&ghostLive.ageMs+(uint32_t)(now-ghostLiveAt)<=60000;
+}
 static void ghostPrepare(uint32_t now){
-  const auto s=FGArrayRecords::status(3);
+  FGGhostSession::Snapshot use[FGGhostSession::Sources];const unsigned n=ghostSources(use);
   if(ghostDetail){
-    if(ghostSameSource(s,ghostSample)&&ghostSample.ageMs+(uint32_t)(now-ghostPaintMs)<=60000)return;
+    if(ghostDetailCurrent(use,n,now))return;
     ghostClearView();
   }
-  if(!s.valid){ghostClearView();return;}
-  if(!ghostSameSource(s,ghostSample))ghostOffset=0;
-  if(ghostOffset>=s.count)ghostOffset=s.count?((s.count-1)/4)*4:0;
-  ghostSample=s;ghostPaintMs=now;ghostRowCount=0;
+  if(!n){ghostClearView();return;}
+  // Keep the page across new surveys of the same bridge session.
+  if(use[0].bridge!=ghostPageBridge||use[0].session!=ghostPageSession){ghostOffset=0;ghostPageBridge=use[0].bridge;ghostPageSession=use[0].session;}
+  // Rebuild the union only when the source set or a survey changes.
+  if(!ghostLive.same(use,n)){
+    if(!ghostLive.build(use,n,ghostRead)){ghostRowCount=0;return;} // retried next frame
+    ghostLiveAt=now;
+  }
+  const uint16_t count=ghostLive.count;
+  if(ghostOffset>=count)ghostOffset=count?((count-1)/4)*4:0;
+  ghostPaintMs=now;ghostRowCount=0;
   for(auto& r:ghostRows)r=FGGhostView::Record{};
-  for(unsigned i=0;i<4&&ghostOffset+i<s.count;++i){
+  for(unsigned i=0;i<4&&ghostOffset+i<count;++i){
     uint8_t raw[FGArrayRecords::RecordBytes];
-    if(!FGArrayRecords::record(3,s,ghostOffset+i,raw)||!FGGhostView::decode(raw,ghostRows[i])){
-      ghostSample=FGArrayRecords::Snapshot{};ghostRowCount=0;return;
+    if(!ghostLive.row(ghostOffset+i,ghostRead,raw)||!FGGhostView::decode(raw,ghostRows[i])){
+      ghostLive.clear();ghostRowCount=0;return;
     }
     ++ghostRowCount;
   }
@@ -2142,14 +2196,14 @@ static void ghostTap(int16_t x,int16_t y){
   }
   if(y>=181&&y<206){
     if(x>=12&&x<86&&ghostOffset>=4)ghostOffset-=4;
-    else if(x>=234&&x<308&&ghostOffset+4<ghostSample.count)ghostOffset+=4;
+    else if(x>=234&&x<308&&ghostOffset+4<ghostLive.count)ghostOffset+=4;
     return;
   }
   if(x>=12&&x<308&&y>=55&&y<175){
     const unsigned i=(y-55)/30;
     if(i<ghostRowCount&&(y-55)%30<27){
-      const auto s=FGArrayRecords::status(3);
-      if(ghostSameSource(s,ghostSample)&&ghostSample.ageMs+(uint32_t)(millis()-ghostPaintMs)<=60000){ghostSelected=ghostRows[i];ghostDetail=true;}
+      FGGhostSession::Snapshot use[FGGhostSession::Sources];const unsigned n=ghostSources(use);
+      if(ghostDetailCurrent(use,n,millis())){ghostSelected=ghostRows[i];ghostDetail=true;}
     }
   }
 }
@@ -2209,15 +2263,15 @@ static void ghostDraw(uint32_t now){
     return;
   }
   char b[64];
-  if(!ghostSample.valid){
+  if(!ghostLive.valid){
     toolLine(46,"ARRAY BLE",FGDualCore::autoEnabled()?"WAITING FOR SURVEY":"ARRAY OFF",C_AMBER);
     toolCanvas.setTextColor(C_DIM,C_BG);toolCanvas.drawString("No fresh authenticated BLE snapshot.",12,90,1);
     toolCanvas.drawString("Enable array link in NET INTEL.",12,107,1);return;
   }
-  const unsigned age=(ghostSample.ageMs+(uint32_t)(now-ghostPaintMs))/1000;
+  const unsigned age=(ghostLive.ageMs+(uint32_t)(now-ghostLiveAt))/1000;
   if(ghostDetail){
     const auto& r=ghostSelected;
-    snprintf(b,sizeof(b),"SAMPLE AGE %us%s",age,ghostSample.truncated?" / PARTIAL":"");
+    snprintf(b,sizeof(b),"SAMPLE AGE %us%s",age,ghostLive.partial()?" / PARTIAL":"");
     toolCanvas.setTextColor(C_AMBER,C_BG);toolCanvas.drawString(b,12,43,1);
     toolLine(53,"NAME",r.name[0]?r.name:"UNNAMED",purple);
     char addr[18];FGGhostView::addressText(r,addr);toolLine(70,"ADDRESS",addr,purple);
@@ -2237,8 +2291,9 @@ static void ghostDraw(uint32_t now){
     const bool canAdd=ghostOwnedOK&&!enrolled&&FGGhostEnroll::eligible(k)&&ghostOwnedCount<FGGhostEnroll::Capacity;
     toolButton(12,181,144,24,"BACK",purple);toolButton(164,181,144,24,!ghostOwnedOK?"SD ERROR":enrolled?"ENROLLED":!FGGhostEnroll::eligible(k)?"ROTATING ID":ghostOwnedCount>=FGGhostEnroll::Capacity?"LIST FULL":"ADD TO WATCHLIST",canAdd?purple:C_DIM);return;
   }
-  snprintf(b,sizeof(b),"ARRAY BLE / %us%s",age,ghostSample.truncated?" / PARTIAL":"");
-  toolCanvas.setTextColor(ghostSample.truncated?C_AMBER:purple,C_BG);toolCanvas.drawString(b,12,43,1);
+  if(ghostLive.sources>1)snprintf(b,sizeof(b),"ARRAY BLE x%u / %us%s",ghostLive.sources,age,ghostLive.partial()?" / PARTIAL":"");
+  else snprintf(b,sizeof(b),"ARRAY BLE / %us%s",age,ghostLive.partial()?" / PARTIAL":"");
+  toolCanvas.setTextColor(ghostLive.partial()?C_AMBER:purple,C_BG);toolCanvas.drawString(b,12,43,1);
   for(unsigned i=0;i<ghostRowCount;++i){
     const auto& r=ghostRows[i];const int y=55+i*30;
     toolCanvas.drawRect(12,y,296,27,C_DIM);
@@ -2262,8 +2317,8 @@ static void ghostDraw(uint32_t now){
   }
   if(!ghostRowCount)toolLine(90,"SURVEY","NO BLE RECORDS",C_DIM);
   toolButton(12,181,74,24,"PREV",ghostOffset?purple:C_DIM);
-  toolButton(234,181,74,24,"NEXT",ghostOffset+4<ghostSample.count?purple:C_DIM);
-  snprintf(b,sizeof(b),"%u / %u",ghostSample.count?(unsigned)(ghostOffset/4+1):0,(unsigned)(ghostSample.count+3)/4);
+  toolButton(234,181,74,24,"NEXT",ghostOffset+4<ghostLive.count?purple:C_DIM);
+  snprintf(b,sizeof(b),"%u / %u",ghostLive.count?(unsigned)(ghostOffset/4+1):0,(unsigned)(ghostLive.count+3)/4);
   toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawCentreString(b,160,189,1);
 }
 
@@ -2485,7 +2540,7 @@ static bool standaloneUI(FGTouch::Action action){
     toolNumber(77,"LAST WINDOW FRAMES",n);toolLine(106,"MONITOR",rf.paused?"FROZEN":"PASSIVE");
     toolCanvas.setTextColor(C_WHITE,C_BG);toolCanvas.drawString("Disconnect activity is not proof of attack.",12,155,1);
   }else if(toolPage==5){
-    toolNumber(49,FGRFIntel::status().partial?"AP RANGE (PART)":"AP IN RANGE",state.activeAPs);toolNumber(77,"LOCAL STATIONS",state.activeStations);
+    toolNumber(49,rfRangeLabel(),state.activeAPs);toolNumber(77,"LOCAL STATIONS",state.activeStations);
     char b[24];snprintf(b,sizeof(b),"%d dBm",state.strongestRSSI);toolLine(105,"STRONGEST",state.activeAPs?b:"--");
     toolNumber(129,"LOCAL FRAMES",state.frames);toolNumber(151,"LOCAL DROPS",state.dropped);
     const auto rf=FGCore::rfView();
@@ -2509,16 +2564,19 @@ static bool standaloneUI(FGTouch::Action action){
     toolCanvas.drawRect(12,42,296,30,C_FG);
     toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString("GRID_BRIDGE",18,46,1);
     toolCanvas.setTextColor(a.verified?C_GREEN:C_AMBER,C_BG);toolCanvas.drawString(a.verified?(a.guard?"BOOT GUARD":"VERIFIED"):link.reason,18,57,1);
-    if(a.verified){snprintf(b,sizeof(b),"%u/3 ASSIGNED",a.assigned);toolCanvas.drawRightString(b,301,46,1);snprintf(b,sizeof(b),"POLL %lus AGO",(unsigned long)(a.ageMs/1000));toolCanvas.drawRightString(b,301,57,1);}
-    const char* names[]={"WIFI // 2.4G","WIFI // 5G","BLE // SCAN"};
-    for(unsigned i=0;i<3;++i){const auto& s=a.slots[i];const int y=77+i*31;const uint16_t col=i==2?0xB39F:C_FG;
-      toolCanvas.drawRect(12,y,296,28,col);toolCanvas.setTextColor(col,C_BG);toolCanvas.drawString(names[i],18,y+4,1);
-      if(a.verified&&s.owner){snprintf(b,sizeof(b),"ID %08lX",(unsigned long)(s.owner&0xffffffffULL));toolCanvas.drawString(b,18,y+16,1);}
-      toolCanvas.setTextColor(s.complete&&!s.truncated?C_GREEN:C_AMBER,C_BG);
-      if(a.verified&&s.complete){snprintf(b,sizeof(b),"%u%s REC / %lus",s.records,s.truncated?"+":"",(unsigned long)(s.ageMs/1000));toolCanvas.drawRightString(b,301,y+10,1);}
-      else toolCanvas.drawRightString(!a.verified?"NO LINK":s.owner?"WAIT / STALE":"VACANT",301,y+10,1);
+    if(a.verified){if(a.extra)snprintf(b,sizeof(b),"%u/%u ASSIGNED +%u",a.assigned,a.workers,a.extra);else snprintf(b,sizeof(b),"%u/%u ASSIGNED",a.assigned,a.workers);toolCanvas.drawRightString(b,301,46,1);snprintf(b,sizeof(b),"POLL %lus AGO",(unsigned long)(a.ageMs/1000));toolCanvas.drawRightString(b,301,57,1);}
+    // One row per worker (first 3 by id), titled by its current role.
+    const char* names[]={"IDLE // WAIT","WIFI // 2.4G","WIFI // 5G","BLE // SCAN"};
+    for(unsigned i=0;i<3;++i){const auto& s=a.slots[i];const bool row=a.verified&&i<a.shown;const int y=77+i*31;const uint16_t col=row&&s.role==3?0xB39F:C_FG;
+      toolCanvas.drawRect(12,y,296,28,col);toolCanvas.setTextColor(col,C_BG);toolCanvas.drawString(row?names[s.role&3]:"WORKER",18,y+4,1);
+      if(row){snprintf(b,sizeof(b),"ID %08lX",(unsigned long)(s.owner&0xffffffffULL));toolCanvas.drawString(b,18,y+16,1);}
+      toolCanvas.setTextColor(row&&s.complete&&!s.truncated?C_GREEN:C_AMBER,C_BG);
+      if(row&&s.complete){snprintf(b,sizeof(b),"%u%s REC / %lus",s.records,s.truncated?"+":"",(unsigned long)(s.ageMs/1000));toolCanvas.drawRightString(b,301,y+10,1);}
+      else toolCanvas.drawRightString(!a.verified?"NO LINK":!row?"VACANT":s.role?"WAIT / STALE":"IDLE",301,y+10,1);
     }
-    toolCanvas.setTextColor(C_AMBER,C_BG);toolCanvas.drawCentreString("LIVE UNION / GPS EXPORT LOCAL",160,171,1);
+    toolCanvas.setTextColor(C_AMBER,C_BG);
+    if(a.verified){snprintf(b,sizeof(b),"PROFILE %s / %s",arrayProfileName(a.effective),GridCydRecords::stateName((GridProfile::State)a.window));toolCanvas.drawCentreString(b,160,171,1);}
+    else toolCanvas.drawCentreString("LIVE UNION / GPS EXPORT LOCAL",160,171,1);
     // Shared array controls are drawn above the ROM footer.
   }
   else if(toolPage==9){
@@ -2569,7 +2627,7 @@ static bool standaloneUI(FGTouch::Action action){
     toolButton(12,145,296,27,"CYCLE HOP SPEED",C_FG);toolButton(12,178,296,27,"CYCLE BRIGHTNESS",C_FG);
   }else if(toolPage==13){
     toolLine(44,"LOCAL RADIO",state.running?"RUNNING":"NOT READY");
-    toolNumber(68,"CHANNEL",state.channel);toolNumber(92,FGRFIntel::status().partial?"AP RANGE (PART)":"AP IN RANGE",state.activeAPs);
+    toolNumber(68,"CHANNEL",state.channel);toolNumber(92,rfRangeLabel(),state.activeAPs);
     toolLine(116,"COMMAND LINK",FGWeb::active()?"ONLINE":"OFFLINE");
     toolLine(140,"LAN ASSOCIATION",FGUpload::connected()?"CONNECTED":"NOT CONNECTED",FGUpload::connected()?C_GREEN:C_DIM);
     toolLine(164,"SAVED WIFI",FGUpload::ssid().length()?"CONFIGURED":"NOT CONFIGURED");

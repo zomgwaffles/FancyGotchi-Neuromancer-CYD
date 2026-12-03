@@ -4,13 +4,7 @@
 #include <stddef.h>
 #include <string.h>
 namespace FGArrayCount {
-inline bool same(const FGArrayRecords::Snapshot& a,const FGArrayRecords::Snapshot& b){return a.bridge==b.bridge&&a.session==b.session&&a.owner==b.owner&&a.survey==b.survey;}
-struct Cursor {
- FGArrayRecords::Snapshot id{};uint16_t offset=0;
- void sync(const FGArrayRecords::Snapshot& s){if(s.valid&&(!id.valid||!same(id,s))){id=s;offset=0;}}
- bool pending(const FGArrayRecords::Snapshot& s)const{return s.valid&&id.valid&&same(id,s)&&offset<s.count;}
- void skip(const FGArrayRecords::Snapshot& s){sync(s);if(s.valid)offset=s.count;}
-};
+// Per-worker read cursors live in GridCydRecords::Cursors (P5.2F).
 struct Key {uint8_t bytes[7]={};};
 inline bool contains(const Key* keys,size_t n,const Key& key){for(size_t i=0;i<n;++i)if(!memcmp(keys[i].bytes,key.bytes,7))return true;return false;}
 // Return 0 when full, 1 when already seen, 2 for new. Exact, no probabilistic counts.

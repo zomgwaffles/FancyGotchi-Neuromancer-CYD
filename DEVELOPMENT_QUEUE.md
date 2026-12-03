@@ -16,7 +16,7 @@
 | P5.2C | Bridge per-worker survey storage and bounded host transport | Pure model + host fixture PASS (include/grid_survey_store.h, tools/grid_survey_test.cpp); not in firmware |
 | P5.2D | CYD profile selection and worker lease transitions | Pure model + host fixture PASS (include/grid_profile.h, tools/grid_profile_test.cpp); not in firmware |
 | P5.2E | Unified multi-worker Wi-Fi/BLE ingestion | Pure model + host fixture PASS (include/grid_ingest.h, tools/grid_ingest_test.cpp); not in firmware |
-| P5.2F | Coordinated migration and hardware validation | NEXT: plan (nodes/P52F_MIGRATION_PLAN.md) and D1-D5 approved 2026-12-02; F1 PASS (header sync, per-entry facade + fixture, CYD baseline build); F2 bridge v2 compile-only PASS (not flashed); F3 node v2 compile-only PASS (not flashed); F4 CYD transport v2 build-only PASS (not flashed); F5 next; F1-F5 build-only, no flashing before F6 gate |
+| P5.2F | Coordinated migration and hardware validation | NEXT: plan (nodes/P52F_MIGRATION_PLAN.md) and D1-D5 approved 2026-12-02; F1 PASS (header sync, per-entry facade + fixture, CYD baseline build); F2 bridge v2 compile-only PASS (not flashed); F3 node v2 compile-only PASS (not flashed); F4 CYD transport v2 build-only PASS (not flashed); F5 consumers build-only PASS (not flashed); F6 gate next (needs approval); F1-F5 build-only, no flashing before F6 gate |
 | P5.3 | Central session/lifetime/recording policy and GPS eligibility | Pending; known persistence bug |
 | P5.4 | All remaining screen statistics and tool window lifecycle | Pending |
 | P5.5 | Regression, integration, capacity and field validation | Pending |

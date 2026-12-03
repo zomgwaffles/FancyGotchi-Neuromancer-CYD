@@ -33,39 +33,49 @@ void ingest(Sample& s,const FGAccessPoint& ap){
  s.top[pos]=ap;
 }
 
-Source describe(const FGArrayRecords::Snapshot& s){
- Source result{};result.available=s.valid;result.fresh=s.valid&&fresh(s.ageMs);
- result.ageMs=s.ageMs;result.records=s.valid?s.count:0;result.partial=s.valid&&s.truncated;
- return result;
+// Coverage of one array role from the current profile window. Disabled is
+// OFF, not a fault; fresh/records are filled only by entries actually read.
+Source describe(const GridIngest::RoleStatus& c){
+ Source r{};r.off=c.coverage==GridIngest::Disabled;r.available=c.snapshots>0;
+ r.ageMs=c.newestAgeMs;r.partial=c.coverage==GridIngest::Partial;return r;
 }
 
-// Read one coherent role. Roll back both the compact identity list and
-// top list if a background GATT publication invalidates a read.
-bool remote(Sample& s,uint8_t role,Source& source){
- const auto start=FGArrayRecords::status(role);source=describe(start);
- if(!source.fresh)return false;
- if(start.count>128){source.partial=true;source.fresh=false;return false;}
+// Read one coherent snapshot (one worker). Roll back both the compact
+// identity list and top list if the snapshot is replaced during the read.
+bool entry(Sample& s,const GridCydRecords::Snapshot& e){
+ if(e.count>128)return false;
  const size_t previous=identities.count;
  const bool overflow=identities.overflow;
  FGAccessPoint saved[Top];memcpy(saved,s.top,sizeof(saved));
  const size_t count=s.count;
- bool ok=true;
- for(uint16_t i=0;i<start.count;++i){
+ for(uint16_t i=0;i<e.count;++i){
    uint8_t raw[FGArrayRecords::RecordBytes]{};
-   if(!FGArrayRecords::record(role,start,i,raw)){ok=false;break;}
+   if(!FGArrayRecords::entryRecord(e,i,raw)){
+     identities.count=previous;identities.overflow=overflow;
+     memcpy(s.top,saved,sizeof(saved));s.count=count;return false;
+   }
    // Authenticated Wi-Fi wire layout: BSSID[6], SSID[33], RSSI, channel.
    FGAccessPoint ap{};memcpy(ap.bssid,raw,6);memcpy(ap.ssid,raw+6,33);
    ap.ssid[32]=0;ap.rssi=(int8_t)raw[39];ap.channel=raw[40];
-   ap.ageSeconds=start.ageMs/1000;ap.active=true;
+   ap.ageSeconds=e.ageMs/1000;ap.active=true;
    ingest(s,ap);
  }
- const auto end=FGArrayRecords::status(role);
- if(!ok||!sameSurvey(start,end)||!fresh(end.ageMs)){
-   identities.count=previous;identities.overflow=overflow;
-   memcpy(s.top,saved,sizeof(saved));s.count=count;
-   source=describe(end);source.fresh=false;source.partial=true;return false;
+ return true;
+}
+
+// Every fresh Wi-Fi snapshot (2.4 and 5 GHz, one per worker) into the same
+// union / top list; several workers may share a band.
+void remote(Sample& s,Summary& info){
+ info.wifi2g=describe(FGArrayRecords::coverage(1));
+ info.wifi5g=describe(FGArrayRecords::coverage(2));
+ GridCydRecords::Snapshot list[GridIngest::CydCache::Buffers];
+ const unsigned n=FGArrayRecords::entries(3,list,GridIngest::CydCache::Buffers);
+ for(unsigned i=0;i<n;++i){
+   const auto& e=list[i];if(!e.fresh)continue;
+   Source& src=e.role==1?info.wifi2g:info.wifi5g;if(src.off)continue;
+   if(!entry(s,e)){src.partial=true;continue;}
+   src.fresh=true;++src.sources;src.records=uint16_t(src.records+e.count);src.partial|=e.truncated;
  }
- source=describe(end);return true;
 }
 }
 namespace FGRFIntel {
@@ -83,11 +93,15 @@ void tick(){
    FGCore::visitActiveAccessPoints([](const FGAccessPoint& ap,void*){ingest(staged,ap);++staged.info.local.records;},nullptr);
    info.local.partial=info.local.records>=128;
  }
- remote(staged,1,info.wifi2g);
- remote(staged,2,info.wifi5g);
- info.ble=describe(FGArrayRecords::status(3));
+ remote(staged,info);
+ // BLE is coverage metadata here (GHOST reads the records).
+ const auto ble=FGArrayRecords::coverage(3);info.ble=describe(ble);
+ info.ble.fresh=ble.fresh>0;info.ble.sources=ble.fresh;info.ble.records=ble.records;
+ info.window=FGArrayRecords::window();
  info.wifi=identities.count;
- info.partial=!info.local.fresh||info.local.partial||!info.wifi2g.fresh||info.wifi2g.partial||!info.wifi5g.fresh||info.wifi5g.partial||identities.overflow;
+ // A role the profile does not ask for is not a gap.
+ const auto gap=[](const Source& v){return !v.off&&(!v.fresh||v.partial);};
+ info.partial=!info.local.fresh||info.local.partial||gap(info.wifi2g)||gap(info.wifi5g)||identities.overflow;
  if(staged.count){
    const auto& ap=staged.top[0];info.strongestRSSI=ap.rssi;
    info.strongestChannel=ap.channel;memcpy(info.strongestSSID,ap.ssid,33);
