@@ -1,9 +1,9 @@
 #include "fg_dualcore.h"
-#include "fg_dual_protocol.h"
-#include "grid_host_status.h"
-#include "grid_host_records.h"
-#include "fg_array_records.h"
+#include "fg_dual_protocol.h"   // local pairing key (FG_DUAL_KEY / FG_DUAL_KEY_READY)
+#include "grid_v2_mac.h"        // after the key header
+#include "fg_array_records.h"   // GridCydRecords -> GridIngest -> GridProfile -> GridV2
 #include <cstdlib>
+#include <new>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <cstring>
@@ -14,150 +14,184 @@
 #include <esp_bt.h>
 #include <esp_system.h>
 #include <esp_random.h>
-// P4A.2: bridge-only receiver. Legacy single-C5 survey transport and buffers retired.
+// P5.2F F4: protocol v2 array host. The CYD sends its desired profile with
+// every authenticated poll (GridProfile::Controller), observes the bridge's
+// profile/epoch in a logical window, and pulls per-worker surveys into a
+// bounded GridIngest cache (3 snapshots + 1 staging, heap-allocated while the
+// monitor runs, decision D2). Mutually invisible with v1 bridges.
 namespace {
+using namespace GridV2;
 std::atomic<uint32_t> packets{0},lastSeen{0};
 std::atomic<int> linkRssi{0};
 std::atomic<bool> enabled{false},ghostOn{false},c5On{true};
 bool ready=false;
 portMUX_TYPE ghostMux=portMUX_INITIALIZER_UNLOCKED;
 FGDualCore::GhostStatus ghost;
+// Guards the controller/window, the cache pointer and contents, and the host
+// snapshot. Short sections only: at most one 3-record page copy per entry.
 portMUX_TYPE reportMux=portMUX_INITIALIZER_UNLOCKED;
 std::atomic<bool> pullBusy{false},pullCancel{false};
 struct HostTarget {ble_addr_t address{};uint64_t bridge=0;};
 HostTarget hostTarget{},hostPeer{};
-uint32_t hostSeen=0,hostAt=0,nextHostPull=0;
-static GridHostReply hostSnapshot;
-struct CachedRecords {FGArrayRecords::Snapshot info;uint32_t at=0;uint8_t* data=nullptr;};
-static CachedRecords cached[3];
-static uint8_t nextRole=0;
-static uint64_t currentBridge=0,currentSession=0;
-static bool recordValid(uint8_t role,const uint8_t* data){
- if(role==3){
-  bool nz=false;for(unsigned i=0;i<6;++i)nz|=data[i]!=0;
-  const int8_t rssi=(int8_t)data[7];
-  return nz&&data[6]<=3&&rssi<=0&&rssi>=-127&&!(data[8]&~3u)&&!data[35];
+uint32_t hostSeen=0,hostAt=0;
+static HostReply hostSnapshot;
+static GridProfile::Controller controller;
+static GridProfile::Inputs inputs;
+static bool controllerOn=false;
+bool autoOn=true;
+static GridIngest::CydCache* cache=nullptr;
+constexpr size_t CACHE_BYTES=sizeof(GridIngest::CydCache);
+constexpr uint32_t APP_AUTH_MS=5000;   // inside the bridge's 6 s host auth
+constexpr uint32_t PULL_MS=4000;       // per-survey cap, as v1
+static const char* roleName(uint8_t r){switch(r){case 1:return "WIFI_2G";case 2:return "WIFI_5G";case 3:return "BLE";default:return "STANDBY";}}
+static const char* profileName(uint8_t p){switch(p){case 0:return "IDLE";case 1:return "GRID_RUN";case 2:return "RF_INTEL";case 3:return "NET_INTEL";case 4:return "GHOST";default:return "?";}}
+static uint64_t random64(){uint64_t x=((uint64_t)esp_random()<<32)|esp_random();return x?x:1;}
+static uint32_t freeHeap(){return heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);}
+static uint32_t largestBlock(){return heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);}
+static void releaseCache(){
+ GridIngest::CydCache* old=nullptr;
+ portENTER_CRITICAL(&reportMux);old=cache;cache=nullptr;portEXIT_CRITICAL(&reportMux);
+ if(old){old->~Cache();heap_caps_free(old);}
+}
+// D2: the record cache exists only while the monitor runs with the array on.
+// Without it the host poll (profile requests, status) still works; pulls are
+// skipped. Main loop only.
+static void ensureCache(){
+ if(cache||!autoOn)return;
+ static uint32_t lastTry=0;const uint32_t now=millis();
+ if(lastTry&&(uint32_t)(now-lastTry)<15000)return;
+ lastTry=now;
+ if(largestBlock()>=CACHE_BYTES+8192&&freeHeap()>=CACHE_BYTES+48*1024){
+  void* mem=heap_caps_malloc(CACHE_BYTES,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+  if(mem){auto* c=new(mem) GridIngest::CydCache();portENTER_CRITICAL(&reportMux);cache=c;portEXIT_CRITICAL(&reportMux);lastTry=0;}
  }
- DualAP a;memcpy(&a,data,sizeof(a));return dualAPValid(a)&&(role==1?a.channel<=14:a.channel>14);
+ Serial.printf("[ARRAY] record cache %s bytes=%u free=%u largest=%u\n",cache?"ALLOCATED":"UNAVAILABLE",(unsigned)CACHE_BYTES,(unsigned)freeHeap(),(unsigned)largestBlock());
 }
-static void acceptSession(const GridHostReply& r){
- uint8_t* retired[3]={};
- portENTER_CRITICAL(&reportMux);
- const bool reset=currentBridge!=r.bridge||currentSession!=r.session;
- for(unsigned i=0;i<3;++i){auto& c=cached[i];if(reset||!c.info.valid||c.info.owner!=r.slots[i].owner||c.info.ageMs+(uint32_t)(millis()-c.at)>60000){retired[i]=c.data;c=CachedRecords{};}}
- currentBridge=r.bridge;currentSession=r.session;
- portEXIT_CRITICAL(&reportMux);
- for(auto p:retired)free(p);
-}
-// The bridge authenticates a host for 6000 ms. Keep a shorter shared
-// application deadline; an in-flight BLE operation may still take longer.
-static bool pullRole(NimBLERemoteCharacteristic* req,NimBLERemoteCharacteristic* rep,
- const GridHostRequest& h,const GridHostReply& status,unsigned chosen,uint32_t authAt){
- const auto& slot=status.slots[chosen];const uint8_t role=chosen+1;
- const size_t bytes=(size_t)slot.records*HOST_RECORD_BYTES;
- if(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<bytes+32768||heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<bytes+2048){Serial.printf("[ARRAY RECORD] role=%u low heap; deferred free=%u largest=%u need=%u\n",role,(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)(bytes+32768));return false;}
- uint8_t* stage=bytes?(uint8_t*)heap_caps_malloc(bytes,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT):nullptr;
- if(bytes&&!stage)return false;
- const uint32_t start=millis();uint32_t lastAge=slot.ageMs;bool complete=false;unsigned offset=0;
- do {
-  if(pullCancel.load()||(uint32_t)(millis()-start)>4000||(uint32_t)(millis()-authAt)>=5000)break;
-  GridRecordRequest q;q.role=role;q.bridge=h.bridge;q.controller=h.controller;q.session=h.session;q.hostNonce=h.nonce;q.owner=slot.owner;q.survey=slot.survey;q.offset=offset;
-  q.nonce=((uint64_t)esp_random()<<32)|esp_random();if(!q.nonce)q.nonce=1;
-  if(!gridHostSign(q,FG_DUAL_KEY_READY)||!req->writeValue((const uint8_t*)&q,sizeof(q),true))break;
-  const auto value=rep->readValue();GridRecordReply page;
-  if(value.size()!=sizeof(page))break;
+// One survey: RecordRequest pages into the cache's staging buffer, published
+// by finish() only when complete; any fault keeps the previous snapshot.
+static bool pullWorker(NimBLERemoteCharacteristic* req,NimBLERemoteCharacteristic* rep,
+ const HostRequest& h,const HostReply& r,unsigned index,uint32_t sentAt){
+ const WorkerSlot& slot=r.workers[index];
+ const uint32_t start=millis();unsigned offset=0;bool ok=true;
+ while(offset<slot.records){
+  if(pullCancel.load()||!enabled.load()||(uint32_t)(millis()-start)>PULL_MS||(uint32_t)(millis()-sentAt)>=APP_AUTH_MS){ok=false;break;}
+  RecordRequest q;q.bridge=h.bridge;q.controller=h.controller;q.session=h.session;q.hostNonce=h.nonce;
+  q.worker=slot.worker;q.survey=slot.survey;q.generation=slot.generation;q.offset=uint16_t(offset);q.nonce=random64();
+  if(!GridV2Mac::sign(q,FG_DUAL_KEY_READY)||!req->writeValue((const uint8_t*)&q,sizeof(q),true)){ok=false;break;}
+  const auto value=rep->readValue();RecordReply page;
+  if(value.size()!=sizeof(page)){ok=false;break;}
   memcpy(&page,value.data(),sizeof(page));
-  if(!gridRecordReplyValid(page,q,slot,FG_DUAL_KEY_READY)||page.ageMs<lastAge)break;
-  bool valid=true;
-  for(unsigned i=0;i<page.count&&valid;++i){
-   const auto* data=page.data[i];if(!recordValid(role,data)){valid=false;break;}
-   for(unsigned j=0;j<offset+i;++j){const auto* old=stage+j*HOST_RECORD_BYTES;if(!memcmp(old,data,role==3?7:6)){valid=false;break;}}
-   if(valid)memcpy(stage+(offset+i)*HOST_RECORD_BYTES,data,HOST_RECORD_BYTES);
+  if(!GridV2Mac::verify(page,FG_DUAL_KEY_READY)||!recordReplyValid(page,q,slot)){ok=false;break;}
+  GridIngest::Result res=GridIngest::Idle;
+  portENTER_CRITICAL(&reportMux);if(cache)res=cache->page(page);portEXIT_CRITICAL(&reportMux);
+  if(res!=GridIngest::Ok){
+   Serial.printf("[ARRAY RECORD] REJECT worker=%016llX offset=%u result=%u\n",(unsigned long long)slot.worker,offset,(unsigned)res);
+   ok=false;break;
   }
-  if(!valid)break;
-  lastAge=page.ageMs;offset+=page.count;
-  if(offset==slot.records){complete=true;break;}
- }while(true);
- uint8_t* old=nullptr;
- portENTER_CRITICAL(&reportMux);
- complete=complete&&!pullCancel.load()&&enabled.load();
- if(complete){auto& c=cached[chosen];old=c.data;c.data=stage;stage=nullptr;c.at=millis();c.info.bridge=h.bridge;c.info.session=h.session;c.info.owner=slot.owner;c.info.survey=slot.survey;c.info.count=slot.records;c.info.ageMs=lastAge;c.info.truncated=slot.truncated;c.info.valid=true;}
- portEXIT_CRITICAL(&reportMux);
- free(stage);free(old);
- if(complete)Serial.printf("[ARRAY RECORD] COMPLETE role=%u records=%u truncated=%u elapsed_ms=%lu free=%u\n",role,slot.records,slot.truncated,(unsigned long)(millis()-start),(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
- else if(!pullCancel.load())Serial.printf("[ARRAY RECORD] INCOMPLETE role=%u received=%u/%u; retained previous snapshot\n",role,offset,slot.records);
- return complete;
-}
-static void pullRecords(NimBLERemoteService* svc,const GridHostRequest& h,const GridHostReply& status,uint32_t authAt){
- if(status.guard||pullCancel.load())return;
- auto* req=svc->getCharacteristic(GRID_RECORD_REQUEST);
- auto* rep=svc->getCharacteristic(GRID_RECORD_REPLY);
- if(!req||!rep||!req->canWrite()||!rep->canRead()){Serial.println("[ARRAY RECORD] bridge upgrade required");return;}
- unsigned attempted=0,completed=0;
- uint8_t tried=0;
- // Missing and oldest cached roles first; rotate equal-priority ties.
- // Each changed role gets at most one attempt per authenticated connection.
- while(attempted<3&&!pullCancel.load()&&(uint32_t)(millis()-authAt)<5000){
-   unsigned chosen=3;uint32_t oldest=0;bool missing=false;
-   const uint32_t now=millis();
-   portENTER_CRITICAL(&reportMux);
-   for(unsigned n=0;n<3;++n){
-     const unsigned i=(nextRole+n)%3;const auto& slot=status.slots[i];const auto& cache=cached[i];
-     if((tried&(1U<<i))||!slot.complete)continue;
-     const bool absent=!cache.info.valid||cache.info.owner!=slot.owner;
-     if(!absent&&cache.info.survey==slot.survey)continue;
-     const uint32_t age=absent?0:cache.info.ageMs+uint32_t(now-cache.at);
-     if(chosen==3||(absent&&!missing)||(absent==missing&&age>oldest)){
-       chosen=i;oldest=age;missing=absent;
-     }
-   }
-   portEXIT_CRITICAL(&reportMux);
-   if(chosen==3)break;
-   tried|=1U<<chosen;nextRole=(chosen+1)%3;++attempted;
-   Serial.printf("[ARRAY RECORD] BEGIN role=%u priority=%s cache_age_ms=%lu free=%u largest=%u\n",
-     (unsigned)(chosen+1),missing?"MISSING":"OLDEST",(unsigned long)oldest,
-     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
-     (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
-   if(pullRole(req,rep,h,status,chosen,authAt))++completed;
+  offset+=page.count;
  }
- Serial.printf("[ARRAY RECORD] BATCH attempted=%u completed=%u elapsed_ms=%lu next_role=%u\n",
-   attempted,completed,(unsigned long)(millis()-authAt),(unsigned)(nextRole+1));
+ GridIngest::Result res=GridIngest::Idle;
+ portENTER_CRITICAL(&reportMux);
+ if(cache)res=cache->finish();   // incomplete -> aborted, previous snapshot kept
+ portEXIT_CRITICAL(&reportMux);
+ const bool done=ok&&res==GridIngest::Committed;
+ if(done)Serial.printf("[ARRAY RECORD] COMPLETE worker=%016llX role=%s gen=%lu records=%u truncated=%u elapsed_ms=%lu free=%u\n",
+  (unsigned long long)slot.worker,roleName(slot.role),(unsigned long)slot.generation,slot.records,(slot.flags&SlotTruncated)?1:0,(unsigned long)(millis()-start),(unsigned)freeHeap());
+ else if(!pullCancel.load())Serial.printf("[ARRAY RECORD] INCOMPLETE worker=%016llX received=%u/%u result=%u; retained previous snapshot\n",
+  (unsigned long long)slot.worker,offset,slot.records,(unsigned)res);
+ return done;
+}
+// Missing roles first, then workers with no snapshot, then the oldest
+// (GridIngest::Cache::plan); at most one attempt per worker per connection.
+static void pullRecords(NimBLERemoteService* svc,const HostRequest& h,const HostReply& r,uint32_t sentAt){
+ if(r.guard||pullCancel.load())return;
+ auto* req=svc->getCharacteristic(RECORD_REQUEST);
+ auto* rep=svc->getCharacteristic(RECORD_REPLY);
+ if(!req||!rep||!req->canWrite()||!rep->canRead()){Serial.println("[ARRAY RECORD] record service unavailable");return;}
+ uint8_t tried=0;unsigned attempted=0,completed=0;
+ while(!pullCancel.load()&&enabled.load()&&(uint32_t)(millis()-sentAt)<APP_AUTH_MS){
+  int i=-1;bool begun=false;
+  portENTER_CRITICAL(&reportMux);
+  if(cache){
+   i=cache->plan(r,controller.window,sentAt,millis(),tried);
+   if(i>=0)begun=cache->begin(r,unsigned(i),controller.window,sentAt);
+  }
+  portEXIT_CRITICAL(&reportMux);
+  if(i<0)break;
+  tried|=uint8_t(1u<<i);++attempted;
+  if(!begun)continue;
+  Serial.printf("[ARRAY RECORD] BEGIN worker=%016llX role=%s records=%u free=%u largest=%u\n",
+   (unsigned long long)r.workers[i].worker,roleName(r.workers[i].role),r.workers[i].records,(unsigned)freeHeap(),(unsigned)largestBlock());
+  if(pullWorker(req,rep,h,r,unsigned(i),sentAt))++completed;
+ }
+ Serial.printf("[ARRAY RECORD] BATCH attempted=%u completed=%u elapsed_ms=%lu\n",attempted,completed,(unsigned long)(millis()-sentAt));
 }
 static void hostTask(void*){
  const HostTarget t=hostTarget;
- bool ok=false;GridHostReply r;uint32_t replyAt=0;
+ bool ok=false;HostReply r;HostRequest q;uint32_t sentAt=0,replyAt=0;
  NimBLEClient* client=NimBLEDevice::createClient();
  do{
   if(!client||pullCancel.load())break;
   client->setConnectTimeout(3000);
   if(!client->connect(NimBLEAddress(t.address),true,false,true))break;
-  auto* svc=client->getService(GRID_HOST_SERVICE);if(!svc)break;
-  auto* cc=svc->getCharacteristic(GRID_HOST_CHALLENGE);
-  auto* rq=svc->getCharacteristic(GRID_HOST_REQUEST);
-  auto* rp=svc->getCharacteristic(GRID_HOST_REPLY);
+  auto* svc=client->getService(SERVICE);if(!svc)break;
+  auto* cc=svc->getCharacteristic(CHALLENGE);
+  auto* rq=svc->getCharacteristic(HOST_REQUEST);
+  auto* rp=svc->getCharacteristic(HOST_REPLY);
   if(!cc||!rq||!rp||!cc->canRead()||!rq->canWrite()||!rp->canRead()||pullCancel.load())break;
-  GridHostChallenge c;const auto cv=cc->readValue();if(cv.size()!=sizeof(c))break;
+  struct __attribute__((packed)) {uint64_t session=0,challenge=0;} c;
+  static_assert(sizeof(c)==16,"challenge layout (unchanged from v1)");
+  const auto cv=cc->readValue();if(cv.size()!=sizeof(c))break;
   memcpy(&c,cv.data(),sizeof(c));if(!c.session||!c.challenge)break;
-  GridHostRequest q;q.bridge=t.bridge;q.controller=ESP.getEfuseMac();q.session=c.session;q.challenge=c.challenge;
-  q.nonce=((uint64_t)esp_random()<<32)|esp_random();if(!q.nonce)q.nonce=1;
-  if(!gridHostSign(q,FG_DUAL_KEY_READY)||!rq->writeValue(reinterpret_cast<const uint8_t*>(&q),sizeof(q),true))break;
-  const auto rv=rp->readValue();if(rv.size()!=sizeof(r))break;memcpy(&r,rv.data(),sizeof(r));
-  replyAt=millis();ok=gridHostReplyValid(r,q,FG_DUAL_KEY_READY);
-  if(ok&&!pullCancel.load()&&enabled.load()){acceptSession(r);pullRecords(svc,q,r,replyAt);}
+  q.bridge=t.bridge;q.controller=ESP.getEfuseMac();q.session=c.session;q.challenge=c.challenge;q.nonce=random64();
+  portENTER_CRITICAL(&reportMux);controller.request(q);portEXIT_CRITICAL(&reportMux);
+  if(!GridV2Mac::sign(q,FG_DUAL_KEY_READY))break;
+  sentAt=millis();   // before the bridge computes ageMs: receipt bound never later than truth
+  if(!rq->writeValue(reinterpret_cast<const uint8_t*>(&q),sizeof(q),true))break;
+  const auto rv=rp->readValue();   // 272 B: NimBLE completes the GATT long read
+  if(rv.size()!=sizeof(r))break;
+  memcpy(&r,rv.data(),sizeof(r));
+  replyAt=millis();ok=GridV2Mac::verify(r,FG_DUAL_KEY_READY)&&hostReplyValid(r,q);
+  if(ok&&!pullCancel.load()&&enabled.load()){
+   portENTER_CRITICAL(&reportMux);
+   controller.window.observe(r,sentAt,replyAt);
+   if(cache)cache->sync(r,controller.window,replyAt);
+   portEXIT_CRITICAL(&reportMux);
+   pullRecords(svc,q,r,sentAt);
+  }
  }while(false);
  if(client){if(client->isConnected())client->disconnect();NimBLEDevice::deleteClient(client);}
+ GridProfile::State state=GridProfile::Offline;
  portENTER_CRITICAL(&reportMux);
  ok=ok&&!pullCancel.load()&&enabled.load();
  if(ok){hostSnapshot=r;hostAt=replyAt;lastSeen.store(hostAt);packets.fetch_add(1);}
+ state=controller.window.state(millis());
  portEXIT_CRITICAL(&reportMux);
  if(ok){
-  Serial.printf("[ARRAY HOST] VERIFIED bridge=%016llX guard=%u\n",(unsigned long long)t.bridge,r.guard);
-  const char* names[]={"WIFI_2G","WIFI_5G","BLE_SCAN"};
-  for(unsigned i=0;i<3;++i){const auto& s=r.slots[i];
-   Serial.printf("[ARRAY HOST] role=%s owner=%016llX complete=%u records=%u age_ms=%lu truncated=%u\n",names[i],(unsigned long long)s.owner,s.complete,s.records,(unsigned long)s.ageMs,s.truncated);
+  Serial.printf("[ARRAY HOST] VERIFIED bridge=%016llX guard=%u want=%s%s have=%s%s epoch=%lu settled=%u workers=%u unmet=%u window=%s\n",
+   (unsigned long long)t.bridge,r.guard,profileName(q.profile),(q.flags&HostGridBle)?"":"(BLE OFF)",profileName(r.effectiveProfile),(r.flags&HostGridBle)?"":"(BLE OFF)",
+   (unsigned long)r.epoch,(r.flags&HostSettled)?1:0,r.workerCount,r.unmetMask,GridCydRecords::stateName(state));
+  for(unsigned i=0;i<r.workerCount&&i<MAX_WORKERS;++i){const auto& s=r.workers[i];
+   Serial.printf("[ARRAY HOST] worker=%016llX role=%s caps=%u gen=%lu acked=%u complete=%u records=%u age_ms=%lu survey_epoch=%lu truncated=%u\n",
+    (unsigned long long)s.worker,roleName(s.role),s.capabilities,(unsigned long)s.generation,(s.flags&SlotAcked)?1:0,(s.flags&SlotComplete)?1:0,
+    s.records,(unsigned long)s.ageMs,(unsigned long)s.surveyEpoch,(s.flags&SlotTruncated)?1:0);
   }
  }else if(!pullCancel.load())Serial.println("[ARRAY HOST] poll failed; retry scheduled");
+ // stop() defers freeing the cache to here while this task owns it.
+ if(!enabled.load())releaseCache();
  pullBusy.store(false);vTaskDelete(nullptr);
+}
+// Newest cached snapshot of a role (compatibility view; caller holds reportMux).
+static int newestOfRole(uint8_t role,uint32_t now){
+ if(!cache)return -1;
+ int best=-1;uint32_t bestAge=0;
+ for(unsigned i=0;i<GridIngest::CydCache::Buffers-1;++i){
+  const auto* m=cache->meta(i);if(!m||m->role!=role)continue;
+  const uint32_t a=GridIngest::age(*m,now);
+  if(a>GridIngest::RETAIN_MS)continue;
+  if(best<0||a<bestAge){best=int(i);bestAge=a;}
+ }
+ return best;
 }
 NimBLEScan* scanner=nullptr;
 RTC_NOINIT_ATTR uint32_t initGuard;
@@ -176,9 +210,9 @@ class Receiver:public NimBLEScanCallbacks {
   }
   if(!c5On.load()||!d->haveManufacturerData())return;
   const auto data=d->getManufacturerData();
-  if(data.size()!=sizeof(GridHostAdvert))return;
-  GridHostAdvert a;memcpy(&a,data.data(),sizeof(a));
-  if(!gridHostAdvertValid(a,FG_DUAL_KEY_READY))return;
+  if(data.size()!=sizeof(Advert))return;
+  Advert a;memcpy(&a,data.data(),sizeof(a));
+  if(!advertValid(a)||!GridV2Mac::verify(a,FG_DUAL_KEY_READY))return;
   const uint32_t now=millis();
   portENTER_CRITICAL(&reportMux);
   if(!hostSeen||hostPeer.bridge==a.id||now-hostSeen>35000){
@@ -190,7 +224,7 @@ class Receiver:public NimBLEScanCallbacks {
 } receiver;
 uint32_t nextScan=0;
 bool attempted=false;
-bool autoOn=true,lastAllowed=false;
+bool lastAllowed=false;
 uint32_t nextAttempt=0;
 enum class ReceiverIssue:uint8_t { None, LowHeap, Quarantine, InitFailed, NoScanner, ScanFailed };
 ReceiverIssue receiverIssue=ReceiverIssue::None;
@@ -199,19 +233,49 @@ bool maintainSeen=false;
 namespace FGArrayRecords {
 Snapshot status(uint8_t role){
  Snapshot s;if(role<1||role>3)return s;
+ const uint32_t now=millis();
  portENTER_CRITICAL(&reportMux);
- const auto& c=cached[role-1];s=c.info;s.ageMs+=(uint32_t)(millis()-c.at);
- s.valid=s.valid&&enabled.load()&&c5On.load()&&s.ageMs<=60000&&s.bridge==currentBridge&&s.session==currentSession;
- if(!s.valid)s.count=0;
+ const int i=enabled.load()&&c5On.load()?newestOfRole(role,now):-1;
+ if(i>=0){const auto* m=cache->meta(unsigned(i));
+  s.bridge=m->bridge;s.session=m->session;s.owner=m->worker;s.survey=m->survey;s.ageMs=GridIngest::age(*m,now);
+  s.count=m->records;s.truncated=m->truncated;s.valid=true;}
  portEXIT_CRITICAL(&reportMux);return s;
 }
 bool record(uint8_t role,const Snapshot& expected,uint16_t index,uint8_t (&out)[RecordBytes]){
  if(role<1||role>3||!expected.valid)return false;
+ const uint32_t now=millis();bool ok=false;
  portENTER_CRITICAL(&reportMux);
- const auto& c=cached[role-1];const auto& s=c.info;
- const bool ok=s.valid&&enabled.load()&&c5On.load()&&s.ageMs+(uint32_t)(millis()-c.at)<=60000&&s.bridge==currentBridge&&s.session==currentSession&&s.bridge==expected.bridge&&s.session==expected.session&&s.owner==expected.owner&&s.survey==expected.survey&&index<s.count&&c.data;
- if(ok)memcpy(out,c.data+index*RecordBytes,RecordBytes);
+ if(cache&&enabled.load()&&c5On.load())for(unsigned i=0;i<GridIngest::CydCache::Buffers-1&&!ok;++i){
+  const auto* m=cache->meta(i);
+  if(!m||m->role!=role||m->bridge!=expected.bridge||m->session!=expected.session||m->worker!=expected.owner||m->survey!=expected.survey)continue;
+  if(GridIngest::age(*m,now)>GridIngest::RETAIN_MS)break;
+  ok=cache->record(i,*m,index,out);break;
+ }
  portEXIT_CRITICAL(&reportMux);return ok;
+}
+unsigned entries(uint8_t roleMask,GridCydRecords::Snapshot* out,unsigned cap){
+ unsigned n=0;
+ portENTER_CRITICAL(&reportMux);
+ if(cache&&enabled.load()&&c5On.load())n=GridCydRecords::entries(*cache,millis(),roleMask,out,cap);
+ portEXIT_CRITICAL(&reportMux);return n;
+}
+bool entryRecord(const GridCydRecords::Snapshot& s,uint16_t index,uint8_t (&out)[RecordBytes]){
+ bool ok=false;
+ portENTER_CRITICAL(&reportMux);
+ if(cache&&enabled.load()&&c5On.load())ok=GridCydRecords::record(*cache,s,index,out);
+ portEXIT_CRITICAL(&reportMux);return ok;
+}
+GridIngest::RoleStatus coverage(uint8_t role){
+ GridIngest::RoleStatus s;if(role<1||role>3)return s;
+ portENTER_CRITICAL(&reportMux);
+ if(cache&&enabled.load()&&c5On.load())s=cache->role(GridScheduler::Role(role),controller.window,millis());
+ portEXIT_CRITICAL(&reportMux);return s;
+}
+GridProfile::State window(){
+ GridProfile::State s=GridProfile::Offline;
+ portENTER_CRITICAL(&reportMux);
+ if(enabled.load()&&c5On.load()&&controllerOn)s=controller.window.state(millis());
+ portEXIT_CRITICAL(&reportMux);return s;
 }
 }
 namespace FGDualCore {
@@ -221,11 +285,22 @@ GhostStatus ghostStatus(){
  portENTER_CRITICAL(&ghostMux);GhostStatus s=ghost;portEXIT_CRITICAL(&ghostMux);
  s.listening=ghostOn.load()&&enabled.load()&&!pullBusy.load()&&scanner&&scanner->isScanning();return s;
 }
+void setSelection(bool runActive,bool gridBle,uint8_t windowPage){
+ GridProfile::Inputs in;in.runActive=runActive;in.gridBle=gridBle;in.program=GridProfile::programForWindow(windowPage);
+ const auto next=GridProfile::select(in);
+ if(next==GridProfile::select(inputs))return;
+ inputs=in;bool changed=false;
+ const uint32_t now=millis();
+ portENTER_CRITICAL(&reportMux);
+ if(controllerOn){changed=controller.update(in,now);if(changed&&cache)cache->retire(controller.window,now);}
+ portEXIT_CRITICAL(&reportMux);
+ Serial.printf("[ARRAY] SELECT profile=%s%s%s\n",profileName(next.profile),next.profile==GridScheduler::GridRun&&!next.gridBle?"(BLE OFF)":"",changed?" / window reopened":"");
+}
 void begin(){
  Preferences p;
  if(p.begin("fg-dual",true)){autoOn=p.getBool("auto",true);p.end();}
  c5On.store(autoOn);
- Serial.printf("[DUAL] auto monitor=%s / BRIDGE ONLY P4B\n",autoOn?"ON":"OFF");
+ Serial.printf("[DUAL] auto monitor=%s / ARRAY HOST v2 P5.2F\n",autoOn?"ON":"OFF");
 }
 bool autoEnabled(){return autoOn;}
 bool setAutoEnabled(bool on){
@@ -239,6 +314,8 @@ bool setAutoEnabled(bool on){
 }
 void maintain(bool allowed){
  maintainSeen=true;
+ // A stop() that raced the host task's exit leaves the cache to free here.
+ if(!enabled.load()&&!pullBusy.load()&&cache)releaseCache();
  if(!allowed||(!autoOn&&!ghostOn.load())){if(enabled.load())stop();lastAllowed=false;return;}
  const uint32_t now=millis();
  if(!lastAllowed){nextAttempt=now;lastAllowed=true;}
@@ -250,43 +327,52 @@ void start(){
  if(!ready){
   if(esp_reset_reason()==ESP_RST_POWERON&&!attempted)initGuard=0;
   if(initGuard==0x44434f52){receiverIssue=ReceiverIssue::Quarantine;Serial.println("[DUAL] BLE init quarantined; power cycle required");return;}
-  if(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<64*1024 ||
-     heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<24*1024){
-    receiverIssue=ReceiverIssue::LowHeap;Serial.printf("[DUAL] insufficient internal heap free=%u largest=%u\n",(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));return;
+  if(freeHeap()<64*1024||largestBlock()<24*1024){
+    receiverIssue=ReceiverIssue::LowHeap;Serial.printf("[DUAL] insufficient internal heap free=%u largest=%u\n",(unsigned)freeHeap(),(unsigned)largestBlock());return;
   }
   initGuard=0x44434f52;attempted=true;
-  Serial.printf("[DUAL] controller=%d internal=%u largest=%u IDF=%s\n",(int)esp_bt_controller_get_status(),(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),esp_get_idf_version());Serial.flush();
+  Serial.printf("[DUAL] controller=%d internal=%u largest=%u IDF=%s\n",(int)esp_bt_controller_get_status(),(unsigned)freeHeap(),(unsigned)largestBlock(),esp_get_idf_version());Serial.flush();
   if(!NimBLEDevice::init("")){receiverIssue=ReceiverIssue::InitFailed;Serial.println("[DUAL] NimBLE init failed; restart required");return;}
   NimBLEDevice::setMTU(247);scanner=NimBLEDevice::getScan();
   if(!scanner){receiverIssue=ReceiverIssue::NoScanner;initGuard=0;Serial.println("[DUAL] BLE scanner unavailable");return;}
   scanner->setScanCallbacks(&receiver,true);scanner->setActiveScan(false);
   scanner->setInterval(160);scanner->setWindow(64);scanner->setDuplicateFilter(false);scanner->setMaxResults(0);
   ready=true;initGuard=0;
-  Serial.printf("[DUAL] after BLE init free=%u largest=%u\n",(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
+  Serial.printf("[DUAL] after BLE init free=%u largest=%u\n",(unsigned)freeHeap(),(unsigned)largestBlock());
  }
  if(pullBusy.load())return;
- packets.store(0);lastSeen.store(0);nextScan=0;nextHostPull=0;
- portENTER_CRITICAL(&reportMux);hostSeen=hostAt=0;hostPeer=HostTarget{};hostSnapshot=GridHostReply{};portEXIT_CRITICAL(&reportMux);
+ ensureCache();
+ packets.store(0);lastSeen.store(0);nextScan=0;
+ const uint32_t now=millis();
+ portENTER_CRITICAL(&reportMux);
+ hostSeen=hostAt=0;hostPeer=HostTarget{};hostSnapshot=HostReply{};
+ controller.begin(inputs,now);controllerOn=true;
+ if(cache)cache->clear();
+ portEXIT_CRITICAL(&reportMux);
  receiverIssue=ReceiverIssue::None;enabled.store(true);
  Serial.println("[DUAL] heartbeat monitor enabled");
 }
 void stop(){
  enabled.store(false);pullCancel.store(true);
- portENTER_CRITICAL(&reportMux);for(auto& item:cached)item.info.valid=false;portEXIT_CRITICAL(&reportMux);
+ portENTER_CRITICAL(&reportMux);
+ if(cache)cache->clear();
+ controllerOn=false;hostAt=0;hostSnapshot=HostReply{};
+ portEXIT_CRITICAL(&reportMux);
  if(scanner&&!pullBusy.load()&&scanner->isScanning())scanner->stop();
- portENTER_CRITICAL(&reportMux);hostAt=0;hostSnapshot=GridHostReply{};portEXIT_CRITICAL(&reportMux);
+ if(!pullBusy.load())releaseCache();   // else the host task frees it on exit
  Serial.println("[DUAL] heartbeat monitor stopped");
 }
 void tick(){
  if(!enabled.load()||!scanner||pullBusy.load())return;
  const uint32_t now=millis();
- HostTarget ht{};bool hostEligible=false;
+ HostTarget ht{};bool hostEligible=false,pollDue=false;
  portENTER_CRITICAL(&reportMux);
  if(autoOn&&FG_DUAL_KEY_READY&&hostSeen&&(uint32_t)(now-hostSeen)<20000){ht=hostPeer;hostEligible=true;}
+ if(hostEligible&&controllerOn&&controller.poller.ready(now)){pollDue=true;controller.poller.sent(now,esp_random()%2001);}
  portEXIT_CRITICAL(&reportMux);
- if(hostEligible&&(int32_t)(now-nextHostPull)>=0){
-   nextHostPull=now+10000+esp_random()%2000;
-   if(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)>=24*1024&&heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)>=10*1024){
+ if(pollDue){
+   ensureCache();
+   if(freeHeap()>=24*1024&&largestBlock()>=10*1024){
      if(scanner->isScanning())scanner->stop();
      if(!scanner->isScanning()){
        hostTarget=ht;pullCancel.store(false);pullBusy.store(true);
@@ -302,16 +388,21 @@ bool transferBusy(){return pullBusy.load();}
 ArrayStatus arrayStatus(){
  ArrayStatus a; a.busy=pullBusy.load();
  portENTER_CRITICAL(&reportMux);
- const uint32_t age=millis()-hostAt;
+ const uint32_t now=millis(),age=now-hostAt;
  if(c5On.load()&&enabled.load()&&hostAt&&age<35000){
-   a.verified=true;a.bridge=hostSnapshot.bridge;a.guard=hostSnapshot.guard;a.ageMs=age;
-   for(unsigned i=0;i<3;++i){
-     const auto& s=hostSnapshot.slots[i];auto& d=a.slots[i];d.owner=s.owner;
-     if(d.owner)++a.assigned;
-     if(s.complete){d.ageMs=s.ageMs+age;d.complete=d.ageMs<=60000;}
-     if(d.complete){d.records=s.records;d.truncated=s.truncated;}
+   const auto& r=hostSnapshot;
+   a.verified=true;a.bridge=r.bridge;a.guard=r.guard;a.ageMs=age;a.settled=(r.flags&HostSettled)!=0;
+   a.workers=r.workerCount;a.desired=r.desiredProfile;a.effective=r.effectiveProfile;a.unmet=r.unmetMask;a.epoch=r.epoch;
+   // Workers are sorted by id: the first of each role fills its slot.
+   for(unsigned i=0;i<r.workerCount&&i<MAX_WORKERS;++i){
+     const auto& s=r.workers[i];if(s.role<1||s.role>3)continue;
+     auto& d=a.slots[s.role-1];if(d.owner)continue;
+     d.owner=s.worker;++a.assigned;
+     if(s.flags&SlotComplete){d.ageMs=s.ageMs+age;d.complete=d.ageMs<=RETAIN_MS;}
+     if(d.complete){d.records=s.records;d.truncated=(s.flags&SlotTruncated)!=0;}
    }
  }
+ if(controllerOn)a.window=controller.window.state(now);
  portEXIT_CRITICAL(&reportMux);return a;
 }
 // Compatibility API for existing UI/logging callers. No remote record import until P4C.

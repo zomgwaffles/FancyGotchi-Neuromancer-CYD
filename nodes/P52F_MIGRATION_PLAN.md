@@ -93,7 +93,10 @@ Result: as below. Capabilities from `SOC_WIFI_SUPPORT_5G` / `SOC_BLE_SUPPORTED`;
 - **Upload.** v2 upload/ack (`ackValid`). A `next=0` restart rewinds. Keep the existing budget/page loop: ≤4 pages per connection, resume on the next renewal.
 - **Scan code.** Wi-Fi band split and the BLE record build are unchanged.
 
-### F4 CYD transport (`src/fg_dualcore.cpp` + selection input)
+### F4 CYD transport (`src/fg_dualcore.cpp` + selection input) — DONE (build only) 2026-12-03
+
+Result: as below. GRID RUN has no BLE option in the UI, so `setSelection` passes `gridBle=true`. Per-role `FGArrayRecords::status/record` and `arrayStatus()` kept as compatibility reads over the new cache until F5; per-entry `entries/entryRecord/coverage/window` added. v1-only `grid_host_status.h` / `grid_host_records.h` removed. CYD build: RAM 102,904 B, flash 2,111,521 B (F1 baseline 102,864 / 2,096,777). Not flashed.
+
 
 - **Advert:** v2.
 - **Host poll:**
@@ -103,7 +106,7 @@ Result: as below. Capabilities from `SOC_WIFI_SUPPORT_5G` / `SOC_BLE_SUPPORTED`;
 - **Pull loop.** `Cache::plan` → `begin` → `RecordRequest` v2 pages → `page` → `finish`, with at most one attempt per worker per connection. Keep the 5 s app deadline inside the bridge's 6 s host auth, and the existing per-pull 4 s cap.
 - **Poll timing.** `Controller::poller` replaces the fixed 10–12 s timer: 500 ms after a selection change, 2 s minimum gap.
 - **Selection input.** New `FGDualCore::setSelection(runActive, gridBle, windowPage)`, called from the `main.cpp` loop. It maps the page through `GridProfile::programForWindow`.
-  - Open item for F4: confirm where GRID RUN's BLE option lives in `main.cpp`.
+  - Open item resolved in F4: there is no GRID RUN BLE option; `gridBle` is always true.
 - **Locking.** The existing `reportMux` (short critical sections) guards every `Cache` call. `page()` copies at most 3 × 52 B. Readers copy one record at a time.
 - **Memory.** See decision D2.
 - **Unchanged:** local CYD 2.4 GHz scanning stays a separate source; the GHOST local advert counters stay as they are; `stop()` invalidates the cache.

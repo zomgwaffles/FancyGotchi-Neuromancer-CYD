@@ -2810,6 +2810,9 @@ void loop() {
   if(runDecisionUI(action)){delay(20);return;}
   if(presentGpsWarning()){paintedTool=255;delay(20);return;}
   if(touchCalibrationUI(action)){delay(20);return;}
+  // Desired array profile: an active run, else the open launcher program.
+  // GRID RUN has no BLE option in the UI; it always asks for BLE coverage.
+  FGDualCore::setSelection(FGWardrive::status().logging,true,windowPage(toolPage));
   FGDualCore::maintain(!FGCore::offline() && !FGWeb::active());
   if(!FGIntrusion::active() && standaloneUI(action)){delay(20);return;}
   pollFaultAlerts(!FGPlugins::inSettings() && !FGKeyboard::active()
