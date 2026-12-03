@@ -79,7 +79,10 @@ Result: as below, plus shared `include/grid_records.h` and `include/grid_v2_mac.
   - `SURVEY COMPLETE` with worker/gen/epoch.
 - **Advert.** `version=2, kind=21`. Boot banner `GRID-BRIDGE v2 P5.2F`.
 
-### F3 Node (`grid_node.ino`)
+### F3 Node (`grid_node.ino`) — DONE (compile only) 2026-12-03
+
+Result: as below. Capabilities from `SOC_WIFI_SUPPORT_5G` / `SOC_BLE_SUPPORTED`; records checked with the shared `GridRecords::valid` before they are kept; v1-only headers removed from the node folder. Compile only with the IDE's stored options (`esp32:esp32:XIAO_ESP32C5`, 8M, `default_8MB`, PSRAM disabled, EraseFlash=none): flash 1,386,335 B, globals 60,772 B (v1 baseline 1,384,811 / 60,748). Not flashed.
+
 
 - **Bridge discovery.** Accept only the v2 advert. Keep the ambiguity rule and bridge pinning.
 - **JobRequest v2:**
