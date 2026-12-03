@@ -58,7 +58,7 @@ static void validators(){
  x=r;x.status=GridV2::Standby;assert(!GridV2::jobReplyValid(x,q));
  x=r;x.status=GridV2::Guard;x.role=Standby;x.generation=0;x.leaseMs=0;assert(GridV2::jobReplyValid(x,q));
  x.epoch=0;assert(GridV2::jobReplyValid(x,q));x.status=9;assert(!GridV2::jobReplyValid(x,q));
- JobRequest bleOnly=q;bleOnly.capabilities=bit(Ble);assert(!GridV2::jobReplyValid(r,bleOnly)); // role outside capabilities
+ JobRequest bleOnly=q;bleOnly.capabilities=roleBit(Ble);assert(!GridV2::jobReplyValid(r,bleOnly)); // role outside capabilities
  x=r;x.magic=0xc2;x.version=1;assert(!GridV2::jobReplyValid(x,q));
  // Upload / ack.
  GridV2::SurveyUpload u;u.role=Wifi2G;u.node=1;u.session=SESSION;u.jobNonce=5;u.survey=77;u.nonce=8;u.generation=3;u.epoch=1;u.total=4;u.offset=3;u.count=1;
@@ -80,7 +80,7 @@ static void validators(){
  hb=h;hb.magic=0xe1;hb.version=1;assert(!GridV2::hostRequestValid(hb,BRIDGE,SESSION,4));
  GridV2::HostReply s;s.bridge=BRIDGE;s.controller=CYD;s.session=SESSION;s.challenge=4;s.nonce=2;s.epoch=1;s.workerCount=2;
  s.workers[0].worker=1;s.workers[0].generation=1;s.workers[0].role=Wifi2G;s.workers[0].capabilities=All;
- s.workers[1].worker=2;s.workers[1].generation=2;s.workers[1].role=Ble;s.workers[1].capabilities=bit(Ble);
+ s.workers[1].worker=2;s.workers[1].generation=2;s.workers[1].role=Ble;s.workers[1].capabilities=roleBit(Ble);
  s.workers[1].flags=GridV2::SlotComplete;s.workers[1].survey=9;s.workers[1].surveyEpoch=1;s.workers[1].records=3;
  assert(GridV2::hostReplyValid(s,h));
  GridV2::HostReply t=s;t.workers[1].worker=1;assert(!GridV2::hostReplyValid(t,h));               // duplicate id
@@ -175,7 +175,7 @@ static void lifecycle(){
  const uint32_t lastSeen=t;
  for(int k=0;k<5;++k){t+=3000;s.renew(otherId,All,*other,t);s.renew(bleN_id,All,*bleN,t);s.hostPoll(GridRun,true,t);}
  assert(due(t,lastSeen+LEASE_MS)&&s.bridge.count()==2);
- assert(bleN->role==lostRole&&s.bridge.unmet()==bit(Ble));
+ assert(bleN->role==lostRole&&s.bridge.unmet()==roleBit(Ble));
  assert(wifiLost->expire(t)&&wifiLost->role==Standby&&wifiLost->generation==0);
  // Rejoin: fresh registration, takes BLE, survivors untouched.
  const Role otherRole=other->role;
@@ -239,14 +239,14 @@ static void capacityAndCapabilities(){
  c.hostPoll(GridRun,true,t);c.renew(41,All,a,t);c.renew(42,All,b,t);c.renew(43,All,d,t);
  Node* wifi=a.role==Wifi2G?&a:b.role==Wifi2G?&b:&d;const uint64_t wid=wifi==&a?41:wifi==&b?42:43;
  const uint32_t g=wifi->generation;
- assert(c.renew(wid,bit(Ble),*wifi,t+3000));
+ assert(c.renew(wid,roleBit(Ble),*wifi,t+3000));
  assert(wifi->role==Ble&&wifi->generation!=g&&!c.bridge.uploadAllowed(wid,Wifi2G,g,t+3000));
- assert(c.bridge.unmet()==0||c.bridge.unmet()==bit(Ble)); // the displaced BLE worker covers Wi-Fi first
+ assert(c.bridge.unmet()==0||c.bridge.unmet()==roleBit(Ble)); // the displaced BLE worker covers Wi-Fi first
  assert(roleCount(c.bridge,Wifi2G)==1&&roleCount(c.bridge,Wifi5G)==1);
  // Single-capability hardware still gets its only job.
  Sim o;o.bridge.begin(0);t=GUARD_MS;Node only;o.hostPoll(RFIntel,true,t);
- o.renew(51,bit(Ble),only,t,&r);assert(r.status==GridV2::Standby&&only.role==Standby&&r.generation);
- o.hostPoll(GhostSignal,true,t);o.renew(51,bit(Ble),only,t+1,&r);assert(only.role==Ble);
+ o.renew(51,roleBit(Ble),only,t,&r);assert(r.status==GridV2::Standby&&only.role==Standby&&r.generation);
+ o.hostPoll(GhostSignal,true,t);o.renew(51,roleBit(Ble),only,t+1,&r);assert(only.role==Ble);
 }
 
 // Bridge reboot: new session, guard, every old assignment discarded.

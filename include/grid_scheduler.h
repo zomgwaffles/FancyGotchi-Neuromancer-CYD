@@ -7,7 +7,7 @@ namespace GridScheduler {
 enum Role : uint8_t { Standby=0, Wifi2G=1, Wifi5G=2, Ble=3 };
 enum Profile : uint8_t { Idle=0, GridRun=1, RFIntel=2, NetIntel=3, GhostSignal=4 };
 constexpr unsigned MaxNodes=6;
-constexpr uint8_t bit(Role r){return r==Standby?0:uint8_t(1u<<(unsigned(r)-1));}
+constexpr uint8_t roleBit(Role r){return r==Standby?0:uint8_t(1u<<(unsigned(r)-1));}
 constexpr uint8_t All=7;
 // primary: role bits whose minima are filled before any other minimum when
 // workers are short (e.g. GRID RUN keeps Wi-Fi coverage ahead of BLE).
@@ -22,7 +22,7 @@ struct Demand {
 // evenly (six workers: 3/3/0).
 inline Demand demand(Profile profile,bool gridBle=true){
  switch(profile){
- case GridRun:return Demand{{1,1,uint8_t(gridBle?1:0)},{5,6,uint8_t(gridBle?3:0)},uint8_t(bit(Wifi2G)|bit(Wifi5G))};
+ case GridRun:return Demand{{1,1,uint8_t(gridBle?1:0)},{5,6,uint8_t(gridBle?3:0)},uint8_t(roleBit(Wifi2G)|roleBit(Wifi5G))};
  case RFIntel:case NetIntel:return Demand{{1,1,0},{5,6,0},0};
  case GhostSignal:return Demand{{0,0,1},{0,0,1},0};
  default:return Demand{{1,1,1},{1,1,1},0};
@@ -66,7 +66,7 @@ inline Plan allocate(const Worker* workers,size_t n,const Demand& d){
    const size_t i=order[k];const Role r=Role((code>>(2*k))&3u);p.roles[i]=r;
    if(r!=Standby){
     const unsigned j=unsigned(r)-1;
-    if(!(workers[i].capabilities&bit(r))||!d.weight[j]){allowed=false;break;}
+    if(!(workers[i].capabilities&roleBit(r))||!d.weight[j]){allowed=false;break;}
     ++p.counts[j];++s.used;
    }
    if(r==workers[i].current)++s.retained;

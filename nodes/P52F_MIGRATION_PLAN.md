@@ -59,7 +59,10 @@ Result: `tools/sync_node_headers.py` and `include/grid_cyd_records.h` (`GridCydR
   - `FGArrayCount::same()` compares worker + generation + survey (+ bridge/session).
 - **Host fixture `tools/fg_array_records_test.cpp`.** Drives the facade logic over `GridIngest::Cache`: entries, identity failure after replacement, coverage mapping, and cursor behaviour with 1–3 sources per role.
 
-### F2 Bridge (`grid_bridge.ino`)
+### F2 Bridge (`grid_bridge.ino`) — DONE (compile only) 2026-12-02
+
+Result: as below, plus shared `include/grid_records.h` and `include/grid_v2_mac.h`; `GridScheduler::bit` renamed `roleBit` (Arduino `bit()` macro). Compile only with the IDE's stored options (`esp32:esp32:esp32c5`, 4M, default partitions, PSRAM disabled, EraseFlash=none): flash 754,139 B, globals 87,620 B (v1 baseline 745,999 / 47,116). v1-only headers removed from the bridge folder. Not flashed.
+
 
 - **Registry and storage.** Replace `Registry` + `surveys[3]` with `GridLease::Bridge` + `GridSurvey::BridgeStore` (60,456 B static; record the free heap at boot).
 - **Locking.** Use one FreeRTOS mutex, not `portMUX`, around Bridge + Store. Today `portMUX` covers only the registry and leaves `surveys[]` unlocked. A spinlock held through record copies and `sync` is too long.

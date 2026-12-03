@@ -11,8 +11,8 @@ import filecmp, os, shutil, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COPIES = {
-    "nodes/grid_bridge": ["grid_scheduler.h", "grid_protocol_v2.h", "grid_lease.h", "grid_survey_store.h"],
-    "nodes/grid_node":   ["grid_scheduler.h", "grid_protocol_v2.h", "grid_lease.h"],
+    "nodes/grid_bridge": ["grid_scheduler.h", "grid_protocol_v2.h", "grid_lease.h", "grid_survey_store.h", "grid_records.h", "grid_v2_mac.h"],
+    "nodes/grid_node":   ["grid_scheduler.h", "grid_protocol_v2.h", "grid_lease.h", "grid_records.h", "grid_v2_mac.h"],
 }
 
 def main(argv):

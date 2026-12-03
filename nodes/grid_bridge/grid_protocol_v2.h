@@ -121,7 +121,7 @@ static_assert(sizeof(RecordReply)==245&&sizeof(RecordReply)<=246,"record page fi
 inline bool roleOk(uint8_t r){return r<=GridScheduler::Ble;}
 inline bool capsOk(uint8_t c){return c&&!(c&~GridScheduler::All);}
 inline bool profileOk(uint8_t p){return p<=GridScheduler::GhostSignal;}
-inline bool allowed(uint8_t caps,uint8_t role){return role==GridScheduler::Standby||(caps&GridScheduler::bit(Role(role)));}
+inline bool allowed(uint8_t caps,uint8_t role){return role==GridScheduler::Standby||(caps&GridScheduler::roleBit(Role(role)));}
 template<size_t N> inline bool zero(const uint8_t (&b)[N]){uint8_t x=0;for(auto v:b)x|=v;return !x;}
 
 inline bool advertValid(const Advert& a){return a.company==0xffff&&a.magic==0xd9&&a.version==VERSION&&a.kind==ADVERT_KIND&&!a.slot&&a.id&&a.seq;}

@@ -20,3 +20,6 @@ dualcore_key.local.h
 # Build-time generated headers (tools/layout-lab/generate_layout.py) and local build logs
 include/*_generated.h
 *-build.log
+
+# Arduino ESP32 core exports binaries into <sketch>/build/
+nodes/*/build/

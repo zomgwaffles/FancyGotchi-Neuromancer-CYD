@@ -8,7 +8,7 @@
 #include <cstring>
 using namespace GridProfile;
 using GridScheduler::Idle;using GridScheduler::GridRun;using GridScheduler::RFIntel;using GridScheduler::GhostSignal;
-using GridScheduler::Wifi2G;using GridScheduler::Wifi5G;using GridScheduler::Ble;using GridScheduler::bit;
+using GridScheduler::Wifi2G;using GridScheduler::Wifi5G;using GridScheduler::Ble;using GridScheduler::roleBit;
 using GridV2::HostReply;using GridV2::HostRequest;using GridV2::WorkerSlot;using GridV2::RecordRequest;using GridV2::RecordReply;
 using GridIngest::Coverage;using GridIngest::KeyUnion;using GridIngest::WIFI_ROLES;using GridIngest::BLE_ROLES;
 static const uint64_t BRIDGE=0xB0,SESSION=0x5E55,CYD=0xC0;
@@ -135,7 +135,7 @@ static void endToEnd(){
  assert(rb.coverage==GridIngest::Disabled&&!rb.assigned&&!rb.snapshots);
  KeyUnion<384,6> wu;assert(cache.unite(WIFI_ROLES,t,wu)==10&&wu.count==8&&!wu.overflow);  // exact BSSID union
  KeyUnion<128,7> bu;assert(cache.unite(BLE_ROLES,t,bu)==0&&!bu.count);
- KeyUnion<384,6> only5;cache.unite(bit(Wifi5G),t,only5);assert(only5.count==5);
+ KeyUnion<384,6> only5;cache.unite(roleBit(Wifi5G),t,only5);assert(only5.count==5);
  uint8_t top[GridV2::RECORD_BYTES];assert(cache.strongest(t,top)&&top[5]==12&&int8_t(top[39])==-30&&top[40]==44);
  // A new 5 GHz survey from worker a: the old snapshot stays readable until
  // the new one is complete, then identity-checked reads of the old one fail.
@@ -160,8 +160,8 @@ static void endToEnd(){
  // Aging: Fresh up to FRESH_MS after bridge receipt, then Stale, then retired.
  const uint32_t rx2=s.metaOf(s.ids[w2])->receivedAt;
  assert(cov(cache,Wifi2G,s.ctl.window,rx2+FRESH_MS)==GridIngest::Fresh&&cov(cache,Wifi2G,s.ctl.window,rx2+FRESH_MS+1)==GridIngest::Stale);
- KeyUnion<384,6> u2;assert(cache.unite(bit(Wifi2G),rx2+FRESH_MS,u2)==3&&cache.freshMask(rx2+FRESH_MS)&bit(Wifi2G));
- u2.clear();assert(cache.unite(bit(Wifi2G),rx2+FRESH_MS+1,u2)==0&&!u2.count&&!(cache.freshMask(rx2+FRESH_MS+1)&bit(Wifi2G)));
+ KeyUnion<384,6> u2;assert(cache.unite(roleBit(Wifi2G),rx2+FRESH_MS,u2)==3&&cache.freshMask(rx2+FRESH_MS)&roleBit(Wifi2G));
+ u2.clear();assert(cache.unite(roleBit(Wifi2G),rx2+FRESH_MS+1,u2)==0&&!u2.count&&!(cache.freshMask(rx2+FRESH_MS+1)&roleBit(Wifi2G)));
  cache.retire(s.ctl.window,rx2+GridV2::RETAIN_MS);assert(s.metaOf(s.ids[w2]));
  cache.retire(s.ctl.window,rx2+GridV2::RETAIN_MS+1);assert(!s.metaOf(s.ids[w2])&&cache.count()==2);
  assert(cov(cache,Wifi2G,s.ctl.window,rx2+GridV2::RETAIN_MS+1)==GridIngest::Missing);
@@ -263,7 +263,7 @@ static void edges(){
    Window w;w.open(sel(GridRun,false),t);GridIngest::Cache<3> c;
    assert(c.role(Ble,w,t).coverage==GridIngest::Disabled&&c.role(Wifi2G,w,t).coverage==GridIngest::Missing);
    Window u;u.open(sel(GridRun),t);const HostRequest qu=req(GridRun);HostReply ru=reply(qu,GridRun,true,7);
-   slot(ru,11,Wifi2G,7,0,211,1);slot(ru,12,Wifi5G,7,0,221,1);ru.unmetMask=bit(Ble);
+   slot(ru,11,Wifi2G,7,0,211,1);slot(ru,12,Wifi5G,7,0,221,1);ru.unmetMask=roleBit(Ble);
    assert(GridV2::hostReplyValid(ru,qu));u.observe(ru,t+10,t+10);c.sync(ru,u,t+10);
    assert(c.role(Ble,u,t+10).coverage==GridIngest::Unmet&&c.role(Wifi2G,u,t+10).coverage==GridIngest::Missing);
    assert(c.role(Wifi2G,u,t+10).assigned==1&&c.role(Ble,u,t+10).assigned==0);

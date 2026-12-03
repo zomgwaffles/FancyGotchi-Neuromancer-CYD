@@ -120,7 +120,7 @@ public:
  // survey epoch, role and receipt bound (CYD clock) recorded when it was pulled.
  bool admits(uint64_t surveySession,uint32_t surveyEpoch,uint8_t role,uint32_t receivedAt) const {
   if(!bound||surveySession!=session||surveyEpoch!=epoch)return false;
-  if(role<GridScheduler::Wifi2G||role>GridScheduler::Ble||!(required&GridScheduler::bit(Role(role))))return false;
+  if(role<GridScheduler::Wifi2G||role>GridScheduler::Ble||!(required&GridScheduler::roleBit(Role(role))))return false;
   return !before(receivedAt,openedAt);
  }
  State state(uint32_t now) const {

@@ -7,7 +7,7 @@
 #include <cstdio>
 using namespace GridProfile;
 using GridScheduler::Idle;using GridScheduler::GridRun;using GridScheduler::RFIntel;using GridScheduler::NetIntel;using GridScheduler::GhostSignal;
-using GridScheduler::Wifi2G;using GridScheduler::Wifi5G;using GridScheduler::Ble;using GridScheduler::bit;
+using GridScheduler::Wifi2G;using GridScheduler::Wifi5G;using GridScheduler::Ble;using GridScheduler::roleBit;
 using GridV2::HostReply;using GridV2::HostRequest;using GridV2::WorkerSlot;
 static const uint64_t BRIDGE=0xB0,SESSION=0x5E55,CYD=0xC0;
 
@@ -117,7 +117,7 @@ static void endToEnd(){
  assert(s.ctl.window.bridgeSettled()&&!s.ctl.window.unmetMask());
  assert(s.idx(Ble)<0&&s.idx(Wifi2G)>=0&&s.idx(Wifi5G)>=0);
  s.upload(unsigned(s.idx(Wifi2G)),8,t+3000);s.poll(t+3100);
- assert(s.ctl.window.state(t+3100)==Partial&&s.ctl.window.freshRoles(t+3100)==bit(Wifi2G));
+ assert(s.ctl.window.state(t+3100)==Partial&&s.ctl.window.freshRoles(t+3100)==roleBit(Wifi2G));
  s.upload(unsigned(s.idx(Wifi5G)),4,t+4000);s.poll(t+4100);
  assert(s.ctl.window.state(t+4100)==Live);
  // Subpage navigation (RF INTEL -> RECON -> SPECTRUM) keeps the same window and epoch.
@@ -179,7 +179,7 @@ static void edges(){
   Window x;x.open(sel(RFIntel),t+2000);HostRequest qx=req(RFIntel);
   HostReply rx=reply(qx,RFIntel,true,9);slot(rx,11,Wifi2G,9,40);slot(rx,12,Wifi5G,9,0);
   x.observe(rx,t+2030,t+2100);                                        // 2G bound t+1990 < open: rejected
-  assert(x.freshRoles(t+2100)==bit(Wifi5G)&&x.state(t+2100)==Partial);
+  assert(x.freshRoles(t+2100)==roleBit(Wifi5G)&&x.state(t+2100)==Partial);
   // RF INTEL 1/2/0: two 5 GHz collectors; the role stays fresh on the newer
   // survey even though the slot sorted last (worker 13) is older.
   Window two;two.open(sel(RFIntel),t+3000);
@@ -188,9 +188,9 @@ static void edges(){
   assert(two.state(t+25000+FRESH_MS)==Live&&two.state(t+25000+FRESH_MS+1)==Stale);
   // Unmet required role keeps the window Partial even with every staffed role fresh.
   Window u;u.open(sel(GridRun),t);HostRequest qu=req(GridRun);
-  HostReply ru=reply(qu,GridRun,true,7);slot(ru,11,Wifi2G,7,0);slot(ru,12,Wifi5G,7,0);ru.unmetMask=bit(Ble);
+  HostReply ru=reply(qu,GridRun,true,7);slot(ru,11,Wifi2G,7,0);slot(ru,12,Wifi5G,7,0);ru.unmetMask=roleBit(Ble);
   assert(GridV2::hostReplyValid(ru,qu));u.observe(ru,t+10,t+20);
-  assert(u.unmetMask()==bit(Ble)&&u.state(t+20)==Partial);
+  assert(u.unmetMask()==roleBit(Ble)&&u.state(t+20)==Partial);
   // Truncated survey keeps the window Partial.
   Window tr;tr.open(sel(GhostSignal),t);HostRequest qt=req(GhostSignal);
   HostReply rt=reply(qt,GhostSignal,true,3);slot(rt,11,Ble,3,0,true,true);slot(rt,12,Ble,3,0);
