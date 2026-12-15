@@ -1,3 +1,6 @@
+> **RETIRED — do not flash.** `dual_core_c5` is an earlier design kept for history only and does not work with
+> the current CYD firmware. Use the node array instead: [docs/NODE_ARRAY.md](../../docs/NODE_ARRAY.md).
+
 # DUAL CORE — current V0.26 setup (V0.25 C5 companion)
 Read [PROJECT_HANDOFF.md](../../PROJECT_HANDOFF.md) for the current project baseline.
 
