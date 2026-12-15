@@ -38,5 +38,11 @@ struct Summary {
  char strongestSSID[33]={};
  bool partial=false;
  uint8_t window=0; // GridProfile::State of the array window (0 offline)
+ // Per-channel view of the same union: unique APs and best RSSI (0 = none)
+ // on 2.4 GHz channels 1-14, unique 5 GHz APs and the busiest 5 GHz channel.
+ uint8_t channelAps[14]={};
+ int8_t channelBest[14]={};
+ uint16_t aps5=0;
+ uint8_t busy5=0,busy5Aps=0;
 };
 }

@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 using namespace GridLease;
 using GridV2::JobRequest;using GridV2::JobReply;
 static const uint64_t BRIDGE=0xB0,SESSION=0x5E55,CYD=0xC0;
@@ -53,7 +54,8 @@ static void validators(){
  assert(GridV2::jobReplyValid(r,q));
  JobReply x=r;x.nonce=6;assert(!GridV2::jobReplyValid(x,q));
  x=r;x.generation=0;assert(!GridV2::jobReplyValid(x,q));
- x=r;x.leaseMs=30000;assert(!GridV2::jobReplyValid(x,q));
+ x=r;x.leaseMs=15000;assert(!GridV2::jobReplyValid(x,q));   // a bridge on the old 15 s lease is refused
+ x=r;x.leaseMs=GridV2::NODE_LEASE_MS+1;assert(!GridV2::jobReplyValid(x,q));
  x=r;x.reserved[1]=1;assert(!GridV2::jobReplyValid(x,q));
  x=r;x.status=GridV2::Standby;assert(!GridV2::jobReplyValid(x,q));
  x=r;x.status=GridV2::Guard;x.role=Standby;x.generation=0;x.leaseMs=0;assert(GridV2::jobReplyValid(x,q));
@@ -173,7 +175,7 @@ static void lifecycle(){
  Node* other=nullptr;uint64_t otherId=0;
  for(uint64_t id=11;id<=13;++id){Node* p=id==11?&n1:id==12?&n2:&n3;if(p!=wifiLost&&p!=bleN){other=p;otherId=id;}}
  const uint32_t lastSeen=t;
- for(int k=0;k<5;++k){t+=3000;s.renew(otherId,All,*other,t);s.renew(bleN_id,All,*bleN,t);s.hostPoll(GridRun,true,t);}
+ for(unsigned k=0;k<LEASE_MS/3000;++k){t+=3000;s.renew(otherId,All,*other,t);s.renew(bleN_id,All,*bleN,t);s.hostPoll(GridRun,true,t);}
  assert(due(t,lastSeen+LEASE_MS)&&s.bridge.count()==2);
  assert(bleN->role==lostRole&&s.bridge.unmet()==roleBit(Ble));
  assert(wifiLost->expire(t)&&wifiLost->role==Standby&&wifiLost->generation==0);
@@ -272,7 +274,90 @@ static void nodeSnapshots(){
  r.status=GridV2::Guard;r.role=Standby;r.generation=0;r.leaseMs=0;assert(n.apply(r,7000)&&n.role==Standby);
 }
 
+// Pace rules, then a contention model calibrated on F7 hardware captures:
+// one bridge connection at a time, no advert while connected, 1.2 s discovery
+// scan that needs the advert up for its last 0.3 s, 0.6-0.9 s exchanges, scans
+// 1.8 / 4.2 / 3.0 s that block renewals, CYD poll every 10-12 s holding the
+// bridge 2.5 s (retry in 1-2 s while busy). Counts per simulated hour: node
+// lease expiries and renewals the bridge sees after it expired the worker.
+static void pacing(){
+ Node n;JobReply r;r.status=GridV2::Assigned;r.role=Wifi2G;r.generation=3;r.epoch=1;r.leaseMs=LEASE_MS;n.apply(r,1000);
+ Pace p;
+ p.exchanged(true,n,false,1000,0);assert(p.nextExchange==1000+LEASE_MS-RENEW_AHEAD_MS);      // renew with 8 s left
+ p.exchanged(true,n,false,1000,999);assert(p.nextExchange==1000+LEASE_MS-RENEW_AHEAD_MS-999);
+ p.exchanged(true,n,true,1000,0);assert(p.nextExchange==1000+UPLOAD_DELAY_MS);               // paged upload resumes
+ p.exchanged(false,n,false,1000,0);assert(p.nextExchange==1000+LEASE_RETRY_MS);              // holding a lease: retry fast
+ p.exchanged(true,n,false,1000+LEASE_MS-RENEW_AHEAD_MS,0);assert(p.nextExchange==1000+LEASE_MS-RENEW_AHEAD_MS+STANDBY_RETRY_MS); // never sooner than 2.5 s
+ Node idle;p.exchanged(true,idle,false,1000,0);assert(p.nextExchange==1000+STANDBY_RETRY_MS);
+ p.exchanged(false,idle,false,1000,0);assert(p.nextExchange==1000+FAIL_RETRY_MS);
+ p.nextExchange=9000;p.surveyReady(2000,0);assert(p.nextExchange==2000+UPLOAD_DELAY_MS);   // deliver soon
+ p.nextExchange=2100;p.surveyReady(2000,0);assert(p.nextExchange==2100);                   // never later than planned
+ p.surveyStarted(5000,0);assert(!p.surveyDue(5000+SURVEY_PERIOD_MS-1)&&p.surveyDue(5000+SURVEY_PERIOD_MS));
+ p.surveyStarted(5000,1999);assert(!p.surveyDue(5000+SURVEY_PERIOD_MS+998)&&p.surveyDue(5000+SURVEY_PERIOD_MS+999));
+ p.renewNow(7000);assert(p.exchangeDue(7000));
+ // Wrap-safe.
+ Node w;r.generation=4;w.apply(r,0xFFFFF000u);Pace q;q.exchanged(true,w,false,0xFFFFF000u,0);
+ assert(q.nextExchange==uint32_t(0xFFFFF000u+LEASE_MS-RENEW_AHEAD_MS)&&!q.exchangeDue(0xFFFFF000u+100)&&q.exchangeDue(0xFFFFF000u+LEASE_MS));
+
+ struct Rng {uint32_t s;uint32_t next(){s=s*1664525u+1013904223u;return s>>8;}};
+ struct SimNode {Node lease;Pace pace;uint32_t blockedUntil=0,scanMs=0,nextAttempt=0;bool snapshot=false,pending=false,surveyPending=false;unsigned expired=0,late=0,exchanges=0,failures=0;};
+ const uint32_t scanMs[3]={1800,4200,3000};
+ // F7 behaviour (exchange every 2.5-3.7 s) at the 15 s lease; Pace at 15 s
+ // (first reflash: late renewals); Pace at the 30 s lease (this fix).
+ struct Config {bool paced;uint32_t leaseMs;const char* name;};
+ const Config configs[3]={{false,15000,"F7    15s"},{true,15000,"paced 15s"},{true,LEASE_MS,"paced 30s"}};
+ static_assert(LEASE_MS==30000,"model calibrated for the 30 s lease");
+ unsigned late15=0;
+ for(const Config& c:configs){
+  for(uint32_t seed:{1u,7u,99u}){
+   Rng rng{seed};SimNode node[3];uint32_t busyFrom=0,busyUntil=0,cydNext=5000;unsigned cydPolls=0,busyMs=0;
+   const uint32_t end=3600u*1000u;
+   for(unsigned i=0;i<3;++i){node[i].scanMs=scanMs[i];node[i].nextAttempt=rng.next()%1000;node[i].pace.nextExchange=node[i].nextAttempt;}
+   for(uint32_t t=0;t<end;t+=10){
+    if(due(t,busyFrom)&&!due(t,busyUntil))busyMs+=10;
+    if(due(t,cydNext)){if(due(t,busyUntil)){busyFrom=t;busyUntil=t+2500;++cydPolls;cydNext=t+10000+rng.next()%2000;}else cydNext=t+1000+rng.next()%1000;}
+    for(auto& s:node){
+     if(s.lease.expire(t)){++s.expired;s.snapshot=false;s.pending=false;}
+     if(!due(t,s.blockedUntil))continue;
+     if(s.pending){s.pending=false;s.snapshot=true;if(c.paced)s.pace.surveyReady(t,rng.next());}
+     const bool attempt=c.paced?s.pace.exchangeDue(t):due(t,s.nextAttempt);
+     if(attempt){
+      const uint32_t scanEnd=t+1200,len=s.snapshot?900:600;bool ok=false;
+      // Found only if every earlier connection ended 300 ms before the scan ends.
+      if((int32_t)(busyUntil-(scanEnd-300))<=0){
+       busyFrom=scanEnd;busyUntil=scanEnd+len;ok=true;
+       // The bridge sees the renewal ~0.5 s after the scan (connect + discovery);
+       // a worker it has already expired is re-registered with a new generation.
+       if(s.lease.role!=Standby&&due(scanEnd+500,s.lease.deadline))++s.late;
+       JobReply j;j.status=GridV2::Assigned;j.role=Wifi2G;j.generation=1;j.epoch=1;j.leaseMs=c.leaseMs;
+       s.lease.apply(j,scanEnd);s.snapshot=false;++s.exchanges;
+      }else ++s.failures;
+      s.blockedUntil=scanEnd+(ok?len:0);
+      if(c.paced)s.pace.exchanged(ok,s.lease,false,s.blockedUntil,rng.next());
+      else s.nextAttempt=s.blockedUntil+(ok?2500:900)+rng.next()%1200;
+      s.surveyPending=ok&&s.lease.active(t)&&!s.snapshot;
+      continue;
+     }
+     // Survey: blocks renewals for the scan; needs the sketch's budget (BLE 4 s, Wi-Fi 6.5 s).
+     const bool want=s.surveyPending&&s.lease.active(t)&&!s.snapshot&&!s.pending&&(!c.paced||s.pace.surveyDue(t));
+     if(want){
+      const uint32_t budget=s.scanMs==3000?4000:6500;
+      if((int32_t)(s.lease.deadline-t)<=(int32_t)budget){if(c.paced)s.pace.renewNow(t);else s.nextAttempt=t;continue;}
+      s.surveyPending=false;s.pending=true;s.blockedUntil=t+s.scanMs;if(c.paced)s.pace.surveyStarted(t,rng.next());
+     }
+    }
+   }
+   unsigned expired=0,late=0,exchanges=0,failures=0;for(auto& s:node){expired+=s.expired;late+=s.late;exchanges+=s.exchanges;failures+=s.failures;}
+   printf("contention %s seed=%u: node_expiries=%u bridge_late=%u exchanges=%u failures=%u cyd_polls=%u bridge_busy=%u%%\n",c.name,seed,expired,late,exchanges,failures,cydPolls,busyMs/(end/100));
+   if(!c.paced)assert(expired>0);                                   // reproduces the F7 lease loss
+   else if(c.leaseMs==15000)late15+=expired+late;
+   else assert(expired==0&&late==0&&cydPolls>=240);                 // 30 s lease: no lapses; CYD polls at least every ~15 s
+  }
+ }
+ assert(late15>0);   // reproduces the late renewals seen after the first reflash
+}
+
 int main(){
- validators();challenges();lifecycle();wraparound();capacityAndCapabilities();bridgeReboot();nodeSnapshots();
+ validators();challenges();lifecycle();wraparound();capacityAndCapabilities();bridgeReboot();nodeSnapshots();pacing();
  puts("grid_lease: PASS");
 }

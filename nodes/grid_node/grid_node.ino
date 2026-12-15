@@ -30,7 +30,7 @@ static NimBLEClient* client=nullptr;
 static NimBLEScan* scanner=nullptr;
 static uint64_t nodeId=0,pinnedBridge=0;
 static GridLease::Node lease;
-static uint32_t nextAttempt=0;
+static GridLease::Pace pace;   // when to connect / survey (grid_lease.h, P5.2F F7)
 static bool running=false;
 static bool surveyPending=false,wifiScanning=false,wifiOn=false;
 static uint8_t radioRole=GS::Standby;
@@ -80,6 +80,7 @@ static void freeze(unsigned count,unsigned filtered,bool truncated,uint32_t ms){
  snapshotId=random64();snapshotAt=millis();snapshotScanMs=ms;snapshotTotal=count;
  snapshotNext=0;snapshotFiltered=filtered;snapshotRole=scanRole;snapshotTruncated=truncated;
  snapshotGeneration=scanGeneration;snapshotEpoch=scanEpoch;
+ pace.surveyReady(millis(),esp_random());   // deliver it soon; that exchange also renews
 }
 static void stopRadio(){
  if(wifiScanning){esp_wifi_scan_stop();WiFi.scanDelete();wifiScanning=false;}
@@ -181,7 +182,7 @@ static bool getJob(){
 static void finishWifi(int n){
  wifiScanning=false;
  const uint32_t elapsed=millis()-scanStarted;
- if(n<0){Serial.printf("[NODE] WIFI SCAN FAILED status=%d\n",n);stopRadio();nextAttempt=millis();return;}
+ if(n<0){Serial.printf("[NODE] WIFI SCAN FAILED status=%d\n",n);stopRadio();pace.renewNow(millis());return;}
  const uint8_t role=scanRole;
  unsigned count=0,a=0,b=0,other=0;
  uint8_t seen[SURVEY_CAP][6];bool truncated=false;
@@ -223,12 +224,12 @@ static void startSurvey(){
  surveyPending=false;
  if(snapshotId)return;
  const uint32_t need=lease.role==GS::Ble?BLE_BUDGET_MS:WIFI_BUDGET_MS;
- if(!budget(need)){nextAttempt=millis();return;}
- if(!configureRadio()){nextAttempt=millis()+500;return;}
- if(!budget(need)){nextAttempt=millis();return;}
+ if(!budget(need)){pace.renewNow(millis());return;}
+ if(!configureRadio()){pace.nextExchange=millis()+500;return;}
+ if(!budget(need)){pace.renewNow(millis());return;}
  // Tag with the assignment in force at scan start.
  scanRole=lease.role;scanGeneration=lease.generation;scanEpoch=lease.epoch;
- scanStarted=millis();
+ scanStarted=millis();pace.surveyStarted(scanStarted,esp_random());
  if(scanRole==GS::Ble){
   scanner->clearResults();scanner->setMaxResults(SURVEY_CAP);
   auto results=scanner->getResults(BLE_SCAN_MS,false);
@@ -267,11 +268,19 @@ static void startSurvey(){
 }
 void setup(){
  Serial.begin(115200);nodeId=ESP.getEfuseMac();
+#if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+ // Serial is the C5's USB Serial/JTAG (HWCDC). After a host has read the port
+ // once, a host that stops reading (port enumerated but closed) makes every
+ // write block up to 20 x tx timeout (~2 s at the 100 ms default), stalling the
+ // loop past lease renewals (P5.2F F7 bench finding). Never wait for the host:
+ // unread log bytes are dropped instead.
+ Serial.setTxTimeoutMs(0);
+#endif
  if(!ARRAY_KEY_READY||!NimBLEDevice::init("GRID-NODE")){Serial.println("[NODE] INIT FAILED");return;}
  NimBLEDevice::setMTU(247);client=NimBLEDevice::createClient();scanner=NimBLEDevice::getScan();
  if(!client||!scanner)return;
  client->setConnectTimeout(3000);scanner->setActiveScan(false);scanner->setInterval(100);scanner->setWindow(100);scanner->setMaxResults(64);
- nextAttempt=millis()+esp_random()%1000;running=true;
+ pace.nextExchange=millis()+esp_random()%1000;running=true;
  Serial.printf("[NODE] GRID-NODE v2 P5.2F / ID=%016llX / caps=%u / STANDBY\n",(unsigned long long)nodeId,CAPS);
 }
 void loop(){
@@ -280,15 +289,16 @@ void loop(){
  if(snapshotId&&(uint32_t)(millis()-snapshotAt)>=RETAIN_MS)dropSnapshot("retention expired");
  if(wifiScanning){
   if(!budget(200)||!scanCurrent()||(uint32_t)(millis()-scanStarted)>=WIFI_LIMIT_MS){
-   Serial.println("[NODE] WIFI SCAN ABORT / TIME BUDGET");stopRadio();nextAttempt=millis();
+   Serial.println("[NODE] WIFI SCAN ABORT / TIME BUDGET");stopRadio();pace.renewNow(millis());
   }else{
    const int n=WiFi.scanComplete();if(n!=WIFI_SCAN_RUNNING)finishWifi(n);
   }
   delay(20);return;
  }
- if(GridLease::due(millis(),nextAttempt)){
-  bool ok=getJob();expireRole();nextAttempt=millis()+(ok?2500:900)+esp_random()%1200;
+ if(pace.exchangeDue(millis())){
+  const bool ok=getJob();expireRole();
+  pace.exchanged(ok,lease,snapshotId!=0,millis(),esp_random());
  }
- if(surveyPending&&lease.active(millis()))startSurvey();
+ if(surveyPending&&lease.active(millis())&&pace.surveyDue(millis()))startSurvey();
  expireRole();delay(20);
 }

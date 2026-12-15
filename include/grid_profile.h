@@ -29,11 +29,13 @@ inline bool due(uint32_t now,uint32_t at){return (int32_t)(now-at)>=0;}
 inline bool before(uint32_t a,uint32_t b){return (int32_t)(a-b)<0;}
 
 // Launcher program from main.cpp windowPage(toolPage) (0 GRID RUNNER,
-// 2 launcher, 3 RF INTEL group, 9 NET INTEL group, 15 BLACK ICE group,
-// 16 GHOST SIGNAL; DATA VAULT and other pages use the idle profile).
+// 2 launcher, 9 NET INTEL group, 16 GHOST SIGNAL; DATA VAULT and other pages
+// use the idle profile). ProgRfIntel stays for the model and protocol, but no
+// CYD page selects it since RF INTEL was retired from the UI (2026-12-04);
+// its readouts moved to the SENSE/NET home CHANNELS view.
 enum Program : uint8_t {NoProgram=0,ProgRfIntel=1,ProgNetIntel=2,ProgGhost=3};
 inline Program programForWindow(uint8_t windowPage){
- switch(windowPage){case 3:return ProgRfIntel;case 9:return ProgNetIntel;case 16:return ProgGhost;default:return NoProgram;}
+ switch(windowPage){case 9:return ProgNetIntel;case 16:return ProgGhost;default:return NoProgram;}
 }
 struct Inputs {bool runActive=false;bool gridBle=true;Program program=NoProgram;};
 struct Selection {

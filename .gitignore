@@ -23,3 +23,6 @@ include/*_generated.h
 
 # Arduino ESP32 core exports binaries into <sketch>/build/
 nodes/*/build/
+
+# P5.2F archived recovery binaries (local only)
+backups/p52f-*/

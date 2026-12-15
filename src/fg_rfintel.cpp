@@ -9,6 +9,7 @@ struct Sample {
  Summary info{};
  FGAccessPoint top[Top]{};
  size_t count=0;
+ uint8_t aps5[200]{};   // unique APs per 5 GHz channel number (busiest -> info)
 };
 Sample staged{};
 WifiUnion<WifiCapacity> identities{};
@@ -16,7 +17,14 @@ uint32_t last=0;
 bool initialized=false;
 
 void ingest(Sample& s,const FGAccessPoint& ap){
- identities.add(ap.bssid);
+ const bool fresh=identities.add(ap.bssid);
+ const uint8_t ch=ap.channel;
+ if(ch>=1&&ch<=14){
+   auto& best=s.info.channelBest[ch-1];if(!best||ap.rssi>best)best=ap.rssi;
+   if(fresh&&s.info.channelAps[ch-1]<255)++s.info.channelAps[ch-1];
+ }else if(fresh&&ch<200&&ch>14){
+   ++s.info.aps5;if(s.aps5[ch]<255)++s.aps5[ch];
+ }
  // Keep one entry per BSSID in the strongest bounded list.
  size_t i=0;
  while(i<s.count&&memcmp(s.top[i].bssid,ap.bssid,6))++i;
@@ -48,11 +56,16 @@ bool entry(Sample& s,const GridCydRecords::Snapshot& e){
  const bool overflow=identities.overflow;
  FGAccessPoint saved[Top];memcpy(saved,s.top,sizeof(saved));
  const size_t count=s.count;
+ // Channel tallies roll back with the identities.
+ uint8_t aps[14],aps5[200];int8_t best[14];const uint16_t total5=s.info.aps5;
+ memcpy(aps,s.info.channelAps,14);memcpy(best,s.info.channelBest,14);memcpy(aps5,s.aps5,sizeof(aps5));
  for(uint16_t i=0;i<e.count;++i){
    uint8_t raw[FGArrayRecords::RecordBytes]{};
    if(!FGArrayRecords::entryRecord(e,i,raw)){
      identities.count=previous;identities.overflow=overflow;
-     memcpy(s.top,saved,sizeof(saved));s.count=count;return false;
+     memcpy(s.top,saved,sizeof(saved));s.count=count;
+     memcpy(s.info.channelAps,aps,14);memcpy(s.info.channelBest,best,14);memcpy(s.aps5,aps5,sizeof(aps5));s.info.aps5=total5;
+     return false;
    }
    // Authenticated Wi-Fi wire layout: BSSID[6], SSID[33], RSSI, channel.
    FGAccessPoint ap{};memcpy(ap.bssid,raw,6);memcpy(ap.ssid,raw+6,33);
@@ -83,7 +96,7 @@ void tick(){
  const uint32_t now=millis();
  if(initialized&&uint32_t(now-last)<1000)return;
  initialized=true;last=now;
- staged.info=Summary{};staged.count=0;identities.clear();
+ staged.info=Summary{};staged.count=0;identities.clear();memset(staged.aps5,0,sizeof(staged.aps5));
  const auto local=FGCore::snapshot();
  auto& info=staged.info;
  info.local.available=local.running&&!FGCore::offline();
@@ -99,6 +112,7 @@ void tick(){
  info.ble.fresh=ble.fresh>0;info.ble.sources=ble.fresh;info.ble.records=ble.records;
  info.window=FGArrayRecords::window();
  info.wifi=identities.count;
+ for(unsigned ch=15;ch<200;++ch)if(staged.aps5[ch]>info.busy5Aps){info.busy5Aps=staged.aps5[ch];info.busy5=(uint8_t)ch;}
  // A role the profile does not ask for is not a gap.
  const auto gap=[](const Source& v){return !v.off&&(!v.fresh||v.partial);};
  info.partial=!info.local.fresh||info.local.partial||gap(info.wifi2g)||gap(info.wifi5g)||identities.overflow;

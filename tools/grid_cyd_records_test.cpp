@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <initializer_list>
 using namespace GridProfile;
 using GridScheduler::RFIntel;using GridScheduler::GhostSignal;
@@ -37,8 +38,25 @@ static void slot(HostReply& r,uint64_t worker,GridScheduler::Role role,uint32_t 
  WorkerSlot& w=r.workers[r.workerCount++];w.worker=worker;w.generation=generation?generation:uint32_t(worker);w.role=role;w.capabilities=GridScheduler::All;
  w.flags=GridV2::SlotAcked|GridV2::SlotComplete;w.survey=survey;w.surveyEpoch=epoch;w.records=records;
 }
+// Caller side of the cache's memory contract (as fg_dualcore.cpp does it):
+// reap and free parked buffers, allocate bytesFor() outside the "lock",
+// hand it to begin(); keep it on refusal and free it. Counts for leak checks.
+static long liveAllocs=0;
+template<unsigned N> static unsigned reapAll(GridIngest::Cache<N>& c){
+ uint8_t* dead[GridIngest::Cache<N>::Graves];const unsigned n=c.reap(dead,GridIngest::Cache<N>::Graves);
+ for(unsigned k=0;k<n;++k){free(dead[k]);--liveAllocs;}
+ return n;
+}
+template<unsigned N> static bool start(GridIngest::Cache<N>& c,const HostReply& r,unsigned i,const Window& w,uint32_t sentAt){
+ reapAll(c);
+ const size_t b=GridIngest::Cache<N>::bytesFor(r,i);uint8_t* m=b?(uint8_t*)malloc(b):nullptr;
+ if(m)++liveAllocs;
+ if(c.begin(r,i,w,sentAt,m))return true;
+ if(m){free(m);--liveAllocs;}
+ return false;
+}
 template<unsigned N> static bool pull(GridIngest::Cache<N>& c,const HostReply& r,unsigned i,const Window& w,uint32_t sentAt,const Set& set){
- if(!c.begin(r,i,w,sentAt))return false;
+ if(!start(c,r,i,w,sentAt))return false;
  const WorkerSlot& s=r.workers[i];
  for(uint16_t off=0;off<s.records;){
   RecordReply p;p.role=s.role;p.bridge=r.bridge;p.controller=r.controller;p.session=r.session;p.hostNonce=r.nonce;p.worker=s.worker;p.survey=s.survey;

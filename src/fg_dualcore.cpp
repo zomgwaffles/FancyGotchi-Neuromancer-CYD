@@ -53,15 +53,27 @@ static void releaseCache(){
  portENTER_CRITICAL(&reportMux);old=cache;cache=nullptr;portEXIT_CRITICAL(&reportMux);
  if(old){old->~Cache();heap_caps_free(old);}
 }
-// D2: the record cache exists only while the monitor runs with the array on.
-// Without it the host poll (profile requests, status) still works; pulls are
-// skipped. Main loop only.
+// Record buffers follow the v1 rule: allocate a survey's exact size only
+// while free >= bytes + 32 KB and largest >= bytes + 2 KB (SD and UI keep
+// their headroom); otherwise skip that survey this connection.
+constexpr size_t PULL_RESERVE=32*1024,PULL_SLACK=2048;
+static bool heapAllows(size_t bytes){return freeHeap()>=bytes+PULL_RESERVE&&largestBlock()>=bytes+PULL_SLACK;}
+// Free buffers the cache has parked. Never called with reportMux held.
+static void reapCache(){
+ uint8_t* dead[GridIngest::CydCache::Graves];unsigned n=0;
+ portENTER_CRITICAL(&reportMux);if(cache)n=cache->reap(dead,GridIngest::CydCache::Graves);portEXIT_CRITICAL(&reportMux);
+ for(unsigned i=0;i<n;++i)heap_caps_free(dead[i]);
+}
+// D2: the cache object (a few hundred bytes; record buffers are sized per
+// survey) exists only while the monitor runs with the array on. Without it
+// the host poll (profile requests, status) still works; pulls are skipped.
+// Main loop only.
 static void ensureCache(){
  if(cache||!autoOn)return;
  static uint32_t lastTry=0;const uint32_t now=millis();
  if(lastTry&&(uint32_t)(now-lastTry)<15000)return;
  lastTry=now;
- if(largestBlock()>=CACHE_BYTES+8192&&freeHeap()>=CACHE_BYTES+48*1024){
+ if(heapAllows(CACHE_BYTES)){
   void* mem=heap_caps_malloc(CACHE_BYTES,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
   if(mem){auto* c=new(mem) GridIngest::CydCache();portENTER_CRITICAL(&reportMux);cache=c;portEXIT_CRITICAL(&reportMux);lastTry=0;}
  }
@@ -108,23 +120,35 @@ static void pullRecords(NimBLERemoteService* svc,const HostRequest& h,const Host
  auto* req=svc->getCharacteristic(RECORD_REQUEST);
  auto* rep=svc->getCharacteristic(RECORD_REPLY);
  if(!req||!rep||!req->canWrite()||!rep->canRead()){Serial.println("[ARRAY RECORD] record service unavailable");return;}
- uint8_t tried=0;unsigned attempted=0,completed=0;
+ uint8_t tried=0;unsigned attempted=0,completed=0,deferred=0;
  while(!pullCancel.load()&&enabled.load()&&(uint32_t)(millis()-sentAt)<APP_AUTH_MS){
+  reapCache();   // free what the cache let go of before allocating
   int i=-1;bool begun=false;
   portENTER_CRITICAL(&reportMux);
-  if(cache){
-   i=cache->plan(r,controller.window,sentAt,millis(),tried);
-   if(i>=0)begun=cache->begin(r,unsigned(i),controller.window,sentAt);
-  }
+  if(cache)i=cache->plan(r,controller.window,sentAt,millis(),tried);
   portEXIT_CRITICAL(&reportMux);
   if(i<0)break;
   tried|=uint8_t(1u<<i);++attempted;
-  if(!begun)continue;
+  // Allocate outside the lock, sized to this survey; heap_caps_malloc is not
+  // allowed inside a critical section.
+  const size_t bytes=GridIngest::CydCache::bytesFor(r,unsigned(i));uint8_t* mem=nullptr;
+  if(bytes){
+   if(heapAllows(bytes))mem=(uint8_t*)heap_caps_malloc(bytes,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+   if(!mem){++deferred;Serial.printf("[ARRAY RECORD] low heap; deferred worker=%016llX bytes=%u free=%u largest=%u\n",
+    (unsigned long long)r.workers[i].worker,(unsigned)bytes,(unsigned)freeHeap(),(unsigned)largestBlock());continue;}
+  }
+  portENTER_CRITICAL(&reportMux);
+  if(cache)begun=cache->begin(r,unsigned(i),controller.window,sentAt,mem);
+  portEXIT_CRITICAL(&reportMux);
+  if(!begun){if(mem)heap_caps_free(mem);continue;}
   Serial.printf("[ARRAY RECORD] BEGIN worker=%016llX role=%s records=%u free=%u largest=%u\n",
    (unsigned long long)r.workers[i].worker,roleName(r.workers[i].role),r.workers[i].records,(unsigned)freeHeap(),(unsigned)largestBlock());
   if(pullWorker(req,rep,h,r,unsigned(i),sentAt))++completed;
  }
- Serial.printf("[ARRAY RECORD] BATCH attempted=%u completed=%u elapsed_ms=%lu\n",attempted,completed,(unsigned long)(millis()-sentAt));
+ reapCache();
+ size_t held=0;portENTER_CRITICAL(&reportMux);if(cache)held=cache->held();portEXIT_CRITICAL(&reportMux);
+ Serial.printf("[ARRAY RECORD] BATCH attempted=%u completed=%u deferred=%u held=%u elapsed_ms=%lu free=%u largest=%u\n",
+  attempted,completed,deferred,(unsigned)held,(unsigned long)(millis()-sentAt),(unsigned)freeHeap(),(unsigned)largestBlock());
 }
 static void hostTask(void*){
  const HostTarget t=hostTarget;

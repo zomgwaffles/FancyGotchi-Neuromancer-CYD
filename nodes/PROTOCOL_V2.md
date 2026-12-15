@@ -46,9 +46,9 @@ Upload (236) and record page (245) fit one ATT PDU at MTU 247. HostReply (272) n
 
 | Rule | Value |
 |---|---|
-| Node lease | 15 s, granted only to Assigned. Node computes it from *before* its request write, so it always expires no later than the bridge's view |
+| Node lease | 30 s (15 s until P5.2F F7; too short while the bridge serves one connection at a time), granted only to Assigned. Node computes it from *before* its request write, so it always expires no later than the bridge's view |
 | Worker expiry | Bridge removes a worker at its lease deadline and replans the survivors (GRID RUN: Wi-Fi first) |
-| Boot guard | 25 s after bridge boot: workers register, all get Guard/standby; the first plan sees the full population and the desired profile |
+| Boot guard | 40 s (one lease + 10 s) after bridge boot: workers register, all get Guard/standby; the first plan sees the full population and the desired profile |
 | Controller hold | 45 s without an authenticated host poll → desired falls back to IDLE (CYD polls every 10–12 s; tolerates several failed polls) |
 | Replay | One signed request per issued challenge (`Challenge::consume`) |
 | Capacity | 6 workers (model ceiling, not inventory); 7th gets Full. Zero/invalid capabilities → Incompatible and removed |

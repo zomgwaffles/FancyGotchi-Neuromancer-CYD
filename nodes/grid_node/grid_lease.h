@@ -17,7 +17,9 @@
 // All deadlines use wrap-safe signed differences.
 namespace GridLease {
 using namespace GridScheduler;
-constexpr uint32_t LEASE_MS=GridV2::NODE_LEASE_MS, GUARD_MS=25000, PROFILE_HOLD_MS=45000;
+// GUARD_MS covers one full lease plus 10 s, so every node that held a lease
+// before a bridge reboot has re-registered before the bridge assigns roles.
+constexpr uint32_t LEASE_MS=GridV2::NODE_LEASE_MS, GUARD_MS=40000, PROFILE_HOLD_MS=45000;
 inline bool due(uint32_t now,uint32_t deadline){return (int32_t)(now-deadline)>=0;}
 inline uint32_t advance(uint32_t& c){if(++c==0)c=1;return c;}
 
@@ -154,5 +156,40 @@ struct Node {
  bool snapshotUsable(uint8_t snapRole,uint32_t snapGeneration,uint32_t now) const {
   return active(now)&&snapRole==role&&snapGeneration==generation;
  }
+};
+
+// Node connection pacing (P5.2F F7 fix). The bridge serves one connection at
+// a time and stops advertising while connected, so every exchange costs the
+// other nodes a chance to renew. Measured on hardware: nodes connecting every
+// 2.5-3.7 s kept the bridge ~70% busy and leases expired. A node now connects
+// only to deliver a finished survey (that exchange also renews), when its
+// lease runs low, or quickly again after a failure while it holds a lease.
+// Surveys are paced to one per SURVEY_PERIOD_MS (CYD freshness is 30 s).
+// With the 30 s lease a node renews with RENEW_AHEAD_MS left, which leaves
+// room for a full scan plus several retries while the bridge is busy.
+constexpr uint32_t SURVEY_PERIOD_MS=8000,RENEW_AHEAD_MS=8000,
+ STANDBY_RETRY_MS=2500,FAIL_RETRY_MS=900,LEASE_RETRY_MS=400,UPLOAD_DELAY_MS=200;
+struct Pace {
+ uint32_t nextExchange=0,nextSurvey=0;
+ bool exchangeDue(uint32_t now) const {return due(now,nextExchange);}
+ bool surveyDue(uint32_t now) const {return due(now,nextSurvey);}
+ // After a job exchange. jitter: any random value (spreads the nodes).
+ void exchanged(bool ok,const Node& n,bool uploadPending,uint32_t now,uint32_t jitter){
+  if(!ok){nextExchange=now+(n.active(now)?LEASE_RETRY_MS+jitter%800:FAIL_RETRY_MS+jitter%1200);return;}
+  if(!n.active(now)){nextExchange=now+STANDBY_RETRY_MS+jitter%1200;return;}   // standby/guard: ask for work
+  if(uploadPending){nextExchange=now+UPLOAD_DELAY_MS+jitter%500;return;}      // resume a paged upload
+  uint32_t at=n.deadline-RENEW_AHEAD_MS-jitter%1000;
+  if((int32_t)(at-now)<(int32_t)STANDBY_RETRY_MS)at=now+STANDBY_RETRY_MS;
+  nextExchange=at;
+ }
+ // A survey was frozen: deliver it soon; never later than already planned.
+ void surveyReady(uint32_t now,uint32_t jitter){
+  const uint32_t at=now+UPLOAD_DELAY_MS+jitter%500;
+  if((int32_t)(at-nextExchange)<0)nextExchange=at;
+ }
+ // jitter keeps nodes with the same period from falling into step.
+ void surveyStarted(uint32_t now,uint32_t jitter){nextSurvey=now+SURVEY_PERIOD_MS+jitter%1000;}
+ // The lease is too short to start a survey: renew now.
+ void renewNow(uint32_t now){nextExchange=now;}
 };
 }

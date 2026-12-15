@@ -163,6 +163,9 @@ Build success is reported as build success only, not as acceptance.
 
 ## 4. F6 pre-flash gate (needs your explicit go)
 
+Status 2026-12-03: item 1 done: v1 CYD, bridge and node images rebuilt from `d8fc03d` and archived (`backups/p52f-v1/`, SHA-256, offsets); v2 bridge/node rebuilt on core 3.3.12 (new IDE at `E:\Arduino IDE`), sizes identical to F2/F3. Items 2-4 pending with the operator.
+
+
 1. **Baseline.** Build the v1 binaries from the recorded v1 commit (bridge, node, CYD) and archive them locally under `backups/p52f-v1/`. This is a new ignored path: add `backups/p52f-*/` to `.gitignore`; the existing `backups/` contents are left alone. Record the SHA-256 of each image.
    - The exact binary currently on each board has never been read back, so "v1" here means a rebuild of the recorded source. It is not a byte-identical restore.
 2. **Arduino IDE.** Confirm **Tools → Erase All Flash Before Sketch Upload = Disabled** for both board types. NVS and keys must survive.
@@ -183,7 +186,7 @@ Order, with a serial check after each step. Stop at the first failure and go to 
    - **IDLE (launcher / DATA VAULT):** idle profile; tool subpage navigation does not reassign.
 5. **Dynamics:**
    - Each profile change → new epoch, no pre-change survey shown in the new window.
-   - Unplug one collector → its lease expires (~15 s), survivors are replanned, coverage shows Missing/Unmet correctly. Re-plug → rejoins with a new generation.
+   - Unplug one collector → its lease expires (~30 s since F7), survivors are replanned, coverage shows Missing/Unmet correctly. Re-plug → rejoins with a new generation.
    - Bridge power cycle → new session, CYD rebinds, no stale data.
    - CYD off → bridge falls back to IDLE after 45 s.
 6. **Load and health:**
@@ -204,7 +207,7 @@ Order, with a serial check after each step. Stop at the first failure and go to 
 | # | Decision | Recommendation |
 |---|---|---|
 | D1 | In-place sketches vs new `_v2` dirs | In place + archived v1 binaries (§2) |
-| D2 | CYD `CydCache` memory | **Allocate once when the array monitor starts, free on `stop()`** (one 26.9 KB block, same peak as v1's heap path). Static would take 27 KB from the no-PSRAM CYD even with the array off, against BLE init's 64 KB free-heap check. Fallback if allocation fails: retry later, the same as today's low-heap deferral |
+| D2 | CYD `CydCache` memory (revised 2026-12-03 after F7: per-survey buffers, see PROJECT_HANDOFF) | **Allocate once when the array monitor starts, free on `stop()`** (one 26.9 KB block, same peak as v1's heap path). Static would take 27 KB from the no-PSRAM CYD even with the array off, against BLE init's 64 KB free-heap check. Fallback if allocation fails: retry later, the same as today's low-heap deferral |
 | D3 | Who flashes | You flash every board; I provide exact commands and checklists, and never run uploads |
 | D4 | GHOST multi-source history | Merged-round ingestion as in §2 F5; design note + fixture before code |
 | D5 | Collector capabilities | All three advertise 2G + 5G + BLE (identical XIAO C5) |

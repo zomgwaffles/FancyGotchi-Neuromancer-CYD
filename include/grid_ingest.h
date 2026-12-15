@@ -1,8 +1,16 @@
 #pragma once
 #include <string.h>
+#include <stdlib.h>
 #include "grid_profile.h"
 // P5.2E pure CYD-side ingestion of protocol v2 per-worker surveys. No radio,
-// MAC, heap, SD or UI access: callers pass millis(). Not used by firmware yet.
+// MAC, SD or UI access: callers pass millis().
+//
+// Memory (P5.2F F7 fix): each snapshot owns one buffer sized to its record
+// count (records x 52 B), as the v1 role caches did, instead of fixed
+// 128-record buffers. The cache never allocates: the caller allocates
+// bytesFor() with malloc-compatible memory OUTSIDE any lock and hands it to
+// begin(); buffers the cache lets go of are parked and handed back by reap()
+// for the caller to free outside the lock. The destructor frees everything.
 //
 // Replaces the fixed role slots (cached[3] in fg_dualcore.cpp) with a bounded
 // cache of per-worker snapshots, so two collectors on one band never
@@ -15,7 +23,8 @@
 // Caller order per authenticated connection (single thread / one mutex):
 //   window.observe(reply,sentAt,now); cache.sync(reply,window,now);
 //   while((i=cache.plan(reply,window,sentAt,now,tried))>=0){tried|=1<<i;
-//     cache.begin(reply,unsigned(i),window,sentAt);
+//     n=cache.reap(dead,Graves); [unlocked: free dead, buf=malloc(bytesFor(reply,i))]
+//     if(!cache.begin(reply,unsigned(i),window,sentAt,buf))free(buf);
 //     for each verified page (recordReplyValid): cache.page(page);
 //     cache.finish(); }
 // and cache.retire(window,now) whenever the selection changes without a reply.
@@ -88,14 +97,40 @@ struct RoleStatus {
  uint32_t newestAgeMs=0;                 // valid when snapshots > 0
 };
 enum Result : uint8_t {Ok=0,Committed,Idle,Mismatch,Invalid,Duplicate,Incomplete,Full};
-struct Stats {uint32_t committed=0,aborted=0,invalid=0,duplicate=0,full=0,retired=0,evicted=0;};
+struct Stats {uint32_t committed=0,aborted=0,invalid=0,duplicate=0,full=0,retired=0,evicted=0,leaked=0;};
 
 template<unsigned Slots> class Cache {
  static_assert(Slots>=1&&Slots<=GridV2::MAX_WORKERS,"slot count");
 public:
  static constexpr unsigned Buffers=Slots+1; // one staging buffer: a pull never disturbs a published snapshot
- Cache(){clear();}
- void clear(){for(auto& e:entries)e=Entry{};staging=Staging{};for(auto& a:assigned)a=0;rotate=0;}
+ // Buffers alive at once: Slots published + one staging + one aborted
+ // staging (begin() only accepts a buffer when nothing is parked).
+ static constexpr unsigned Graves=Slots+2;
+ Cache(){for(auto& g:graves)g=nullptr;clear();}
+ ~Cache(){
+  for(auto& e:entries)free(e.data);
+  free(staging.data);
+  for(unsigned i=0;i<graveCount;++i)free(graves[i]);
+ }
+ Cache(const Cache&)=delete;Cache& operator=(const Cache&)=delete;
+ // Lock-safe: buffers are parked for reap(), never freed here.
+ void clear(){for(auto& e:entries)drop(e,false);if(staging.active||staging.data)abort(false);for(auto& a:assigned)a=0;rotate=0;}
+ // Bytes the caller must allocate for reply slot i (0: no buffer needed).
+ static size_t bytesFor(const GridV2::HostReply& r,unsigned i){
+  return i<r.workerCount&&i<GridV2::MAX_WORKERS?size_t(r.workers[i].records)*RECORD_BYTES:0;
+ }
+ // Hand parked buffers to the caller (to free outside the lock).
+ unsigned reap(uint8_t** out,unsigned cap){
+  unsigned n=0;while(graveCount&&n<cap)out[n++]=graves[--graveCount];
+  return n;
+ }
+ unsigned parked() const {return graveCount;}
+ // Bytes held by published snapshots and the staging pull.
+ size_t held() const {
+  size_t n=0;for(const auto& e:entries)if(e.used)n+=size_t(e.meta.records)*RECORD_BYTES;
+  if(staging.active)n+=size_t(staging.meta.records)*RECORD_BYTES;
+  return n;
+ }
 
  // After window.observe(r,...): drop snapshots whose worker left the reply or
  // changed generation/role, any other bridge or session, then retire().
@@ -133,16 +168,21 @@ public:
   }
   return best;
  }
- // Start pulling reply slot i (discarding any unfinished pull).
- bool begin(const GridV2::HostReply& r,unsigned i,const GridProfile::Window& w,uint32_t sentAt){
-  if(staging.active)abort();
+ // Start pulling reply slot i into data (bytesFor(r,i) bytes, may be null
+ // when that is 0), discarding any unfinished pull. On true the cache owns
+ // data; on false the caller still does. Refused while buffers are parked:
+ // reap() first.
+ bool begin(const GridV2::HostReply& r,unsigned i,const GridProfile::Window& w,uint32_t sentAt,uint8_t* data){
+  if(graveCount)return false;
   if(i>=r.workerCount||i>=GridV2::MAX_WORKERS)return false;
   const auto& s=r.workers[i];
+  if(s.records>RECORD_CAP||(s.records&&!data))return false;
   if(!w.accepts(s,r.session,sentAt)||!fits(s.role,s.worker))return false;
+  if(staging.active)abort();
   Staging g;g.meta.bridge=r.bridge;g.meta.session=r.session;g.meta.worker=s.worker;g.meta.survey=s.survey;
   g.meta.generation=s.generation;g.meta.epoch=s.surveyEpoch;g.meta.receivedAt=sentAt-s.ageMs;
   g.meta.records=s.records;g.meta.role=s.role;g.meta.truncated=(s.flags&GridV2::SlotTruncated)!=0;
-  g.buf=freeBuffer();g.lastAge=s.ageMs;g.active=true;staging=g;rotate=(i+1)%r.workerCount;
+  g.data=data;g.lastAge=s.ageMs;g.active=true;staging=g;rotate=(i+1)%r.workerCount;
   return true;
  }
  // One record page that already passed MAC + recordReplyValid. Any fault
@@ -153,7 +193,7 @@ public:
   if(p.bridge!=m.bridge||p.session!=m.session||p.worker!=m.worker||p.survey!=m.survey||p.generation!=m.generation||p.role!=m.role
      ||p.total!=m.records||p.offset!=staging.next||p.truncated!=(m.truncated?1:0)||p.count>GridV2::RECORD_PAGE||p.offset+p.count>m.records
      ||(int32_t)(p.ageMs-staging.lastAge)<0){abort();return Mismatch;}
-  uint8_t* buf=pool[staging.buf];const unsigned kb=keyBytes(m.role);
+  uint8_t* buf=staging.data;const unsigned kb=keyBytes(m.role);
   for(unsigned i=0;i<p.count;++i){
    if(!recordValid(m.role,p.data[i])){++stats.invalid;abort();return Invalid;}
    for(unsigned j=0;j<unsigned(p.offset)+i;++j)if(!memcmp(buf+j*RECORD_BYTES,p.data[i],kb)){++stats.duplicate;abort();return Duplicate;}
@@ -171,7 +211,8 @@ public:
   if(e<0)e=freeEntry();
   if(e<0){e=victim(staging.meta.role);if(e>=0)++stats.evicted;}
   if(e<0){++stats.full;abort();return Full;}
-  entries[e].meta=staging.meta;entries[e].buf=staging.buf;entries[e].used=true;
+  park(entries[e].data);   // replaced or evicted snapshot
+  entries[e].meta=staging.meta;entries[e].data=staging.data;entries[e].used=true;
   staging=Staging{};++stats.committed;
   return Committed;
  }
@@ -183,7 +224,7 @@ public:
  bool record(unsigned slot,const Meta& expected,uint16_t index,uint8_t (&out)[RECORD_BYTES]) const {
   const Meta* m=meta(slot);
   if(!m||!same(*m,expected)||index>=m->records)return false;
-  memcpy(out,pool[entries[slot].buf]+index*RECORD_BYTES,RECORD_BYTES);return true;
+  memcpy(out,entries[slot].data+index*RECORD_BYTES,RECORD_BYTES);return true;
  }
  uint8_t freshMask(uint32_t now) const {
   uint8_t m=0;for(unsigned i=0;i<Slots;++i)if(fresh(i,now))m|=uint8_t(1u<<(entries[i].meta.role-1));
@@ -213,7 +254,7 @@ public:
   for(unsigned i=0;i<Slots;++i){
    const Meta* m=meta(i);
    if(!m||!fresh(i,now)||!(roleMask&(1u<<(m->role-1)))||keyBytes(m->role)!=Len)continue;
-   for(unsigned j=0;j<m->records;++j){u.add(pool[entries[i].buf]+j*RECORD_BYTES);++visited;}
+   for(unsigned j=0;j<m->records;++j){u.add(entries[i].data+j*RECORD_BYTES);++visited;}
   }
   return visited;
  }
@@ -224,7 +265,7 @@ public:
    const Meta* m=meta(i);
    if(!m||!fresh(i,now)||!(WIFI_ROLES&(1u<<(m->role-1))))continue;
    for(unsigned j=0;j<m->records;++j){
-    const uint8_t* d=pool[entries[i].buf]+j*RECORD_BYTES;const int8_t rssi=(int8_t)d[39];
+    const uint8_t* d=entries[i].data+j*RECORD_BYTES;const int8_t rssi=(int8_t)d[39];
     if(!any||rssi>best){any=true;best=rssi;memcpy(out,d,RECORD_BYTES);}
    }
   }
@@ -233,20 +274,33 @@ public:
  unsigned count() const {unsigned n=0;for(const auto& e:entries)n+=e.used;return n;}
  bool pulling() const {return staging.active;}
  const Stats& counters() const {return stats;}
- // Invariant check for fixtures: buffers owned at most once.
+ // Invariant check for fixtures: every live or parked buffer owned once,
+ // a snapshot with records always has a buffer, unused slots hold none.
  bool consistent() const {
-  unsigned owners[Buffers]={};
-  for(const auto& e:entries)if(e.used){if(e.buf>=Buffers)return false;++owners[e.buf];}
-  if(staging.active){if(staging.buf>=Buffers)return false;++owners[staging.buf];}
-  for(unsigned b=0;b<Buffers;++b)if(owners[b]>1)return false;
+  const uint8_t* seen[Slots+1+Graves];unsigned n=0;
+  auto own=[&](const uint8_t* p)->bool{if(!p)return true;for(unsigned i=0;i<n;++i)if(seen[i]==p)return false;seen[n++]=p;return true;};
+  for(const auto& e:entries){
+   if(!e.used){if(e.data)return false;continue;}
+   if(e.meta.records&&!e.data)return false;
+   if(!own(e.data))return false;
+  }
+  if(!staging.active&&staging.data)return false;
+  if(staging.active&&staging.meta.records&&!staging.data)return false;
+  if(!own(staging.data))return false;
+  if(graveCount>Graves)return false;
+  for(unsigned i=0;i<graveCount;++i)if(!graves[i]||!own(graves[i]))return false;
   return true;
  }
 private:
- struct Entry {Meta meta;uint8_t buf=0;bool used=false;};
- struct Staging {Meta meta;uint8_t buf=0;uint16_t next=0;uint32_t lastAge=0;bool active=false;};
+ struct Entry {Meta meta;uint8_t* data=nullptr;bool used=false;};
+ struct Staging {Meta meta;uint8_t* data=nullptr;uint16_t next=0;uint32_t lastAge=0;bool active=false;};
  Entry entries[Slots];Staging staging;
- uint8_t pool[Buffers][RECORD_CAP*RECORD_BYTES];
+ uint8_t* graves[Graves];unsigned graveCount=0;
  uint8_t assigned[3];unsigned rotate=0;Stats stats;
+ // Graves holds every buffer that can exist (see Graves), so this never
+ // overflows; if it ever did, the pointer is counted and leaked, not freed
+ // under the caller's lock.
+ void park(uint8_t* p){if(!p)return;if(graveCount<Graves)graves[graveCount++]=p;else ++stats.leaked;}
 
  bool keep(const GridProfile::Window& w,const Meta& m,uint32_t now) const {
   return w.admits(m.session,m.epoch,m.role,m.receivedAt)&&age(m,now)<=RETAIN_MS;
@@ -261,17 +315,10 @@ private:
   }
   return false;
  }
- void drop(Entry& e){e=Entry{};++stats.retired;}
- void abort(){staging=Staging{};++stats.aborted;}
+ void drop(Entry& e,bool count=true){if(!e.used&&!e.data)return;park(e.data);e=Entry{};if(count)++stats.retired;}
+ void abort(bool count=true){park(staging.data);staging=Staging{};if(count)++stats.aborted;}
  int entryFor(uint64_t worker) const {for(unsigned i=0;i<Slots;++i)if(entries[i].used&&entries[i].meta.worker==worker)return int(i);return -1;}
  int freeEntry() const {for(unsigned i=0;i<Slots;++i)if(!entries[i].used)return int(i);return -1;}
- uint8_t freeBuffer() const {
-  for(unsigned b=0;b<Buffers;++b){
-   bool owned=false;for(const auto& e:entries)owned|=e.used&&e.buf==b;
-   if(!owned)return uint8_t(b);
-  }
-  return 0; // unreachable: Slots entries cannot own Slots+1 buffers
- }
  int victim(uint8_t role) const {
   unsigned perRole[3]={};
   for(const auto& e:entries)if(e.used)++perRole[e.meta.role-1];
@@ -285,7 +332,7 @@ private:
  }
  bool fits(uint8_t role,uint64_t worker) const {return entryFor(worker)>=0||freeEntry()>=0||victim(role)>=0;}
 };
-// Same peak as the v1 path today (three 6,656 B role caches + one staging
-// allocation), but static and per worker. Measured in the host fixture.
+// Three published snapshots + one staging pull, each sized to its survey
+// (v1 role caches did the same); the object itself is a few hundred bytes.
 using CydCache=Cache<3>;
 }

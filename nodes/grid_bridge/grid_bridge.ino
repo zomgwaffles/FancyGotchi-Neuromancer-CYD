@@ -4,6 +4,7 @@
 // generations, epochs, profile), grid_survey_store.h (done + staging per
 // worker). Mutually invisible with v1 boards (advert version 2 / kind 21,
 // new characteristic UUIDs); all boards migrate together (P5.2F plan).
+#include <atomic>
 #include "array_protocol.h"   // NimBLE, mbedtls, local key (ARRAY_KEY_READY)
 #include "grid_survey_store.h"
 #include "grid_records.h"
@@ -23,8 +24,14 @@ struct Locked {Locked(){xSemaphoreTake(lock,portMAX_DELAY);} ~Locked(){xSemaphor
 static uint64_t bridgeId=0,session=0;
 static bool running=false;
 static NimBLECharacteristic *challengeChar=nullptr,*jobReplyChar=nullptr,*ackChar=nullptr,*hostReplyChar=nullptr,*recordReplyChar=nullptr;
-// Connection state: touched only by NimBLE host-task callbacks.
-static uint16_t activeHandle=0xffff;
+// Connection state: written by NimBLE host-task callbacks; loop() reads
+// activeHandle/connectedAt for the link watchdog (and clears a stale handle
+// only when the stack reports no connection at all).
+static volatile uint16_t activeHandle=0xffff;
+static volatile uint32_t connectedAt=0;
+// Link counters for the LINK log line (host task increments, loop reads).
+static std::atomic<uint32_t> linkConnects{0},linkRefused{0},linkDisconnects{0};static std::atomic<int> linkLastReason{0};
+static NimBLEServer* bleServer=nullptr;static NimBLEAdvertising* bleAdv=nullptr;
 static GridLease::Challenge challenge;
 static HostRequest hostAuth;static uint32_t hostAuthAt=0;
 static uint64_t authNode=0,authNonce=0;        // node that completed a job exchange on this connection
@@ -45,13 +52,15 @@ struct Gatt {template<class T> static bool readExact(NimBLECharacteristic* c,T& 
 
 class ServerCallbacks:public NimBLEServerCallbacks {
  void onConnect(NimBLEServer* s,NimBLEConnInfo& info) override {
-  if(activeHandle!=0xffff){s->disconnect(info.getConnHandle());return;}
+  if(activeHandle!=0xffff){++linkRefused;s->disconnect(info.getConnHandle());return;}
+  ++linkConnects;connectedAt=millis();
   activeHandle=info.getConnHandle();clearAuth();challenge.issue(random64());
   ChallengeValue c;c.session=session;c.challenge=challenge.value;
   challengeChar->setValue((const uint8_t*)&c,sizeof(c));
   invalidate(jobReplyChar);invalidate(ackChar);invalidate(hostReplyChar);invalidate(recordReplyChar);
  }
- void onDisconnect(NimBLEServer*,NimBLEConnInfo& info,int) override {
+ void onDisconnect(NimBLEServer*,NimBLEConnInfo& info,int reason) override {
+  ++linkDisconnects;linkLastReason=reason;
   if(info.getConnHandle()!=activeHandle)return;
   activeHandle=0xffff;challenge=GridLease::Challenge{};clearAuth();
  }
@@ -162,6 +171,7 @@ void setup(){
  {Locked l;lease.begin(millis());store.clear();}
  NimBLEDevice::setMTU(247);
  auto* server=NimBLEDevice::createServer();if(!server)return;
+ bleServer=server;
  server->setCallbacks(&serverCallbacks,false);
  auto* svc=server->createService(SERVICE);if(!svc)return;
  challengeChar=svc->createCharacteristic(CHALLENGE,NIMBLE_PROPERTY::READ,sizeof(ChallengeValue));
@@ -179,11 +189,65 @@ void setup(){
  hostRequest->setCallbacks(&hostHandler);recordRequest->setCallbacks(&recordHandler);
  server->start();server->advertiseOnDisconnect(true);
  auto* adv=NimBLEDevice::getAdvertising();if(!adv)return;
+ bleAdv=adv;
  adv->setConnectableMode(BLE_GAP_CONN_MODE_UND);adv->setMinInterval(160);adv->setMaxInterval(240);
  running=advertise(adv);
  Serial.printf("[BRIDGE] GRID-BRIDGE v2 P5.2F / %s / NODE=%016llX / BOOT GUARD=%lu ms / store=%u B free=%u largest=%u\n",
   running?"ONLINE":"FAILED",(unsigned long long)bridgeId,(unsigned long)GridLease::GUARD_MS,(unsigned)sizeof(store),
   (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
+}
+
+// Link watchdog (P5.2F F7). The bridge serves one connection at a time and
+// does not advertise while connected, so a connection that never ends or an
+// advert that fails to restart hides it from every node and the CYD until a
+// reset (seen once on hardware after a reflash). Once per second:
+// - drop the accepted connection after LINK_MAX_MS (normal: node exchange
+//   < 1 s, CYD session <= 6 s host auth);
+// - drop any refused peer still connected after LINK_MAX_MS;
+// - if the stack reports no connection but activeHandle is still set for
+//   LINK_STALE_MS, clear it (missed disconnect) and re-advertise;
+// - if nothing is connected and the advert is down for LINK_STALE_MS, restart it.
+constexpr uint32_t LINK_MAX_MS=10000,LINK_STALE_MS=2000;
+static uint32_t wdDrops=0,wdStale=0,wdAdverts=0;
+static void linkWatchdog(uint32_t now){
+ static uint32_t staleSince=0,advDownSince=0,strayedSince=0;
+ const uint16_t h=activeHandle;const uint32_t at=connectedAt;
+ const uint8_t peers=bleServer->getConnectedCount();
+ if(h!=0xffff){
+  advDownSince=0;
+  if(peers==0){
+   if(!staleSince)staleSince=now|1;
+   else if((uint32_t)(now-staleSince)>=LINK_STALE_MS&&activeHandle==h&&connectedAt==at){
+    staleSince=0;++wdStale;
+    activeHandle=0xffff;challenge=GridLease::Challenge{};clearAuth();
+    Serial.printf("[BRIDGE] WATCHDOG stale conn=%u held_ms=%lu: cleared, advert=%s\n",h,(unsigned long)(now-at),advertise(bleAdv)?"restarted":"FAILED");
+    ++wdAdverts;
+   }
+   return;
+  }
+  staleSince=0;
+  if((uint32_t)(now-at)>=LINK_MAX_MS){
+   ++wdDrops;
+   const bool ok=bleServer->disconnect(h);
+   Serial.printf("[BRIDGE] WATCHDOG drop conn=%u held_ms=%lu disconnect=%s\n",h,(unsigned long)(now-at),ok?"ok":"FAILED");
+  }
+  return;
+ }
+ staleSince=0;
+ if(peers>0){   // only refused peers are connected
+  if(!strayedSince)strayedSince=now|1;
+  else if((uint32_t)(now-strayedSince)>=LINK_MAX_MS){
+   strayedSince=0;
+   for(uint16_t p:bleServer->getPeerDevices()){++wdDrops;Serial.printf("[BRIDGE] WATCHDOG drop refused conn=%u disconnect=%s\n",p,bleServer->disconnect(p)?"ok":"FAILED");}
+  }
+  return;
+ }
+ strayedSince=0;
+ if(bleAdv->isAdvertising()){advDownSince=0;return;}
+ if(!advDownSince){advDownSince=now|1;return;}
+ if((uint32_t)(now-advDownSince)<LINK_STALE_MS)return;
+ advDownSince=0;++wdAdverts;
+ Serial.printf("[BRIDGE] WATCHDOG advert down, idle: restart=%s\n",advertise(bleAdv)?"ok":"FAILED");
 }
 
 void loop(){
@@ -192,6 +256,7 @@ void loop(){
  const uint32_t now=millis();
  if((uint32_t)(now-lastTick)<1000){delay(20);return;}
  lastTick=now;
+ linkWatchdog(now);
  // Copy a consistent view under the lock; print outside it.
  struct View {bool guard,settled;uint8_t desired,effective,unmet;bool ble;uint32_t epoch;unsigned n;GridLease::Entry e[GridV2::MAX_WORKERS];unsigned buffers;GridSurvey::Stats stats;} v;
  {
@@ -212,6 +277,9 @@ void loop(){
   v.guard,profileName(v.effective),v.ble?"":"(BLE OFF)",profileName(v.desired),(unsigned long)v.epoch,v.settled,v.unmet,v.n,v.buffers,
   (unsigned long)v.stats.published,(unsigned long)v.stats.restarts,(unsigned long)v.stats.rejected,(unsigned long)v.stats.dropped,(unsigned long)v.stats.evicted,
   (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
+ Serial.printf("[BRIDGE] LINK connects=%lu refused=%lu disconnects=%lu last_reason=0x%X active=%u advertising=%u wd_drops=%lu wd_stale=%lu wd_adverts=%lu\n",
+  (unsigned long)linkConnects.load(),(unsigned long)linkRefused.load(),(unsigned long)linkDisconnects.load(),(unsigned)linkLastReason.load(),activeHandle!=0xffff,(unsigned)bleAdv->isAdvertising(),
+  (unsigned long)wdDrops,(unsigned long)wdStale,(unsigned long)wdAdverts);
  for(unsigned i=0;i<v.n;++i){const auto& e=v.e[i];
   Serial.printf("[BRIDGE]   worker=%016llX caps=%u role=%s gen=%lu acked=%u lease_ms=%ld\n",(unsigned long long)e.id,e.caps,roleName(e.role),
    (unsigned long)e.generation,e.acked,(long)(int32_t)(e.leaseUntil-now));

@@ -20,7 +20,9 @@ using GridScheduler::Profile;
 constexpr uint8_t VERSION=2, ADVERT_KIND=21;
 constexpr unsigned MAX_WORKERS=GridScheduler::MaxNodes;
 constexpr unsigned RECORD_CAP=128, RECORD_PAGE=3, RECORD_BYTES=52;
-constexpr uint32_t NODE_LEASE_MS=15000, RETAIN_MS=60000;
+// Node lease 30 s (P5.2F F7: at 15 s collectors lapsed while the bridge served
+// the CYD and the other nodes one connection at a time).
+constexpr uint32_t NODE_LEASE_MS=30000, RETAIN_MS=60000;
 
 constexpr char SERVICE[]       ="7a3c2a01-cc51-4c50-9a11-706169726564"; // shared GATT service
 constexpr char CHALLENGE[]     ="7a3c2a02-cc51-4c50-9a11-706169726564"; // unchanged layout

@@ -12,14 +12,16 @@ using GridV2::HostReply;using GridV2::HostRequest;using GridV2::WorkerSlot;
 static const uint64_t BRIDGE=0xB0,SESSION=0x5E55,CYD=0xC0;
 
 // Copy of main.cpp windowPage(): subpages collapse to their launcher window.
-static uint8_t windowPage(uint8_t p){switch(p){case 5:case 11:return 3;case 13:case 8:return 9;case 4:return 15;default:return p;}}
+static uint8_t windowPage(uint8_t p){switch(p){case 13:case 8:return 9;default:return p;}}
+// RF INTEL has no CYD page since 2026-12-04; the model still supports the program.
+static Inputs rfProgram(){Inputs in;in.program=ProgRfIntel;return in;}
 static Inputs tool(uint8_t page,bool run=false,bool ble=true){Inputs in;in.runActive=run;in.gridBle=ble;in.program=programForWindow(windowPage(page));return in;}
 static Selection sel(Profile p,bool ble=true){Selection s;s.profile=p;s.gridBle=ble;return s;}
 
 static void selection(){
  // Every tool page the CYD defines (0..17).
  for(uint8_t p=0;p<18;++p){
-  const Profile want=(p==3||p==5||p==11)?RFIntel:(p==9||p==8||p==13)?NetIntel:p==16?GhostSignal:Idle;
+  const Profile want=(p==9||p==8||p==13)?NetIntel:p==16?GhostSignal:Idle;   // retired 3/5/11, 15/4: idle
   assert(select(tool(p))==sel(want));
   assert(select(tool(p,true))==sel(GridRun));                    // active run takes precedence
  }
@@ -29,10 +31,10 @@ static void selection(){
  assert(requiredRoles(sel(RFIntel))==3&&requiredRoles(sel(NetIntel))==3&&requiredRoles(sel(GhostSignal))==4);
  // Controller: subpage navigation inside a program never opens a new window.
  Controller c;c.begin(tool(2),100);assert(c.selection()==sel(Idle));
- assert(c.update(tool(3),200));                                    // open RF INTEL
- assert(!c.update(tool(5),300)&&!c.update(tool(11),400)&&!c.update(tool(3),500));
- assert(c.update(tool(15),600)&&c.selection()==sel(Idle));          // BLACK ICE: back to idle
- assert(!c.update(tool(4),700)&&!c.update(tool(2),800)&&!c.update(tool(10),900)); // ICE WATCH, launcher, DATA VAULT: all idle
+ assert(c.update(rfProgram(),200));                                    // open RF INTEL
+ assert(!c.update(rfProgram(),300)&&!c.update(rfProgram(),400)&&!c.update(rfProgram(),500));
+ assert(c.update(tool(15),600)&&c.selection()==sel(Idle));          // retired BLACK ICE page: idle
+ assert(!c.update(tool(4),700)&&!c.update(tool(2),800)&&!c.update(tool(10),900)); // retired ICE WATCH, launcher, DATA VAULT: all idle
  assert(c.update(tool(16),1000)&&c.selection()==sel(GhostSignal));
  HostRequest q;c.request(q);assert(q.profile==GhostSignal&&q.flags==GridV2::HostGridBle);
  assert(c.update(tool(0,true,false),1100));c.request(q);assert(q.profile==GridRun&&q.flags==0);
@@ -105,7 +107,7 @@ static void endToEnd(){
  assert(s.poll(t+400).workers[w2].flags&GridV2::SlotComplete);
  assert(s.ctl.window.state(t+400)==Partial);                        // idle window: 2G only
  // Open RF INTEL. Until the bridge switches: Switching; no premature poll.
- t+=1000;assert(s.ctl.update(tool(3),t));
+ t+=1000;assert(s.ctl.update(rfProgram(),t));
  assert(s.ctl.window.state(t)==Switching&&!s.ctl.poller.ready(t+1399)&&s.ctl.poller.ready(t+1400)); // last poll 600 ms ago: 2 s gap wins
  HostReply r=s.poll(t+1400);
  assert(r.effectiveProfile==RFIntel&&s.ctl.window.isBound()&&s.ctl.window.boundEpoch()==r.epoch);
@@ -122,7 +124,7 @@ static void endToEnd(){
  assert(s.ctl.window.state(t+4100)==Live);
  // Subpage navigation (RF INTEL -> RECON -> SPECTRUM) keeps the same window and epoch.
  const uint32_t e=s.ctl.window.boundEpoch();
- assert(!s.ctl.update(tool(11),t+4200)&&!s.ctl.update(tool(5),t+4300));
+ assert(!s.ctl.update(rfProgram(),t+4200)&&!s.ctl.update(rfProgram(),t+4300));
  s.poll(t+5000);assert(s.ctl.window.state(t+5000)==Live&&s.ctl.window.boundEpoch()==e);
  // No new surveys: Live until the newest is older than FRESH_MS, then Stale.
  const uint32_t last2=t+3000,last5=t+4000;
@@ -132,7 +134,7 @@ static void endToEnd(){
  assert(s.ctl.window.state(last5+FRESH_MS)==Partial&&s.ctl.window.state(last5+FRESH_MS+1)==Stale);
  // Close and reopen RF INTEL between polls: same bridge epoch, fresh window.
  t+=40000;s.renewAll(t);s.poll(t);
- assert(s.ctl.update(tool(2),t+100)&&s.ctl.update(tool(3),t+200)); // bridge never saw IDLE
+ assert(s.ctl.update(tool(2),t+100)&&s.ctl.update(rfProgram(),t+200)); // bridge never saw IDLE
  const uint64_t before5=s.upload(unsigned(s.idx(Wifi5G)),3,t+150);  // received just before reopen
  r=s.poll(t+800);assert(s.ctl.window.boundEpoch()==e);
  const WorkerSlot* old=nullptr;for(unsigned i=0;i<r.workerCount;++i)if(r.workers[i].survey==before5)old=&r.workers[i];

@@ -435,6 +435,10 @@ static const char* hudSDStatus(const FGStorageStats& capture,const FGAPDB::Statu
   if(capture.fault || capture.blocked || db.fault)return "ERR";
   return (capture.present || db.mounted)?"OK":"--";
 }
+// Display copy of the PCAP stats: the card counts as present once either the
+// PCAP writer or the AP database has mounted it (the PCAP writer only touches
+// the card while logging with a GPS fix, so alone it shows NO SD without one).
+static FGStorageStats sdView(){auto s=FGStorage::snapshot();s.present=s.present||FGAPDB::status().mounted;return s;}
 
 // Unified GRID panel. Each row is independently cached; only changed rows
 // are repainted. A complete panel clear happens only on view changes.
@@ -1565,27 +1569,22 @@ static uint8_t fileOffset=0;
 static char deleteCsvName[25]={};
 static const char* fileNotice=nullptr;
 static bool surveyFrozen=false;
-static uint32_t reconStarted=0,reconFrames=0,reconBeacons=0,reconDrops=0,reconElapsed=0;
-static bool reconRunning=false;
-static FGSnapshot reconEnd;
 static uint8_t homeIceView=0;
 static uint8_t ghostView=0; // LIVE, WATCHLIST, EVENTS
-static uint8_t windowPage(uint8_t p){switch(p){case 5:case 11:return 3;case 13:case 8:return 9;case 4:return 15;default:return p;}}
-static uint8_t groupTabs(uint8_t p){switch(windowPage(p)){case 3:case 9:case 16:return 3;case 15:return 2;default:return 1;}}
-static uint8_t groupIndex(uint8_t p){switch(p){case 16:return ghostView;case 5:case 13:case 4:return 1;case 11:case 8:return 2;default:return 0;}}
+// RF INTEL (3/5/11) and BLACK ICE // OVERWATCH (15/4) were retired 2026-12-04:
+// their readouts live in the SENSE/NET home panel, NET INTEL and the HUD.
+static uint8_t windowPage(uint8_t p){switch(p){case 13:case 8:return 9;default:return p;}}
+static uint8_t groupTabs(uint8_t p){switch(windowPage(p)){case 9:case 16:return 3;default:return 1;}}
+static uint8_t groupIndex(uint8_t p){switch(p){case 16:return ghostView;case 13:return 1;case 8:return 2;default:return 0;}}
 static uint8_t groupTabPage(uint8_t p,uint8_t index){
   switch(windowPage(p)){
-    case 3:return index==0?3:index==1?5:11;
     case 9:return index==0?9:index==1?13:8;
-    case 15:return index==0?15:4;
     default:return p;
   }
 }
 static const char* groupTabLabel(uint8_t p,uint8_t index){
   switch(windowPage(p)){
-    case 3:return index==0?"SPECTRUM":index==1?"SIGNAL":"SURVEY";
     case 9:return index==0?"LIVE APs":index==1?"LOCAL LINK":"ARRAY CONTROL";
-    case 15:return index==0?"OVERWATCH":"ICE WATCH";
     case 16:return index==0?"LIVE":index==1?"WATCHLIST":"EVENTS";
     default:return "";
   }
@@ -1604,7 +1603,7 @@ static const OverwatchEvent& owEvent(uint8_t i){return owEvents[(owHead+23-i)%24
 static void owTick(){
   if(!toolPage||toolPage==10){owActive=false;return;}
   const uint32_t now=millis();if(owActive && now-owLast<500)return;owLast=now;
-  const auto rf=FGCore::rfView();const auto sd=FGStorage::snapshot();const auto db=FGAPDB::status();
+  const auto rf=FGCore::rfView();const auto sd=sdView();const auto db=FGAPDB::status();
   const auto node=FGDualCore::status();
   const bool gps=FGGps::hasFreshFix(),present=sd.present,fault=sd.fault||db.fault,
     radio=state.running&&!rf.paused,linked=node.verified||(!node.keyReady&&node.enabled&&node.count&&now-node.lastSeen<15000),
@@ -1626,8 +1625,6 @@ static void owTick(){
   owAlerts=rf.alerts;owGps=gps;owSd=present;owFault=fault;owRadio=radio;owNode=linked;owLow=low;
 }
 static bool detailDirty=false;
-static uint8_t spectrumChannel=0;
-static uint8_t toolSignalChannel=0;
 static uint32_t toolPaintAt=0;
 // Nonblocking terminal compositor. No sprite allocation or radio/SD changes.
 static uint8_t terminalShown=0, terminalTarget=0, terminalFrame=255;
@@ -1693,7 +1690,7 @@ static void terminalCard(int x,int y,int w,int h,const char* code,const char* na
   toolCanvas.setTextColor(accent,panel);toolCanvas.drawString(desc,x+8,y+35,1);
 }
 // Sense/Net is a fictional local deck skin, never a remote connection.
-static bool senseNetTool(uint8_t p){return p==2||p==3||p==4||p==5||p==8||p==9||p==11||p==13||p==15||p==16;}
+static bool senseNetTool(uint8_t p){return p==2||p==8||p==9||p==13||p==16;}
 // Local fictional matrix navigation. Session state only, not a network topology.
 static bool matrixSession=false;
 static uint16_t matrixVisited=0;
@@ -1741,7 +1738,7 @@ static void matrixTick(){
   const uint32_t now=millis();
   if(matrixSession && now-matrixLast<1000)return;
   matrixLast=now;
-  const auto rf=FGCore::rfView();const auto sd=FGStorage::snapshot();
+  const auto rf=FGCore::rfView();const auto sd=sdView();
   const auto db=FGAPDB::status();const auto c5=FGDualCore::status();
   const bool gps=FGGps::hasFreshFix(),fault=sd.fault||db.fault,linked=c5.verified,low=ESP.getFreeHeap()<30000;
   if(!matrixSession){
@@ -1857,8 +1854,45 @@ static void homeIceLine(int y,const char* key,const char* value,uint16_t color){
   while(text[0]&&tft.textWidth(text,1)>room)text[strlen(text)-1]=0;
   toolCanvas.setTextColor(color,C_BG);toolCanvas.drawRightString(text,304,y,1);
 }
+// CHANNELS (was RF INTEL SPECTRUM/SIGNAL and ICE WATCH). APs and best RSSI
+// come from the Wi-Fi union of every source (CYD radio + array collectors);
+// FPS and disconnects come from the CYD's own hopping radio. Without a bridge
+// the same rows fill from the CYD alone and 5 GHz reports no source.
+static void homeIceChannels(bool first){
+  const auto live=FGRFIntel::status();const auto rf=FGCore::rfView();
+  char b[48];
+  const bool array=live.wifi2g.fresh||live.wifi5g.fresh;
+  toolCanvas.setTextColor(C_MAGENTA,C_BG);toolCanvas.drawString(first?"CHANNELS 1-6":"CHANNELS 7-11",117,46,1);
+  toolCanvas.setTextColor(array?C_GREEN:C_AMBER,C_BG);toolCanvas.drawRightString(array?"CYD+ARRAY":"CYD ONLY",305,46,1);
+  toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString("CH  APS  BEST   FPS DISC",117,58,1);
+  const unsigned from=first?0:6,to=first?6:11;
+  for(unsigned i=from;i<to;++i){
+    const auto& c=rf.channel[i];const int y=70+(int)(i-from)*12;
+    char best[8],fps[8];
+    if(live.channelBest[i])snprintf(best,sizeof(best),"%d",live.channelBest[i]);else snprintf(best,sizeof(best),"--");
+    if(c.dwellMs)snprintf(fps,sizeof(fps),"%lu",(unsigned long)((uint64_t)c.frames*1000/c.dwellMs));else snprintf(fps,sizeof(fps),"--");
+    snprintf(b,sizeof(b),"%02u %4u %5s %5s %4lu",i+1,(unsigned)live.channelAps[i],best,fps,(unsigned long)c.disconnects);
+    toolCanvas.setTextColor(c.disconnects>=20?C_AMBER:C_WHITE,C_BG);toolCanvas.drawString(b,117,y,1);
+  }
+  if(first){
+    toolCanvas.setTextColor(C_DIM,C_BG);toolCanvas.drawString("TAP: CHANNELS 7-11 + 5 GHZ",117,145,1);
+  }else{
+    if(live.wifi5g.fresh){
+      if(live.busy5)snprintf(b,sizeof(b),"5 GHZ %u APS  BUSY CH%u (%u)",(unsigned)live.aps5,(unsigned)live.busy5,(unsigned)live.busy5Aps);
+      else snprintf(b,sizeof(b),"5 GHZ  NO APS");
+      toolCanvas.setTextColor(C_GREEN,C_BG);
+    }else{
+      snprintf(b,sizeof(b),live.wifi5g.off?"5 GHZ  NOT IN PROFILE":"5 GHZ  NO SOURCE");
+      toolCanvas.setTextColor(C_AMBER,C_BG);
+    }
+    toolCanvas.drawString(b,117,134,1);
+    if(rf.alerts)snprintf(b,sizeof(b),"ALERT >=20 DISC  LAST %lus",(unsigned long)((millis()-rf.lastAlertMs)/1000));
+    else snprintf(b,sizeof(b),"ALERT >=20 DISC  NONE");
+    toolCanvas.setTextColor(C_DIM,C_BG);toolCanvas.drawString(b,117,146,1);
+  }
+}
 static void homeIceDraw(uint32_t now){
-  const auto rf=FGCore::rfView();const auto sd=FGStorage::snapshot();const auto node=FGDualCore::status();
+  const auto rf=FGCore::rfView();const auto sd=sdView();const auto node=FGDualCore::status();
   char b[48];
   toolCanvas.drawRect(111,42,199,116,C_FG);
   if(homeIceView==0){
@@ -1868,7 +1902,10 @@ static void homeIceDraw(uint32_t now){
       if(h)toolCanvas.fillRect(x,74-h,12,h,rf.channel[i].disconnects>=20?C_AMBER:C_FG);
       snprintf(b,sizeof(b),"%u",i+1);toolCanvas.setTextColor(C_WHITE,C_BG);toolCanvas.drawCentreString(b,x+6,77,1);
     }
-    snprintf(b,sizeof(b),"%lu",(unsigned long)rf.alerts);homeIceLine(91,"RF ALERTS",b,rf.alerts?C_AMBER:C_GREEN);
+    // Alert count and, once one fired, how long ago (was ICE WATCH).
+    if(rf.alerts)snprintf(b,sizeof(b),"%lu / %lus",(unsigned long)rf.alerts,(unsigned long)((now-rf.lastAlertMs)/1000));
+    else snprintf(b,sizeof(b),"0");
+    homeIceLine(91,"RF ALERTS",b,rf.alerts?C_AMBER:C_GREEN);
     homeIceLine(104,"RF",rf.paused?"PAUSED":rf.elapsedMs?"ACTIVE":"SAMPLING",rf.paused?C_AMBER:C_GREEN);
     homeIceLine(117,"GPS",owGps?"LOCKED":"NO FIX",owGps?C_GREEN:C_AMBER);
     homeIceLine(130,"ARRAY",node.verified?"VERIFIED":node.enabled?"SEARCHING":"OFF",node.verified?C_GREEN:C_AMBER);
@@ -1883,7 +1920,7 @@ static void homeIceDraw(uint32_t now){
     if(!owCount){toolCanvas.setTextColor(C_DIM,C_BG);toolCanvas.drawString("NO EVENTS",117,47,1);}
     snprintf(b,sizeof(b),"%u/%u  TAP: OLDER",owCount?owOffset/5+1:0,(owCount+4)/5);
     toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString(b,117,145,1);
-  }else{
+  }else if(homeIceView==2){
     homeIceLine(47,"RF",owRadio?"ONLINE":"PAUSED",owRadio?C_GREEN:C_AMBER);
     homeIceLine(63,"SD",owFault||sd.fault?"FAULT":sd.present?"OK":"NO SD",owFault||sd.fault?C_RED:sd.present?C_GREEN:C_AMBER);
     snprintf(b,sizeof(b),"%lu B",(unsigned long)ESP.getFreeHeap());homeIceLine(79,"HEAP",b,owLow?C_AMBER:C_GREEN);
@@ -1891,6 +1928,8 @@ static void homeIceDraw(uint32_t now){
     homeIceLine(111,"GPS",owGps?"LOCKED":"NO FIX",owGps?C_GREEN:C_AMBER);
     homeIceLine(127,"ARRAY",node.verified?"VERIFIED":"UNVERIFIED",node.verified?C_GREEN:C_AMBER);
     homeIceLine(143,"MODE","PASSIVE",C_FG);
+  }else{
+    homeIceChannels(homeIceView==3);
   }
 }
 static void senseNetGlyph(int x,int y,uint8_t i,uint16_t c){
@@ -1938,7 +1977,7 @@ static void dixieRow(int y,const char* label,const char* value,uint16_t color){
 }
 static void dixieConsole(bool full,uint32_t now){
   const auto rf=FGCore::rfView();
-  const auto sd=FGStorage::snapshot();
+  const auto sd=sdView();
   const auto db=FGAPDB::status();
   const auto c5=FGDualCore::status();
   const bool gps=FGGps::hasFreshFix(),radio=state.running&&!rf.paused;
@@ -1994,7 +2033,7 @@ static void toolNumber(int y,const char* key,uint32_t n,uint16_t color=C_FG){
   char b[20];snprintf(b,sizeof(b),"%lu",(unsigned long)n);toolLine(y,key,b,color);
 }
 // Fixed footer; page navigation never changes the active subsystem.
-static uint8_t detailPages(uint8_t p){return p==3?4:p==4?3:p>=5&&p<=8?2:1;}
+static uint8_t detailPages(uint8_t p){return p>=6&&p<=8?2:1;}
 static void detailFooter(){
   const uint8_t total=detailPages(toolPage);
   toolCanvas.drawFastHLine(12,207,296,C_MAGENTA);
@@ -2006,38 +2045,8 @@ static void detailFooter(){
   }
 }
 static void detailRows(){
-  const auto rf=FGCore::rfView();
   char b[48];
-  if(toolPage==3){
-    const unsigned first=(detailPage-1)*4;
-    toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString("CH   FPS    BCN    PROBE   DISC",12,44,1);
-    for(unsigned i=first;i<11 && i<first+4;++i){
-      const auto& c=rf.channel[i];const int y=66+(i-first)*29;
-      if(c.dwellMs)snprintf(b,sizeof(b),"%02u  %5lu  %5lu  %5lu  %5lu",i+1,(unsigned long)((uint64_t)c.frames*1000/c.dwellMs),(unsigned long)c.beacons,(unsigned long)c.probes,(unsigned long)c.disconnects);
-      else snprintf(b,sizeof(b),"%02u  -- NOT SAMPLED --",i+1);
-      toolCanvas.setTextColor(C_WHITE,C_BG);toolCanvas.drawString(b,12,y,1);
-      if(c.frames)snprintf(b,sizeof(b),"   RSSI %ld dBm / DWELL %lu ms",(long)(c.rssiSum/(int32_t)c.frames),(unsigned long)c.dwellMs);
-      else snprintf(b,sizeof(b),"   RSSI -- / DWELL %lu ms",(unsigned long)c.dwellMs);
-      toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString(b,12,y+13,1);
-    }
-    toolNumber(188,"WINDOW (ms)",rf.elapsedMs);
-  }else if(toolPage==4){
-    if(detailPage==1){
-      for(int i=0;i<6;++i){snprintf(b,sizeof(b),"CH %02d DISCONNECTS",i+1);toolNumber(44+i*24,b,rf.channel[i].disconnects);}
-    }else{
-      for(int i=6;i<11;++i){snprintf(b,sizeof(b),"CH %02d DISCONNECTS",i+1);toolNumber(44+(i-6)*24,b,rf.channel[i].disconnects);}
-      toolLine(170,"THRESHOLD","20 / min 100ms dwell");
-      if(rf.alerts)toolNumber(188,"LAST ALERT (s AGO)",(millis()-rf.lastAlertMs)/1000);else toolLine(188,"LAST ALERT","NONE");
-    }
-  }else if(toolPage==5){
-    toolNumber(44,"CURRENT CHANNEL",state.channel);
-    toolNumber(68,"HOP (ms)",FGCore::hopInterval());
-    toolNumber(92,"BEACONS",state.beacons);
-    toolNumber(116,"PROBE RESPONSES",state.probeResponses);
-    toolNumber(140,"DATA FRAMES",state.dataFrames);
-    toolNumber(164,"DISCOVERIES",state.discoveries);
-    toolLine(188,"RADIO",FGCore::hopPaused()?"PAUSED":"MONITORING");
-  }else if(toolPage==6){
+  if(toolPage==6){
     const auto gps=FGGps::snapshot();const bool fresh=FGGps::hasFreshFix();
     snprintf(b,sizeof(b),"%.6f",gps.latitude);toolLine(44,"LATITUDE",fresh?b:"--");
     snprintf(b,sizeof(b),"%.6f",gps.longitude);toolLine(68,"LONGITUDE",fresh?b:"--");
@@ -2326,7 +2335,7 @@ static void closeToolShell(){
   ghostView=0;ghostClearView();
   deleteCsvName[0]=0;fileNotice=nullptr;
   if(FGWeb::active())FGWeb::stop();
-  reconRunning=false;viewSelector=false;FGDualCore::setGhostEnabled(false);
+  viewSelector=false;FGDualCore::setGhostEnabled(false);
   toolPage=0;paintedTool=255;detailOwner=0;detailPage=0;FGWardrive::setStandaloneTools(false);
   // Restore GRID HUD only after the close animation finishes.
 }
@@ -2368,13 +2377,11 @@ static bool standaloneUI(FGTouch::Action action){
         if(toolPage==16){
           ghostView=index;ghostClearView();ghostLoadOwned();
         }else if(target!=toolPage){
-          if(toolPage==11&&reconRunning){reconEnd=state;reconElapsed=millis()-reconStarted;reconRunning=false;}
           toolPage=target;detailOwner=0;detailPage=0;
         }
         viewSelector=false;paintedTool=255;detailDirty=true;
       }
     }else if(y>=3 && y<38 && x>=244 && x<320){
-      if(toolPage==11)reconRunning=false;
       if(toolPage==16&&ghostConfirm){ghostConfirm=0;detailDirty=true;return true;}
       if(toolPage==16&&ghostWatchDetail){ghostWatchDetail=false;detailDirty=true;return true;}
       if(toolPage==16&&ghostDetail){ghostDetail=false;detailDirty=true;return true;}
@@ -2385,17 +2392,6 @@ static bool standaloneUI(FGTouch::Action action){
       if(x>=9 && x<311){matrixBrief();detailDirty=true;}
     }else if(groupTabs(toolPage)>1 && y>=3 && y<38 && x>=4 && x<244){
       viewSelector=true;paintedTool=255;
-    }else if(toolPage==15 && y>=208 && y<235){
-      int tab=-1;
-      if(x>=12 && x<108)tab=0;
-      else if(x>=112 && x<208)tab=1;
-      else if(x>=212 && x<308)tab=2;
-      if(tab>=0 && tab!=detailPage){detailPage=tab;detailDirty=true;}
-    }else if(toolPage==15 && detailPage==1 && y>=174 && y<204){
-      if(x>=12 && x<108 && owOffset>=5)owOffset-=5;
-      else if(x>=112 && x<208)owOffset=0;
-      else if(x>=212 && x<308 && owOffset+5<owCount)owOffset+=5;
-      detailDirty=true;
     }else if(toolPage==16){
       ghostTap(x,y);detailDirty=true;
     }else if(toolPage==9 && y>=180 && y<206){
@@ -2422,10 +2418,6 @@ static bool standaloneUI(FGTouch::Action action){
       if(x<75 && fileOffset>=4)fileOffset-=4;
       else if(x>=245 && fileOffset+4<FGFiles::snapshot().count)fileOffset+=4;
       detailDirty=true;
-    }else if(toolPage==11 && y>=174 && y<205){
-      if(reconRunning){reconEnd=state;reconElapsed=millis()-reconStarted;reconRunning=false;}
-      else {reconStarted=millis();reconFrames=state.frames;reconBeacons=state.beacons;reconDrops=state.dropped;reconElapsed=0;reconRunning=true;}
-      detailDirty=true;
     }else if(toolPage==12 && y>=145 && y<205){
       if(y<175)FGPlugins::nextHopInterval();else FGPlugins::cycleBrightness();
       detailDirty=true;
@@ -2434,13 +2426,9 @@ static bool standaloneUI(FGTouch::Action action){
       if(total>1&&((x>=12&&x<72)||(x>=248&&x<308))){
         detailPage=(detailPage+total+(x<72?-1:1))%total;detailDirty=true;
       }
-    }else if(detailPage==0 && toolPage==3 && y>=45 && y<190 && x>=14 && x<311){
-      spectrumChannel=(x-14)/27+1;paintedTool=255;
-    }else if(detailPage==0 && toolPage==5 && y>=174 && y<205){toolSignalChannel=(toolSignalChannel+1)%12;paintedTool=255;
-
     }else if(toolPage==2 && x>=111 && x<310 && y>=42 && y<158){
       if(homeIceView==1&&y>=140){owOffset=owOffset+5<owCount?owOffset+5:0;}
-      else{homeIceView=(homeIceView+1)%3;owOffset=0;}
+      else{homeIceView=(homeIceView+1)%5;owOffset=0;}
       detailDirty=true;
     }else if(toolPage==2 && y>=168 && y<204){
       if((x>=12&&x<156)||(x>=164&&x<308)){
@@ -2490,7 +2478,6 @@ static bool standaloneUI(FGTouch::Action action){
     tft.fillRect(4,4,312,30,panel);
     tft.setTextColor(C_FG,panel);
     if(toolPage==2)tft.drawString("SENSE/NET",12,12,2);
-    else if(windowPage(toolPage)==15)tft.drawString("BLACK ICE",12,4,2);
     else if(toolPage==17)tft.drawString("DIXIE // ROM CONSTRUCT",12,4,2);
     else if(senseNetTool(toolPage)){
       char title[48];snprintf(title,sizeof(title),"S/N // %s",terminalNames[windowPage(toolPage)]);
@@ -2507,7 +2494,6 @@ static bool standaloneUI(FGTouch::Action action){
   }
   // Prepare mutable page data once, not on every strip.
   if(toolPage==9&&!surveyFrozen){surveyCount=FGRFIntel::copyAccessPoints(surveyAP,24);if(detailPage*4>=surveyCount)detailPage=0;}
-  if(toolPage==15&&owOffset>=owCount)owOffset=0;
   if(toolPage==16&&ghostView==0)ghostPrepare(now);
   const auto nodeFrame=FGDualCore::status();
   const auto arrayFrame=FGDualCore::arrayStatus();
@@ -2519,35 +2505,6 @@ static bool standaloneUI(FGTouch::Action action){
     toolButton(164,168,144,36,"GHOST SIGNAL",0xB39F);
   }else if(detailPage && toolPage<=8){
     detailRows();
-  }else if(toolPage==3){
-    const auto rf=FGCore::rfView();uint32_t rate[11]={},peak=1;
-    for(int i=0;i<11;++i){const auto& c=rf.channel[i];if(c.dwellMs)rate[i]=(uint64_t)c.frames*1000/c.dwellMs;if(rate[i]>peak)peak=rate[i];}
-    for(int i=0;i<11;++i){
-      int h=(uint64_t)rate[i]*120/peak;
-      if(h)toolCanvas.fillRect(14+i*27,174-h,20,h,rf.channel[i].disconnects>=20?C_RED:C_FG);
-      toolCanvas.setTextColor(C_WHITE,C_BG);toolCanvas.drawString(String(i+1),16+i*27,179,1);
-    }
-    if(spectrumChannel>=1 && spectrumChannel<=11){
-      const auto& c=rf.channel[spectrumChannel-1];char b[45];
-      if(c.dwellMs)snprintf(b,sizeof(b),"CH%02u: %lu fps / %lu ms",spectrumChannel,(unsigned long)rate[spectrumChannel-1],(unsigned long)c.dwellMs);
-      else snprintf(b,sizeof(b),"CH%02u: NOT SAMPLED",spectrumChannel);
-      toolCanvas.setTextColor(C_AMBER,C_BG);toolCanvas.drawString(b,12,194,1);
-    }else toolLine(190,"FRAMES / DWELL SEC",rf.paused?"FROZEN":rf.elapsedMs?"SAMPLED":"WAITING");
-    toolCanvas.setTextColor(C_WHITE,C_BG);toolCanvas.drawString("Tap channel for detail",12,185,1);
-  }else if(toolPage==4){
-    const auto rf=FGCore::rfView();toolNumber(49,"ALERTS SINCE BOOT",rf.alerts,C_AMBER);
-    uint32_t n=0;for(const auto& c:rf.channel)n+=c.disconnects;
-    toolNumber(77,"LAST WINDOW FRAMES",n);toolLine(106,"MONITOR",rf.paused?"FROZEN":"PASSIVE");
-    toolCanvas.setTextColor(C_WHITE,C_BG);toolCanvas.drawString("Disconnect activity is not proof of attack.",12,155,1);
-  }else if(toolPage==5){
-    toolNumber(49,rfRangeLabel(),state.activeAPs);toolNumber(77,"LOCAL STATIONS",state.activeStations);
-    char b[24];snprintf(b,sizeof(b),"%d dBm",state.strongestRSSI);toolLine(105,"STRONGEST",state.activeAPs?b:"--");
-    toolNumber(129,"LOCAL FRAMES",state.frames);toolNumber(151,"LOCAL DROPS",state.dropped);
-    const auto rf=FGCore::rfView();
-    char detail[48];
-    if(toolSignalChannel){const auto& c=rf.channel[toolSignalChannel-1];if(c.frames)snprintf(detail,sizeof(detail),"CH%02u MEAN: %ld dBm",toolSignalChannel,(long)(c.rssiSum/(int32_t)c.frames));else snprintf(detail,sizeof(detail),"CH%02u: NO SAMPLE",toolSignalChannel);}
-    else snprintf(detail,sizeof(detail),"CHANNEL RSSI // TAP");
-    toolButton(12,174,296,30,detail,C_FG);
   }else if(toolPage==6){
     const auto gps=FGGps::snapshot();toolLine(49,"SAT LINK",FGGps::hasFreshFix()?"LOCKED":"NO FIX",FGGps::hasFreshFix()?C_GREEN:C_RED);
     toolNumber(77,"SATELLITES",gps.satellites);toolLine(105,"UART",FGGps::receiving()?"ONLINE":"OFFLINE");
@@ -2593,7 +2550,9 @@ static bool standaloneUI(FGTouch::Action action){
     toolButton(72,180,84,25,surveyFrozen?"RESUME":"FREEZE",C_FG);
     toolButton(160,180,84,25,"REFRESH",C_FG);
     toolButton(248,180,60,25,">",(detailPage+1)*4<surveyCount?C_FG:C_DIM);
-    char b[32];snprintf(b,sizeof(b),"%u / %u | TOP %u",detailPage+1,max(1,(int)(surveyCount+3)/4),(unsigned)surveyCount);
+    const auto live=FGRFIntel::status();char b[56];
+    if(live.wifi)snprintf(b,sizeof(b),"%u / %u | TOP %u | BEST CH%u %d dBm",detailPage+1,max(1,(int)(surveyCount+3)/4),(unsigned)surveyCount,(unsigned)live.strongestChannel,(int)live.strongestRSSI);
+    else snprintf(b,sizeof(b),"%u / %u | TOP %u",detailPage+1,max(1,(int)(surveyCount+3)/4),(unsigned)surveyCount);
     toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawCentreString(b,160,167,1);
   }else if(toolPage==10){
     const auto fs=FGFiles::snapshot();
@@ -2613,14 +2572,6 @@ static bool standaloneUI(FGTouch::Action action){
     toolButton(12,211,60,22,"PREV",fileOffset?C_FG:C_DIM);toolButton(248,211,60,22,"NEXT",fileOffset+4<fs.count?C_FG:C_DIM);
     char b[32];snprintf(b,sizeof(b),"%u FILES%s",fs.count,fs.more?" / MORE ON SD":"");toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawCentreString(b,160,217,1);
     }
-  }else if(toolPage==11){
-    const auto snap=reconRunning?state:reconEnd;
-    toolLine(44,"SURVEY",reconRunning?"RUNNING":reconElapsed?"STOPPED":"READY");
-    toolNumber(68,"ELAPSED (s)",(reconRunning?now-reconStarted:reconElapsed)/1000);
-    toolNumber(92,"FRAMES",reconRunning||reconElapsed?snap.frames-reconFrames:0);
-    toolNumber(116,"BEACONS",reconRunning||reconElapsed?snap.beacons-reconBeacons:0);
-    toolNumber(140,"DROPS",reconRunning||reconElapsed?snap.dropped-reconDrops:0);
-    toolButton(12,174,296,30,reconRunning?"STOP SURVEY":"START SURVEY",C_FG);
   }else if(toolPage==12){
     toolNumber(44,"FREE HEAP",ESP.getFreeHeap());toolNumber(68,"MIN HEAP",ESP.getMinFreeHeap());
     toolNumber(92,"HOP (ms)",FGPlugins::hopMs());toolNumber(116,"BRIGHTNESS (%)",FGPlugins::brightnessPercent());
@@ -2641,50 +2592,7 @@ static bool standaloneUI(FGTouch::Action action){
   }
   else if(toolPage==16){ghostDraw(now);}
   else if(toolPage==17){dixieConsole(true,now);}
-  else if(toolPage==15){
-    const auto rf=FGCore::rfView();const auto& node=nodeFrame;const auto sd=FGStorage::snapshot();
-    if(detailPage==0){
-      toolCanvas.drawRect(10,41,145,77,C_FG);toolCanvas.drawRect(161,41,149,77,C_FG);
-      toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString("RF // LAST WINDOW",15,46,1);
-      uint32_t rate[11]={},peak=1;for(int i=0;i<11;++i){const auto& c=rf.channel[i];if(c.dwellMs)rate[i]=(uint64_t)c.frames*1000/c.dwellMs;if(rate[i]>peak)peak=rate[i];}
-      for(int i=0;i<11;++i){int h=(uint64_t)rate[i]*39/peak;if(h)toolCanvas.fillRect(15+i*12,103-h,8,h,rf.channel[i].disconnects>=20?C_AMBER:C_FG);toolCanvas.setTextColor(C_WHITE,C_BG);toolCanvas.drawString(String(i+1),15+i*12,106,1);}
-      char b[32];toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawString(rf.paused?"RF PAUSED":rf.elapsedMs?"RF ACTIVE":"RF SAMPLING",167,46,1);
-      snprintf(b,sizeof(b),"WIFI AP: %u",state.activeAPs);toolCanvas.drawString(b,167,61,1);
-      snprintf(b,sizeof(b),"ICE ALERTS: %lu",(unsigned long)rf.alerts);toolCanvas.drawString(b,167,75,1);
-      toolCanvas.setTextColor(owGps?C_GREEN:C_AMBER,C_BG);toolCanvas.drawString(owGps?"GPS: LOCKED":"GPS: NO FIX",167,89,1);
-      toolCanvas.setTextColor(owNode?C_GREEN:C_AMBER,C_BG);if(node.scanOk&&node.dualBand){snprintf(b,sizeof(b),"C5: 2G %u / 5G %u",node.ap24,node.ap5);toolCanvas.drawString(b,167,103,1);}else toolCanvas.drawString(!node.enabled?"C5: OFF":node.verified?"C5: VERIFIED":owNode?"C5: LEGACY":"C5: SEARCHING",167,103,1);
-      toolCanvas.drawRect(10,122,300,65,C_FG);toolCanvas.setTextColor(C_MAGENTA,C_BG);toolCanvas.drawString("SYSTEM // EVENT STREAM",15,126,1);
-      for(uint8_t i=0;i<min((int)owCount,3);++i){const auto& e=owEvent(i);snprintf(b,sizeof(b),"%lus",(unsigned long)((now-e.at)/1000));toolCanvas.setTextColor(C_WHITE,C_BG);toolCanvas.drawString(b,15,140+i*14,1);toolCanvas.setTextColor(e.color,C_BG);toolCanvas.drawString(e.message,66,140+i*14,1);}
-      toolCanvas.setTextColor(owFault||owLow?C_AMBER:C_FG,C_BG);toolCanvas.drawString(owFault?"DIXIE // Storage needs attention.":owLow?"DIXIE // Memory running low.":owCount&&owEvent(0).color==C_AMBER?"DIXIE // Check the event stream.":"DIXIE // Keeping an eye on the matrix.",12,194,1);
-    }else if(detailPage==1){
-      
-      toolCanvas.setTextColor(C_MAGENTA,C_BG);toolCanvas.drawString("EVENT HISTORY",12,44,2);
-      char pageLabel[24];snprintf(pageLabel,sizeof(pageLabel),"%u / %u",owCount?owOffset/5+1:0,(owCount+4)/5);
-      toolCanvas.setTextColor(C_FG,C_BG);toolCanvas.drawRightString(pageLabel,307,47,1);
-      for(uint8_t i=0;i<5 && i+owOffset<owCount;++i){const auto& e=owEvent(i+owOffset);char b[24];snprintf(b,sizeof(b),"%lus ago",(unsigned long)((now-e.at)/1000));toolCanvas.setTextColor(C_WHITE,C_BG);toolCanvas.drawString(b,12,66+i*21,1);toolCanvas.setTextColor(e.color,C_BG);toolCanvas.drawString(e.message,82,66+i*21,1);}
-      toolButton(12,174,96,30,"NEWER",owOffset?C_FG:C_DIM);
-      toolButton(112,174,96,30,"LATEST",owOffset?C_FG:C_DIM);
-      toolButton(212,174,96,30,"OLDER",owOffset+5<owCount?C_FG:C_DIM);
-    }else{
-      toolLine(43,"RF MONITOR",owRadio?"ONLINE":"PAUSED",owRadio?C_GREEN:C_AMBER);
-      toolLine(61,"GPS",owGps?"LOCKED":"NO FIX");toolLine(79,"SD",sd.fault?"FAULT":sd.present?"PRESENT":"NOT READY");
-      toolNumber(97,"FREE HEAP (B)",ESP.getFreeHeap());toolNumber(115,"RF QUEUE DROPS",state.dropped);
-      toolLine(133,"LOGGING","DISABLED",C_AMBER);toolLine(151,"C5 DATA",node.scanOk?"VALID":node.enabled?"WAITING":"OFF",node.scanOk?C_GREEN:C_AMBER);
-      toolCanvas.setTextColor(C_DIM,C_BG);toolCanvas.drawCentreString("Array controls: SYS / RADIO",160,185,1);
-    }
-    // Stable destinations, not toggle labels. Highlight the selected tab.
-    toolCanvas.fillRect(8,207,304,28,C_BG);
-    const char* owTabs[]={"LIVE","EVENTS","SYSTEM"};
-    for(int i=0;i<3;++i){
-      const int x=12+i*100;
-      const bool active=detailPage==i;
-      if(active)toolCanvas.fillRect(x,208,96,27,0x3220);
-      toolCanvas.drawRect(x,208,96,27,active?C_GREEN:C_FG);
-      toolCanvas.setTextColor(active?C_AMBER:C_WHITE,active?0x3220:C_BG);
-      toolCanvas.drawCentreString(owTabs[i],x+48,214,2);
-    }
-  }
-  if(toolPage>=3&&toolPage<=7)detailFooter();
+  if(toolPage>=6&&toolPage<=7)detailFooter();
   if(toolPage==8){
     toolButton(12,180,60,25,"<",detailPage?C_FG:C_DIM);
     toolButton(76,180,168,25,FGDualCore::autoEnabled()?"STOP LINK":"START LINK",FGDualCore::autoEnabled()?C_GREEN:C_DIM);
@@ -2740,7 +2648,7 @@ static bool touchCalibrationUI(FGTouch::Action action){
     if(FGTouch::calibrated()&&!touchCalibrationRequested)return false;
     if(FGWardrive::status().logging)return false;
     touchCalibrationRequested=false;active=true;stage=0;
-    if(toolPage==8||toolPage==15||FGDualCore::status().enabled)FGDualCore::stop();
+    if(toolPage==8||FGDualCore::status().enabled)FGDualCore::stop();
     if(FGKeyboard::active())FGKeyboard::cancel();
     if(FGPlugins::inSettings())FGPlugins::closeSettings();
     viewSelector=false;FGDualCore::setGhostEnabled(false);toolPage=0;terminalShown=terminalTarget=0;terminalFrame=255;paintedTool=255;

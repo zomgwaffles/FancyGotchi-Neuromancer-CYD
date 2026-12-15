@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 using namespace GridProfile;
 using GridScheduler::Idle;using GridScheduler::GridRun;using GridScheduler::RFIntel;using GridScheduler::GhostSignal;
 using GridScheduler::Wifi2G;using GridScheduler::Wifi5G;using GridScheduler::Ble;using GridScheduler::roleBit;
@@ -25,6 +26,23 @@ static Rec ble(uint8_t id,uint8_t type,int8_t rssi){
 }
 struct Set {Rec r[16];uint16_t n=0;Set& add(const Rec& x){r[n++]=x;return *this;}};
 static Selection sel(GridScheduler::Profile p,bool bleOn=true){Selection s;s.profile=p;s.gridBle=bleOn;return s;}
+// Caller side of the cache's memory contract (as fg_dualcore.cpp does it):
+// reap and free parked buffers, allocate bytesFor() outside the "lock",
+// hand it to begin(); keep it on refusal and free it. Counts for leak checks.
+static long liveAllocs=0;
+template<unsigned N> static unsigned reapAll(GridIngest::Cache<N>& c){
+ uint8_t* dead[GridIngest::Cache<N>::Graves];const unsigned n=c.reap(dead,GridIngest::Cache<N>::Graves);
+ for(unsigned k=0;k<n;++k){free(dead[k]);--liveAllocs;}
+ return n;
+}
+template<unsigned N> static bool start(GridIngest::Cache<N>& c,const GridV2::HostReply& r,unsigned i,const GridProfile::Window& w,uint32_t sentAt){
+ reapAll(c);
+ const size_t b=GridIngest::Cache<N>::bytesFor(r,i);uint8_t* m=b?(uint8_t*)malloc(b):nullptr;
+ if(m)++liveAllocs;
+ if(c.begin(r,i,w,sentAt,m))return true;
+ if(m){free(m);--liveAllocs;}
+ return false;
+}
 static Coverage cov(const GridIngest::CydCache& c,GridScheduler::Role role,const Window& w,uint32_t now){return c.role(role,w,now).coverage;}
 
 static void records(){
@@ -45,13 +63,14 @@ static void records(){
  KeyUnion<2,7> u;const Rec a=ble(1,0,-1),b=ble(1,1,-1),c=ble(2,0,-1);
  assert(u.add(a.d)&&!u.add(a.d)&&u.add(b.d)&&!u.add(c.d)&&u.overflow&&u.count==2);
  u.clear();assert(!u.count&&!u.overflow);
- printf("sizeof CydCache (3 slots, 4 buffers) = %u B; Cache<6> = %u B\n",(unsigned)sizeof(GridIngest::CydCache),(unsigned)sizeof(GridIngest::Cache<6>));
+ printf("sizeof CydCache (3 slots, buffers sized per survey) = %u B; Cache<6> = %u B; full worst case %u B\n",(unsigned)sizeof(GridIngest::CydCache),(unsigned)sizeof(GridIngest::Cache<6>),(unsigned)(GridIngest::CydCache::Buffers*GridV2::RECORD_CAP*GridV2::RECORD_BYTES));
 }
 
 // ---- end to end over GridLease::Bridge + GridSurvey store ----
 static GridSurvey::BridgeStore store;
 static GridIngest::CydCache cache;
 static Inputs tool(uint8_t windowPage){Inputs in;in.program=programForWindow(windowPage);return in;}
+static Inputs rfProgram(){Inputs in;in.program=ProgRfIntel;return in;}   // no CYD page since 2026-12-04
 struct Sim {
  GridLease::Bridge bridge;GridLease::Node n[3];const uint64_t ids[3]={11,12,13};
  Controller ctl;uint64_t challenge=0x100,surveyId=0x1000;HostRequest q;HostReply r;uint32_t sentAt=0;
@@ -75,7 +94,7 @@ struct Sim {
  }
  // Pull one reply slot through the real bridge record pages.
  GridIngest::Result pullSlot(unsigned i,uint32_t t,unsigned maxPages=999){
-  assert(cache.begin(r,i,ctl.window,sentAt));const WorkerSlot& s=r.workers[i];
+  assert(start(cache,r,i,ctl.window,sentAt));const WorkerSlot& s=r.workers[i];
   for(uint16_t off=0,pages=0;off<s.records&&pages<maxPages;++pages){
    RecordRequest rq;rq.bridge=q.bridge;rq.controller=q.controller;rq.session=q.session;rq.hostNonce=q.nonce;
    rq.worker=s.worker;rq.survey=s.survey;rq.generation=s.generation;rq.offset=off;rq.nonce=0x900+off;
@@ -117,7 +136,7 @@ static void endToEnd(){
  s.ctl.begin(tool(2),t);s.renewAll(t+100);s.poll(t+200);
  t+=GridLease::GUARD_MS;s.renewAll(t);s.poll(t);s.renewAll(t+100);s.poll(t+200);
  // Open RF INTEL; workers move to 1/2/0 and acknowledge.
- t+=1000;assert(s.ctl.update(tool(3),t));cache.retire(s.ctl.window,t);
+ t+=1000;assert(s.ctl.update(rfProgram(),t));cache.retire(s.ctl.window,t);
  s.poll(t+2000);s.renewAll(t+2100);s.renewAll(t+2150);s.poll(t+2200);
  const int w2=s.idx(Wifi2G),a5=s.idx(Wifi5G),b5=s.idx(Wifi5G,a5);
  assert(w2>=0&&a5>=0&&b5>=0&&s.idx(Ble)<0);
@@ -206,7 +225,7 @@ static void slot(HostReply& r,uint64_t worker,GridScheduler::Role role,uint32_t 
  w.flags=GridV2::SlotAcked|GridV2::SlotComplete;w.survey=survey;w.surveyEpoch=epoch;w.ageMs=ageMs;w.records=records;
 }
 template<unsigned N> static GridIngest::Result pull(GridIngest::Cache<N>& c,const HostReply& r,unsigned i,const Window& w,uint32_t sentAt,const Set& set,uint32_t age=0){
- if(!c.begin(r,i,w,sentAt))return GridIngest::Idle;
+ if(!start(c,r,i,w,sentAt))return GridIngest::Idle;
  const WorkerSlot& s=r.workers[i];
  for(uint16_t off=0;off<s.records;){
   RecordReply p;p.role=s.role;p.bridge=r.bridge;p.controller=r.controller;p.session=r.session;p.hostNonce=r.nonce;p.worker=s.worker;p.survey=s.survey;
@@ -239,19 +258,19 @@ static void edges(){
    // A survey received before the window opened is never admitted.
    Window late;late.open(sel(RFIntel),t+1000);HostReply r2=reply(q,RFIntel,true,9);slot(r2,11,Wifi2G,9,50,112,1);
    late.observe(r2,t+1040,t+1040);GridIngest::Cache<3> c2;c2.sync(r2,late,t+1040);
-   assert(c2.plan(r2,late,t+1040,t+1040,0)<0&&!c2.begin(r2,0,late,t+1040));
+   assert(c2.plan(r2,late,t+1040,t+1040,0)<0&&!start(c2,r2,0,late,t+1040));
    // Page faults: wrong offset, wrong survey, regressing bridge age; nothing published.
    HostReply r3=reply(q,RFIntel,true,9);slot(r3,11,Wifi2G,9,0,113,4);w.observe(r3,t+400,t+400);
    Set four;four.add(wifi(1,-1,1)).add(wifi(2,-1,1)).add(wifi(3,-1,1)).add(wifi(4,-1,1));
-   assert(c.begin(r3,0,w,t+400));RecordReply p;p.role=Wifi2G;p.bridge=BRIDGE;p.session=SESSION;p.worker=11;p.survey=113;p.generation=11;p.total=4;p.count=3;p.ageMs=500;
+   assert(start(c,r3,0,w,t+400));RecordReply p;p.role=Wifi2G;p.bridge=BRIDGE;p.session=SESSION;p.worker=11;p.survey=113;p.generation=11;p.total=4;p.count=3;p.ageMs=500;
    for(unsigned k=0;k<3;++k)memcpy(p.data[k],four.r[k].d,GridV2::RECORD_BYTES);
    RecordReply bad=p;bad.offset=3;bad.count=1;assert(c.page(bad)==GridIngest::Mismatch&&!c.pulling());
-   assert(c.begin(r3,0,w,t+400));bad=p;bad.survey=114;assert(c.page(bad)==GridIngest::Mismatch);
-   assert(c.begin(r3,0,w,t+400)&&c.page(p)==GridIngest::Ok);
+   assert(start(c,r3,0,w,t+400));bad=p;bad.survey=114;assert(c.page(bad)==GridIngest::Mismatch);
+   assert(start(c,r3,0,w,t+400)&&c.page(p)==GridIngest::Ok);
    RecordReply p2=p;p2.offset=3;p2.count=1;p2.ageMs=499;memcpy(p2.data[0],four.r[3].d,GridV2::RECORD_BYTES);
    assert(c.page(p2)==GridIngest::Mismatch&&!c.count()&&c.page(p2)==GridIngest::Idle&&c.finish()==GridIngest::Idle);
    // A pull whose worker publishes a newer survey mid-pull is abandoned at sync.
-   assert(c.begin(r3,0,w,t+400)&&c.page(p)==GridIngest::Ok);
+   assert(start(c,r3,0,w,t+400)&&c.page(p)==GridIngest::Ok);
    HostReply r4=reply(q,RFIntel,true,9);slot(r4,11,Wifi2G,9,0,115,1);w.observe(r4,t+450,t+450);c.sync(r4,w,t+450);
    assert(!c.pulling()&&c.consistent());
    // Empty survey publishes with zero records and counts as fresh coverage.
@@ -289,7 +308,7 @@ static void edges(){
    GridIngest::Cache<1> one;Window w1;w1.open(sel(RFIntel),t);HostReply r1=reply(q,RFIntel,true,9);
    slot(r1,11,Wifi2G,9,0,411,1);slot(r1,12,Wifi5G,9,0,421,1);w1.observe(r1,t+100,t+100);one.sync(r1,w1,t+100);
    assert(pull(one,r1,0,w1,t+100,w2)==GridIngest::Committed);
-   assert(one.plan(r1,w1,t+100,t+100,0)<0&&!one.begin(r1,1,w1,t+100)&&one.count()==1);
+   assert(one.plan(r1,w1,t+100,t+100,0)<0&&!start(one,r1,1,w1,t+100)&&one.count()==1);
   }
   // Missing role beats a later-rotated worker of a covered role; tried is honoured.
   {
@@ -331,7 +350,61 @@ static void edges(){
  }
 }
 
+// Memory contract: buffers sized to the survey, never freed under the lock,
+// parked and reaped; begin() refuses while anything is parked; nothing leaks.
+static void memory(){
+ const uint32_t t=200000;const HostRequest q=req(RFIntel);
+ Set w2;w2.add(wifi(1,-60,6)).add(wifi(2,-61,6));Set w5;w5.add(wifi(3,-60,36));Set none;
+ liveAllocs=0;
+ {
+  Window w;w.open(sel(RFIntel),t);GridIngest::Cache<3> c;
+  HostReply r=reply(q,RFIntel,true,9);slot(r,11,Wifi2G,9,0,111,2);slot(r,12,Wifi5G,9,0,121,1);slot(r,13,Wifi5G,9,0,131,0);
+  w.observe(r,t+10,t+10);c.sync(r,w,t+10);
+  assert(GridIngest::Cache<3>::bytesFor(r,0)==2*GridV2::RECORD_BYTES&&GridIngest::Cache<3>::bytesFor(r,2)==0&&GridIngest::Cache<3>::bytesFor(r,9)==0);
+  // A survey with records needs a buffer; an empty one does not.
+  assert(!c.begin(r,0,w,t+10,nullptr)&&!c.pulling());
+  assert(pull(c,r,0,w,t+10,w2)==GridIngest::Committed&&pull(c,r,1,w,t+10,w5)==GridIngest::Committed&&pull(c,r,2,w,t+10,none)==GridIngest::Committed);
+  assert(c.count()==3&&c.held()==3*GridV2::RECORD_BYTES&&liveAllocs==2&&!c.parked()&&c.consistent());
+  // Refresh 11: the old buffer is parked, not freed, until reaped.
+  HostReply r2=reply(q,RFIntel,true,9);slot(r2,11,Wifi2G,9,0,112,1);slot(r2,12,Wifi5G,9,0,121,1);slot(r2,13,Wifi5G,9,0,131,0);
+  w.observe(r2,t+20,t+20);c.sync(r2,w,t+20);
+  assert(pull(c,r2,0,w,t+20,w2)==GridIngest::Committed&&c.parked()==1&&liveAllocs==3&&c.held()==2*GridV2::RECORD_BYTES&&c.consistent());
+  // Parked buffers block begin() until reaped (caller frees outside the lock).
+  uint8_t* extra=(uint8_t*)malloc(GridV2::RECORD_BYTES);
+  HostReply r3=reply(q,RFIntel,true,9);slot(r3,11,Wifi2G,9,0,113,1);slot(r3,12,Wifi5G,9,0,121,1);slot(r3,13,Wifi5G,9,0,131,0);
+  w.observe(r3,t+30,t+30);c.sync(r3,w,t+30);
+  assert(!c.begin(r3,0,w,t+30,extra)&&!c.pulling());free(extra);
+  assert(reapAll(c)==1&&liveAllocs==2&&!c.parked());
+  // An aborted pull parks its buffer; a fault never frees a published one.
+  assert(start(c,r3,0,w,t+30)&&liveAllocs==3);
+  RecordReply bad;bad.role=Wifi2G;bad.bridge=BRIDGE;bad.session=SESSION;bad.worker=11;bad.survey=999;bad.generation=11;bad.total=1;bad.count=1;
+  memcpy(bad.data[0],w2.r[0].d,GridV2::RECORD_BYTES);
+  assert(c.page(bad)==GridIngest::Mismatch&&c.parked()==1&&c.count()==3&&c.consistent());
+  // Worker 12 leaves and 11 changes generation: both snapshots parked.
+  HostReply r4=reply(q,RFIntel,true,9);slot(r4,11,Wifi2G,9,0,114,1,77);slot(r4,13,Wifi5G,9,0,131,0);
+  w.observe(r4,t+40,t+40);c.sync(r4,w,t+40);
+  assert(c.count()==1&&c.parked()==3&&c.held()==0&&c.consistent());
+  // clear() (stop) parks everything; reaping returns every allocation.
+  c.clear();assert(!c.count()&&c.consistent());reapAll(c);assert(liveAllocs==0&&!c.parked());
+  // Worst case bound: Slots published + staging + aborted staging fit in Graves.
+  HostReply f=reply(q,RFIntel,true,9);slot(f,11,Wifi2G,9,0,211,1);slot(f,12,Wifi5G,9,0,221,1);slot(f,13,Wifi5G,9,0,231,1);
+  w.observe(f,t+50,t+50);c.sync(f,w,t+50);
+  for(unsigned i=0;i<3;++i)assert(pull(c,f,i,w,t+50,i?w5:w2)==GridIngest::Committed);
+  HostReply f2=reply(q,RFIntel,true,9);slot(f2,11,Wifi2G,9,0,212,1);slot(f2,12,Wifi5G,9,0,222,1);slot(f2,13,Wifi5G,9,0,232,1);
+  w.observe(f2,t+60,t+60);c.sync(f2,w,t+60);
+  assert(start(c,f2,0,w,t+60));                     // staging 1
+  uint8_t* b2=(uint8_t*)malloc(GridV2::RECORD_BYTES);++liveAllocs;
+  assert(c.begin(f2,1,w,t+60,b2));                  // aborts staging 1 (parked), staging 2 (no reap between: allowed only because nothing was parked)
+  c.clear();assert(c.parked()<=GridIngest::Cache<3>::Graves&&c.consistent()&&!c.counters().leaked);
+  reapAll(c);assert(liveAllocs==0);
+  // The destructor frees whatever is still held.
+  assert(start(c,f2,0,w,t+60));--liveAllocs;
+ }
+ assert(liveAllocs==0);
+ printf("memory: buffers sized per survey, parked/reaped outside the lock, no leaks\n");
+}
+
 int main(){
- records();endToEnd();edges();
+ records();endToEnd();edges();memory();
  puts("grid_ingest: PASS");
 }
